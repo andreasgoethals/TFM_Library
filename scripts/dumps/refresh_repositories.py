@@ -193,6 +193,27 @@ def _install_ls_remote_repo_check() -> None:
 _PY_DOCS = {"*.py", "*.md", "*.toml", "*.txt", "*.yaml", "*.yml", "*.cfg", "*.ipynb"}
 
 REPOSITORIES: dict[str, str | dict] = {
+    "KumoTabular.txt": {
+        "url": "https://github.com/NVIDIA/structured-data-models",
+        "source_only": True,
+        "identity": "https://arxiv.org/abs/2611.23001",
+        "include": _PY_DOCS | {"*.sh", "*.yaml", "*.yml", "*.toml", "*.rs", "*.cu", "*.cuh", "*.cpp", "*.h", "LICENSE*", "NOTICE*"},
+        "exclude": {"results/*", "outputs/*", "weights/*", "checkpoints/*", "AGENTS.md", "CLAUDE.md", ".agents/*", ".claude/*"},
+    },
+    "RelationalTransformer.txt": {
+        "url": "https://github.com/stanford-star/relational-transformer",
+        "source_only": True,
+        "identity": "https://star-project.stanford.edu/rt-j/",
+        "include": _PY_DOCS | {"*.sh", "*.yaml", "*.yml", "*.toml", "*.rs", "*.cu", "*.cuh", "*.cpp", "*.h", "LICENSE*", "NOTICE*"},
+        "exclude": {"results/*", "outputs/*", "weights/*", "checkpoints/*", "AGENTS.md", "CLAUDE.md", ".agents/*", ".claude/*"},
+    },
+    "PluRel.txt": {
+        "url": "https://github.com/stanford-star/plurel",
+        "source_only": True,
+        "identity": "https://star-project.stanford.edu/plurel/",
+        "include": _PY_DOCS | {"*.sh", "*.yaml", "*.yml", "*.toml", "*.rs", "*.cu", "*.cuh", "*.cpp", "*.h", "LICENSE*", "NOTICE*"},
+        "exclude": {"results/*", "outputs/*", "weights/*", "checkpoints/*", "AGENTS.md", "CLAUDE.md", ".agents/*", ".claude/*"},
+    },
     "TILE.txt": {
         "url": "https://github.com/soda-inria/tile",
         "source_only": True,

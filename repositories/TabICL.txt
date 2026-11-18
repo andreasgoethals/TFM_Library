@@ -146,6 +146,7 @@ Directory structure:
     │   ├── test_inference_memory.py
     │   ├── test_inference_with_cache.py
     │   ├── test_numpy_inputs.py
+    │   ├── test_oom_retry.py
     │   ├── test_predict_allnan_categorical.py
     │   ├── test_prediction_consistency.py
     │   ├── test_shap_categorical.py
@@ -650,6 +651,10 @@ Bug fixes
 - Fix storing a `kv_cache="repr"` cache on an accelerator when the row representations are
   offloaded to CPU memory or disk (`ROW_CONFIG` offload settings, or the fallback when they do not
   fit on the device), which failed with a device mismatch error. ([PR#181](https://github.com/soda-inria/tabicl/pull/181))
+
+- Fix predictions changing when inference retries with smaller batches after running out of GPU
+  memory: the label embeddings were added in place to the in-context learning inputs, so batches
+  that had already run got them added a second time. ([PR#185](https://github.com/soda-inria/tabicl/pull/185))
 
 Maintenance
 -----------
@@ -11467,12 +11472,9 @@ class ICLearning(nn.Module):
             Ry_train = self.y_encoder(y_train.float())
         else:  # Regression
             Ry_train = self.y_encoder(y_train.unsqueeze(-1))
-        # When upstream modules are frozen (partial freezing, see #128), R is a
-        # no-grad view whose in-place mutation would conflict with autograd. Detach
-        # gives a fresh autograd leaf sharing the same storage — zero-copy.
-        if torch.is_grad_enabled() and not R.requires_grad:
-            R = R.detach()
-        R[:, :train_size] = R[:, :train_size] + Ry_train
+        # Don't change R in-place, as the labels would be added again in case of an OOM retry.
+        R = R.clone()
+        R[:, :train_size] += Ry_train
 
         src = self.tf_icl(R, train_size=train_size)
         if self.norm_first:
@@ -11920,7 +11922,9 @@ class ICLearning(nn.Module):
                 Ry_train = self.y_encoder(y_train.float())
             else:  # Regression
                 Ry_train = self.y_encoder(y_train.unsqueeze(-1))
-            R[:, :train_size] = R[:, :train_size] + Ry_train
+            # Don't change R in-place, as the labels would be added again in case of an OOM retry.
+            R = R.clone()
+            R[:, :train_size] += Ry_train
 
         src = self.tf_icl.forward_with_cache(
             R,
@@ -34157,6 +34161,37 @@ def test_tabicl_fits_all_constant_features():
 
     assert np.allclose(y_pred, y_pred[0])
     assert abs(y_pred[0] - y.mean()) < y.std()
+
+
+
+================================================
+FILE: tests/test_oom_retry.py
+================================================
+import torch
+
+from tabicl._model.kv_cache import KVCache
+from tabicl._model.tabicl import TabICL
+
+
+def test_icl_predictions_leave_their_input_unchanged():
+    """ICL must not add the labels into row representations in-place.
+
+    When a forward pass raises ``torch.OutOfMemoryError``, ``InferenceManager`` halves
+    the batch size and runs the forward function again on the same inputs, so the
+    forward function must leave its inputs unchanged.
+
+    Non-regression test for https://github.com/soda-inria/tabicl/pull/185.
+    """
+    icl = TabICL().eval().icl_predictor
+    torch.manual_seed(0)
+    R = torch.randn(2, 20, icl.decoder[0].in_features)
+    y_train = torch.randint(0, 2, (2, 15))
+    R_before = R.clone()
+
+    with torch.no_grad():
+        icl._icl_predictions(R, y_train)
+        icl._icl_predictions_with_cache(R, KVCache(), y_train=y_train, store_cache=True)
+    assert torch.equal(R, R_before)
 
 
 

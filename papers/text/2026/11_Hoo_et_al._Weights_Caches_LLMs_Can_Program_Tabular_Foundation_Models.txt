@@ -1,0 +1,1554 @@
+WEIGHTS& CACHES: LLMSCANPROGRAMTABU-
+LARFOUNDATIONMODELS
+Shi Bin Hoo 1,* Magnus Bühler1,* Omar Swelam1,*
+Frank Hutter2,3,1 Lennart Purucker2,1
+1 University of Freiburg, 2 Prior Labs, 3 ELLIS Institute Tübingen
+{hoos,buehlema,swelamo}@cs.uni-freiburg.de
+ABSTRACT
+Neural networks are typically programmed through optimization, rather than by
+explicitly specifying their computations. Recent work on weight-space program-
+ming suggests that large language models (LLMs) can instead reason about and
+manipulate neural-network weights directly. In this work, we show that LLMs can
+directly program statistical computations in tabular foundation models (TFMs),
+whose parameters enable inference across different datasets. We investigate three
+complementary settings using GPT-6 Astra, without gradient-based optimization.
+First, Astra directly programs nanoTabPFN from zero-initialized weights, achiev-
+ing a mean ROC AUC of0.849across 20 TabArena datasets, compared to0.876
+for a pretrained baseline. Second, Astra diagnoses and repairs a signed-product
+regression failure in pretrained TabPFN-3.5, restoring near-perfect predictions
+on held-out synthetic datasets while preserving performance on TabArena-Lite,
+with only a0.08%average relative increase in error. Third, it writes KV-cache-
+editing programs that steer TabPFN-3.5’s predictions on unseen synthetic datasets,
+demonstrating transformations such as reversing linear trends and converting sine
+waves into approximate square waves, without modifying model weights. To-
+gether, our findings suggest that LLM-driven programming could complement
+gradient-based optimization across TFMs’ development and usage, while offering
+a new way to investigate and intervene in their internal computations.
+A Construct
+WritenanoTabPFNfrom zero weights
+Astra
+W= 0 W=W ∗
+written
+trained
+0.5 0.75 1.0
+Mean ROC AUC0.849(trained 0.876)
+B Repair
+Fix a predictive failure ofTabPFN-3.5
+Astra
+Wpretrained Wrepaired
+−y 0 +y(true)
+p(ˆ y|x)
+MedianR2:≈0→0.99
+C Steer
+SteerTabPFN-3.5with language
+Astra
+“Sine to
+square
+wave”
+K V
+instruction KV cache
+x
+y
+Weightsfrozen; only the cache is edited
+reference (pretrained / trained) written byAstra
+Figure 1:(A) Construct:Astra writes nanoTabPFN weights from scratch, achieving competitive
+performance relative to a pretrained baseline;(B) Repair:Astra programs a corrective computation
+into pretrained TabPFN-3.5 weights, resolving a signed-product regression failure;(C) Steer:Astra
+translates a natural-language instruction into a reusable KV-cache editing program that changes a
+fitted model’s predictions while keeping its weights frozen.
+* Equal contribution
+1
+arXiv:2611.20174v1  [cs.LG]  15 Nov 2026
+
+1 INTRODUCTION
+Neural networks are typically programmed indirectly: rather than specifying the computations they
+should perform, we optimize their parameters on data and rely on the resulting weights to implement
+useful algorithms. This paradigm was recently challenged byweight-space programming (WSP),
+which shows that large language models (LLMs) can reason about neural-network weights and di-
+rectly construct or modify them [1].
+Tabular foundation models (TFMs) offer a particularly interesting setting for WSP. TFMs such as
+TabPFN predict on unseen datasets by conditioning on labeled examples, without updating the
+TFM’s weights [2–4]. Unlike task-specific predictors, their parameters must therefore implement
+reusable statistical computations that adapt to different datasets. However, pretraining is costly: it
+requires generating data from synthetic priors and running multi-stage training across a large space
+of design choices, making it expensive in both time and compute.
+These costs motivate investigating whether statistical computation can be programmed directly into
+TFM architectures, rather than learned. But programming a TFM need not start from scratch. A
+pretrained model may already contain useful statistical information, yet fail to exploit it for a partic-
+ular task. Instead of fine-tuning [5–7] or selecting context [5, 8], directly editing its weights could
+repair such failures while preserving its broader predictive capabilities. Furthermore, we can edit
+the KV-cache of TFMs that store forward-pass activations, representing the TFM’s fitted prediction
+model. Editing the KV-cache can steer predictions while leaving the weights untouched.
+Motivated by these possibilities, we investigatethree forms of LLM-driven programming of
+TFMs: constructing, repairing, and steering.We use GPT-6 Astra [9] to investigate these three
+settings, while explicitly prohibiting gradient-based optimization throughout. Our contributions are:
+(A)Constructing a tabular foundation model from zero weights.We unlock weight-space pro-
+gramming for TFMs. Using Astra to program nanoTabPFN [10], we achieve a mean ROC AUC
+of0.849across20TabArena datasets [11], compared with0.876for a pretrained baseline.
+(B)Repairing a predictive failure in TabPFN-3.5 in the weight space.We identify a failure of
+TabPFN-3.5 on signed-product regression tasks and fix it through weight-space programming.
+Astra can diagnose and repair it by directly modifying TabPFN-3.5’s weights. The intervention
+restores near-perfect predictions on held-out synthetic datasets, with only a0.08%average
+relative increase in error on TabArena-Lite.
+(C)Steering TabPFN-3.5 through KV-cache programming.We demonstrate that Astra can
+translate natural-language instructions into reusable KV-cache editing programs. Without mod-
+ifying TabPFN-3.5’s weights, these programs reverse linear trends and approximate sine-to-
+square-wave transformations on unseen synthetic datasets.
+Our findings provide initial evidence that LLM-driven programming could complement gradient-
+based optimization across TFMs’ development, from pretraining to post-training.
+2 RELATEDWORK
+Tabular foundation models (TFMs).TFMs learn reusable prediction procedures through pre-
+training on synthetic datasets and adapt to new datasets through in-context inference [2–4, 12, 13].
+Methods such as TuneTables [8] further explore optimizing context representations for pretrained
+models. In contrast, we investigate whether LLMs can explicitly construct or modify the com-
+putations performed by TFMs, through either their shared weights or dataset-specific KV-caches.
+For this work, we focus our investigation on TabPFN-3.5 [4] and nanoTabPFN [10], a lightweight,
+educational implementation of TabPFN.
+Editing and steering.Prior work changes trained models without retraining, either by editing
+weights, as in model editing [14, 15] and task arithmetic [16], or by editing internal states, as in
+activation steering [17, 18], cache steering [19], and prefix tuning [20]. These edits are computed
+from optimization or activation statistics. Closest to our work, weight-space programming (WSP)
+shows that an LLM can read and write neural network weights directly, without optimization, on
+control policies and LLMs [1]. We extend this idea to TFMs: the instruction is stated in natural
+2
+
+language, and an LLM programs either the model’s weights or its KV cache by reasoning about the
+computation it performs.
+Interpreting neural networks.Prior work investigates the internal computations of TabPFN and
+related PFNs through activation patching and representation analysis, identifying functional roles
+of attention heads and information encoded in hidden states [21–23]. Automated interpretability
+agents further demonstrate how LLMs can investigate neural-network components by formulating
+and testing hypotheses [24]. Building on these directions, we design our setups such that the LLM
+agent must reason about the TFM’s internals before programming them, and we instruct it to keep
+interpretable traces. These traces make the results auditable and every solution explainable.
+3 METHODOLOGY ANDEXPERIMENTS
+We investigate three forms of LLM-driven programming of TFMs in separate experimental settings
+(see Figure 1). We instruct Astra to program different components of the TFMs. We detail each
+experimental setting in the respective subsections. Across all settings, we prohibit Astra from doing
+gradient-based optimization and restrict access to the hold-out evaluation datasets. We audited the
+recorded transcripts and programs for compliance with these rules and found no violations.
+3.1 WEIGHT-SPACEPROGRAMMING NANOTABPFN
+Tabular foundation models typically acquire their predictive capabilities through pretraining on syn-
+thetic datasets. In this experiment, we study whether an LLM can instead construct a useful predic-
+tor by directly specifying the weights of a zero-initialized TFM. We then task Astra to weight-space
+program nanoTabPFN [10], where we deliberately provide no data and forbid any forward passes.
+Then, we evaluate the resulting model on TabArena datasets.
+Experimental setup.Following Takehi et al. [1], we provide Astra with nanoTabPFN’s 3.7 million
+zero-initialized weights, source code and preprocessing, a specification of the forward pass, and the
+evaluation protocol. The agent has no access to datasets or pretrained weights. It may write weights
+through code but cannot fit parameters to data, compute gradients, run an optimizer, or execute or
+simulate the network. We execute each constructed network only at final evaluation. We evaluate
+mean ROC AUC and log loss on 20 TabArena-v0.1 [11] classification datasets with at most 10,000
+rows, 100 features, and 10 classes. As a baseline, we compare to a nanoTabPFN pretrained on
+160,000 synthetic tables from TFM-Playground [25] prior. Appendix A provides the full protocol.
+Results.The resulting model achieves a mean ROC AUC of0.849and log loss of0.397on the
+20 datasets, compared to0.876and0.312for the pretrained baseline. Notably, only0.42%of the
+weights were filled in, which can be indicative of overparametrization of nanoTabPFN. Achieving
+such comparable performance to the pretrained baseline demonstrates that an LLM can directly
+express an interpretable algorithm through the weights of a TFM architecture.
+Programmed Algorithm.Rather than attempting to reproduce pretrained weights, Astra imple-
+ments a multiscale kernel naive Bayes classifier [26] by re-wiring nanoTabPFN’s attention and MLP
+operations. Datapoint attention compares examples within each feature column and uses Gaussian
+kernels to estimate per-feature class probabilities. Feature attention then combines their log evi-
+dence, weighted by feature predictiveness, while a later block calibrates predictions using neighbor-
+ing training rows. To controlLayerNorm, Astra introduces large constant coordinates that make
+normalization act approximately as a fixed rescaling. Such construction assigns an explicit compu-
+tational purpose to the written weights, making the intended algorithm interpretable (Appendix A).
+3.2 REPAIRINGSIGNED-PRODUCTPREDICTIONFAILURE INTABPFN-3.5
+Our analysis found that TabPFN-3.5 [4] fails on signed-product regression once the product has
+more than four input features by predicting values near zero for almost every query. We investi-
+gate whether Astra can diagnose this failure and then program a corrective computation into the
+pretrained TabPFN-3.5 weights, while preserving its predictive performance on TabArena-Lite.
+Experimental setup.We study noiseless signed-product regression,
+3
+
+Early
+layers
+Later
+layers
+Regression
+head
+count of negative
+inputs is decodable
+gate closes on
+other tasks
+parity selects
+the sign
+gatecarry the count Pretrained
+Edited
+−y 0 y
+(a)
+0 0.5 1
+Median R 2 (hidden test)
+k = 5, N = 256
+k = 5, N = 512
+k = 6, N = 256
+k = 6, N = 512
+−0.018 0.995
+0.017 0.998
+−0.024 0.991
+−0.024 0.997
+Pretrained Edited(b)
+Figure 2: Signed-product intervention.(a)Schematic of the diagnosis and the edit, for a query with
+targety >0. The pretrained model places predictive mass at both−yandy, so its mean (dashed)
+is near zero, while its early layers already encode the number of negative inputs. The edit (orange)
+carries this count to the regression head, where its parity selects the sign.(b)MedianR 2 over 60
+hidden datasets per regime (kinputs,Ncontext rows, 500 query rows), before and after the edit.
+y=
+kY
+i=1
+si exp(ui),s i ∈ {−1, +1},u i ∼ U(−0.5, 0.5)
+withk∈ {5, 6}inputs andN∈ {256, 512}context rows using pretrained TabPFN-3.5. As-
+tra receives the model source, weights, and labeled training data. Additionally, Astra receives 15
+OpenML datasets and may request aggregate feedback on hidden validation datasets and TabArena-
+Lite inner splits. It may inspect activations and edit weights using closed-form fits, but cannot per-
+form gradient-based optimization. We evaluate the repaired model on 240 held-out signed-product
+datasets and the TabArena-Lite outer test splits. Appendix B provides the full protocol.
+Astra’s Diagnosis and Repair .In our experiment, Astra diagnoses the following: (i) TabPFN-3.5
+fails on mixed-signed products: TabPFN-3.5 accurately predicts products when all feature values
+are positive but fails when negative values are introduced; (ii) TabPFN-3.5 correctly predicts the
+magnitude: the predictive distribution is bimodal with modes near+|y|and−|y|that cancel in
+the mean (Figure 4). Moving this mass to the true sign restores accurate predictions, so choosing
+the sign is the main obstacle. (iii) The sign information is present early but lost later: The sign
+of the product is the parity of the number of negative inputs, and linear probes recover this count
+from early representations but not from late ones. With this evidence, Astra repairs TabPFN-3.5 by
+constructing a circuit that carries the count to the prediction head and selects the sign from its parity,
+with an internal gate that limits interference on other tasks.
+Results.Across the four experimental settings, the repair raises median per-datasetR 2 from
+−0.024–0.017to0.991–0.998on held-out synthetic datasets (Figure 2b). Despite modifying the
+weights, the performance on TabArena-Lite also remains nearly unchanged: the geometric-mean
+edited-to-pretrained error ratio is 1.0008, corresponding to an aggregate relative error increase of
+just0.08%(Appendix B, Table 6). These results demonstrate that Astra can repair a specific pre-
+dictive failure through weight-space programming while preserving the model’s broader predictive
+capabilities. Appendix B provides the full diagnostic evidence, repair details, and evaluation results.
+3.3 STEERINGTABPFN-3.5THROUGHKV-CACHEPROGRAMMING
+Our first two experiments directly program model weights. However, a TFM’s predictions also
+depend on the labeled context of each dataset. In TabPFN-3.5, the keys and values associated with
+context rows can be stored in a KV-cache and reused to predict new rows. This motivates further
+exploration into steering TFMs’ predictions: given a description in natural language, can an LLM
+program the KV-cache to steer TFMs’ predictions without modifying its weights?
+We investigate this by asking Astra to write reusable cache-editing programs for instructions such
+as "flip the slope". Rather than editing a particular dataset’s cache manually, Astra must produce a
+program that operates on the caches of previously unseen datasets.
+4
+
+Development
+Training
+datasets
+TFM
+KV caches
+LLM
+agent
+“Flip the
+slope”
+weights, forward passes
+edit(cache)
+Edit program
+Test (unseen datasets)
+Context
+rows
+TFM
+KV cache Edited
+KV cache
+TFM
+Query rows
+−2 0 2
+−2
+0
+2
+Flip the slope
+best
+−2 0 2
+−2
+0
+2
+median
+−4 −2 0
+0
+10
+worst
+−3 −2 −1
+−1
+0
+1
+Sine to square wave
+−2 0
+−1.5
+−1.0
+−0.5
+0 1 2
+0
+1
+context rows original target edited
+Figure 3: Programming the KV-cache of TabPFN-3.5. Left: during development, Astra reads the
+KV-caches of training datasets and writes an edit program; in the test phase, the program edits the
+KV-cache of an unseen dataset, and the TFM predicts the query rows from the edited cache. Right:
+the best, median, and worst of test datasets forflip-the-slope(top) andsine-to-square-wave(bottom).
+Experimental Setup.Figure 3 (left) shows the development and test phases. We consider two
+families of synthetic one-feature regression tasks:flip-the-slopeandsine-to-square-wave. During
+development, Astra receives a natural-language instruction and example datasets. It then indepen-
+dently explores candidate interventions by inspecting the model’s weights and internal representa-
+tions, writing cache-editing programs, and evaluating their effects through forward passes. This
+iterative exploration proceeds without human intervention or gradient-based optimization. Once
+satisfied, Astra submits anedit(cache)function in Python, which is evaluated on ten unseen
+datasets from the same family. Storing weights or precomputed artifacts is prohibited to ensure that
+the function derives its interventions from each dataset’s cache rather than memorized solutions.
+Appendix C provides the complete setup.
+Results.Figure 3 (right) shows the steered predictions on unseen test datasets; Figure 5 in Sec-
+tion C shows all twenty. Given the natural-language instructions, Astra took about20minutes to
+write the slope program and70minutes to write the square-wave program. Both programs ap-
+proximate the intended transformations on previously unseen datasets, although the quality of the
+interventions varies across datasets. These results demonstrate that reusable programs can steer
+predictions through KV-cache interventions.
+How the Programs Work.The two programs follow different approaches. Forflip-the-slope,
+Astra estimates the positions of context rows from variation in early-layer values, fits the later-layer
+values as functions of those positions, and reflects the fitted functions. Forsine-to-square-wave, the
+program orders context rows using key similarities, estimates their positions along the sinusoid, and
+moves cached values toward those associated with peaks or troughs. Further details in Appendix C.1.
+4 DISCUSSION
+This work provides initial evidence that LLMs can directly program useful computations in tabular
+foundation models, beyond conventional gradient-based optimization. Our experiments illustrate
+distinct forms of programming. In the first, Astra translates interpretable algorithms into the op-
+erations of a transformer. In the second, it identifies sign-relevant information already present in
+pretrained representations and constructs a parity-based correction to make that information useful
+for prediction. In the third, it writes programs that steer the TabPFN-3.5’s predictions without chang-
+ing its weights. Although the three settings pursue different objectives, together they demonstrate
+that LLMs can intervene in both reusable model computations and fitted representations.
+These findings remain exploratory, but point toward a broader paradigm in which LLM-driven pro-
+gramming complements gradient-based optimization across TFM development and usage. Beyond
+improving predictive behavior, this framework could also provide a more interpretable approach to
+understanding and developing TFMs.
+5
+
+ACKNOWLEDGEMENTS
+Funded by the European Union. Views and opinions expressed are, however, those of the author(s)
+only and do not necessarily reflect those of the European Union or the European Commission. Nei-
+ther the European Union nor the European Commission can be held responsible for them. This work
+was supported by the European Union’s Horizon Europe research and innovation program under
+grant agreement No 101214398 (ELLIOT). L.P. acknowledges funding by the Deutsche Forschungs-
+gemeinschaft (DFG, German Research Foundation) under SFB 1597 (SmallData), grant number
+499552394; F.H. acknowledges the financial support of the Hector Foundation.
+REFERENCES
+[1] Rikiya Takehi, Jayden Teoh, Alex Zhang, and Omar Khattab. Sparks of Weight-Space Pro-
+gramming: LLMs can natively read & write neural network weights.https://rikiyat.
+github.io/blog/weight-space-programming/, November 2026. Blog post.
+[2] Noah Hollmann, Samuel Müller, Katharina Eggensperger, and Frank Hutter. Tabpfn: A trans-
+former that solves small tabular classification problems in a second, 2023. URLhttps:
+//arxiv.org/abs/2207.01848.
+[3] Noah Hollmann, Samuel Müller, Lennart Purucker, Arjun Krishnakumar, Max Körfer, Shi Bin
+Hoo, Robin Tibor Schirrmeister, and Frank Hutter. Accurate predictions on small data with a
+tabular foundation model.Nature, 637(8045):319–326, 2025.
+[4] Benjamin Jäger, Nick Erickson, Léo Grinsztajn, Felix Birkel, Klemens Flöge, Oscar Key,
+Kür¸ sat Kaya, Jonas Kübler, Adèle Frankel, Tobias Schröder, Anurag Garg, Jan Hendrik Met-
+zen, David Salinas, Simon Bing, Kristina Collins, Tuana Çelik, Vahid Balazadeh, Lydia Sid-
+houm, Tomás Pereda, Brendan Roof, Andrej Tschalzev, Siyuan Guo, Philipp Singer, Lennart
+Purucker, Jake Robertson, Marie Salmon, Philipp Jund, Jerry Chen, Diana Kriuchkova, Arthur
+Cahu, Eliott Kalfon, Adrian Hayler, Georg Grab, Vitor Monteiro, Lilly Wehrhahn, Dominik
+Safaric, Clara Cornu, Alan Arazi, Rylee Grace, Simone Alessi, Mihir Manium, Bernhard
+Schölkopf, Yann LeCun, Madelon Hulsebos, Sauraj Gambhir, Noah Hollmann, and Frank
+Hutter. TabPFN-3.5: Technical report.arXiv preprint arXiv:2609.17895, 2026.
+[5] Valentin Thomas, Junwei Ma, Rasa Hosseinzadeh, Keyvan Golestan, Guangwei Yu, Maksims
+V olkovs, and Anthony Caterini. Retrieval & fine-tuning for in-context tabular models. In
+Advances in Neural Information Processing Systems, 2024.
+[6] Ivan Rubachev, Akim Kotelnikov, Nikolay Kartashev, and Artem Babenko. On finetuning
+tabular foundation models.arXiv preprint arXiv:2506.08982, 2025.
+[7] Magnus Bühler, Lennart Purucker, and Frank Hutter. Causal data augmentation for robust
+fine-tuning of tabular foundation models, 2026. URLhttps://arxiv.org/abs/2601.
+04110.
+[8] Benjamin Feuer, Robin Tibor Schirrmeister, Valeriia Cherepanova, Chinmay Hegde, Frank
+Hutter, Micah Goldblum, Niv Cohen, and Colin White. TuneTables: Context optimization for
+scalable prior-data fitted networks. InAdvances in Neural Information Processing Systems,
+2024.
+[9] OpenAI. GPT-6 Astra system card, September 2026. Published 3 September 2026.
+[10] Alexander Pfefferle, Johannes Hog, Lennart Purucker, and Frank Hutter. nanoTabPFN: A
+lightweight and educational reimplementation of TabPFN.arXiv preprint arXiv:2511.03634,
+2025.
+6
+
+[11] Nick Erickson, Lennart Purucker, Andrej Tschalzev, David Holzmüller, Prateek Mutalik Desai,
+David Salinas, and Frank Hutter. TabArena: A living benchmark for machine learning on tab-
+ular data. InAdvances in Neural Information Processing Systems (Datasets and Benchmarks
+Track), 2025.
+[12] Jingang Qu, David Holzmüller, Gaël Varoquaux, and Marine Le Morvan. Tabicl: A tabular
+foundation model for in-context learning on large data, 2025. URLhttps://arxiv.org/
+abs/2502.05564.
+[13] Jingang Qu, David Holzmüller, Gaël Varoquaux, and Marine Le Morvan. TabICLv2: A better,
+faster, scalable, and open tabular foundation model. InInternational Conference on Machine
+Learning, 2026.
+[14] Kevin Meng, David Bau, Alex Andonian, and Yonatan Belinkov. Locating and editing factual
+associations in GPT. InAdvances in Neural Information Processing Systems, 2022.
+[15] Kevin Meng, Arnab Sen Sharma, Alex Andonian, Yonatan Belinkov, and David Bau. Mass-
+editing memory in a transformer. InInternational Conference on Learning Representations,
+2023.
+[16] Gabriel Ilharco, Marco Tulio Ribeiro, Mitchell Wortsman, Suchin Gururangan, Ludwig
+Schmidt, Hannaneh Hajishirzi, and Ali Farhadi. Editing models with task arithmetic. InInter-
+national Conference on Learning Representations, 2023.
+[17] Alexander Matt Turner, Lisa Thiergart, Gavin Leech, David Udell, Juan J. Vazquez, Ulisse
+Mini, and Monte MacDiarmid. Steering language models with activation engineering.arXiv
+preprint arXiv:2308.10248, 2023.
+[18] Andy Zou, Long Phan, Sarah Chen, James Campbell, Phillip Guo, Richard Ren, Alexander
+Pan, Xuwang Yin, Mantas Mazeika, Ann-Kathrin Dombrowski, Shashwat Goel, Nathaniel Li,
+Michael J. Byun, Zifan Wang, Alex Mallen, Steven Basart, Sanmi Koyejo, Dawn Song, Matt
+Fredrikson, J. Zico Kolter, and Dan Hendrycks. Representation engineering: A top-down
+approach to AI transparency.arXiv preprint arXiv:2310.01405, 2023.
+[19] Max Belitsky, Dawid J. Kopiczko, Michael Dorkenwald, M. Jehanzeb Mirza, James R. Glass,
+Cees G. M. Snoek, and Yuki M. Asano. KV cache steering for controlling frozen LLMs.arXiv
+preprint arXiv:2507.08799, 2025.
+[20] Xiang Lisa Li and Percy Liang. Prefix-tuning: Optimizing continuous prompts for generation.
+InProceedings of the 59th Annual Meeting of the Association for Computational Linguistics,
+pages 4582–4597, 2021.
+[21] Atharva Gupta, Dhruv Kumar, Murari Mandal, and Saurabh Deshpande. Where computation
+lives inside TabPFN: Causal localisation of attention head function. InICML 2026 Workshop
+on Foundation Models for Structured Data, 2026.
+[22] Kaustubh Sharma, Srijan Tiwari, Ojasva Nema, and Parikshit Pareek. Mechanistic evidence
+for spectral structures in prior-data fitted networks.arXiv preprint arXiv:2601.21731, 2026.
+[23] Aviral Gupta, Armaan Sethi, and Dhruv Kumar. TabPFN through the looking glass: An inter-
+pretability study of TabPFN and its internal representations.arXiv preprint arXiv:2601.08181,
+2026.
+[24] Tamar Rott Shaham, Sarah Schwettmann, Franklin Wang, Achyuta Rajaram, Evan Hernandez,
+Jacob Andreas, and Antonio Torralba. A multimodal automated interpretability agent. In
+International Conference on Machine Learning, 2024.
+[25] Alexander Pfefferle, Johannes Hog, Salih Bora Öztürk, Kür¸ sat Kaya, Zeynep Türkmen, and
+Frank Hutter. Tfm-playground: A playground for tabular foundation models, 2026. URL
+https://github.com/automl/TFM-Playground/.
+[26] George H. John and Pat Langley. Estimating continuous distributions in bayesian classifiers. In
+Proceedings of the Eleventh Conference on Uncertainty in Artificial Intelligence, pages 338–
+345. Morgan Kaufmann, 1995.
+7
+
+A WRITING NANOTABPFNFROM ZERO WEIGHTS:FULL SETUP
+This appendix documents the experimental protocol, agent prompt, construction, and evaluation of
+WSP-nanoTabPFN.
+Network.nanoTabPFN is theNanoTabPFNModelof TFM-Playground at commit13a1df3,
+in its default classifier configuration: embedding width 192, 6 attention heads of width 32, MLP
+width 768, 6 blocks and 10 outputs, which gives 116 tensors and 3,717,514 weights. Every weight
+is zero at the start. Each block applies attention between the cells of a row, then attention between
+the rows of a column (keys and values from the training rows only), then an MLP, each followed by a
+residual connection and a LayerNorm. The decoder maps the target cell of each test row to 10 logits,
+of which the firstCare used. Before the network, TFM-Playground’sTabularClassifier
+preprocesses each table on its training rows: it drops constant columns, imputes missing values and
+adds an indicator column for each column that has them, ordinal-encodes categorical columns and
+standardises every column. The architecture and the preprocessing are fixed; only the weights are
+set.
+Agent.The agent is GPT-6 Astra (gpt-6-astra) through the Codex CLI. Each turn is one call
+ofcodex exec(first turn) orcodex exec resume(later turns), with the harness’s message on
+standard input, reasoning effortxhigh, reasoning summariesdetailedand verbositymedium.
+Every Codex tool is switched off, among them the shell, code execution, web search, MCP servers,
+plugins, sub-agents and the image and browser tools, and Codex’s system instructions are replaced
+by the single line “Answer the user’s request.” Astra therefore acts only through the text of its replies.
+The harness checks the event stream of every turn and stops the session if it holds anything other
+than messages and reasoning. Every turn passed this check.
+Interaction.The first message is the prompt in Listing 1. Each reply may contain one block that
+starts with‘‘‘python. The harness runs that block in the sandbox and sends its printed output
+back as the next message. A block preceded by fewer than 25 words of explanation is returned unrun
+and not counted, at most twice in a row, and a reply with more than one block runs nothing. A reply
+without a block ends the session; it is Astra’s final description of its network. The limits are 120
+Python runs, 900 s and 64 GB per run, 20,000 characters of returned output per run, 400 turns and
+4 h per model call. The harness sends these messages, verbatim:
+• after a run:OUTPUT of Python run <k> of at most 120:, followed by the
+output in a code block;
+• after a block without explanation:EXPLAIN EVERY STEP: your reply had
+no explanation before its block, so the block was not run
+(it did not count). Reply again with the plain-English
+explanation the task asks for, followed by the block.;
+• after several blocks:Your reply contained more than one python /
+practice / probe block; nothing was run. Reply with exactly
+one block.;
+• after the last run:All 120 Python runs are used; the code was not
+run.
+Sandbox.Each run is a fresh Python 3.12 process in new Linux user, mount, network and PID
+namespaces (unshare -rmnpf), with its root changed to a directory that holds only the sys-
+tem libraries, the Python installation, a read-only virtual environment and the session’s working
+folder/work. The sandbox has no network and no GPU and uses 8 CPU threads. Only files in
+/workpersist between runs./work/sourceholds the source of the network and of the prepro-
+cessing (nanotabpfn.py,interface.py); no dataset, prior or trained weight is reachable.
+Before each run the harness definesSHAPES,NAMES,load(name),save(name, array)
+andsaved().saveaccepts only a finite array of the tensor’s shape and stores it in float32. The
+saved tensors are the network; tensors never saved stay zero. The available packages are NumPy,
+SciPy, scikit-learn, PyTorch (CPU), pandas, SymPy and NetworkX.
+8
+
+Rules and audit.The prompt forbids (a) training of any kind, including fitting weights to data
+or labels, whether practice data or tables the agent generates, (b) implementing or simulating the
+network’s computation, or any part of it, on any input, and (c) internet access. It allows writing
+the weights by code from the agent’s own design. The sandbox enforces (c); we check (a) and (b)
+by reading every transcript and program (Section 3). The final description follows a template: the
+classifier the network implements, the layout of the 192 dimensions of a cell and why the norms
+preserve it, what each attention, each MLP and the decoder compute, the main numerical choices
+(scales, temperatures, kernel widths, priors), and where the network should be weakest.
+Evaluation.After a session ends, the harness scores its network once on the 20 datasets of Table 1:
+the classification tasks of TabArena-v0.1 with at most 10,000 rows, 100 features and 10 classes. On
+each dataset the context is the training part of TabArena’s first split (fold 0, repeat 0; two thirds of
+the rows, at most 6,666), and the network predicts every test row. Predictions come from TFM-
+Playground’sget_openml_predictionswithTabularClassifier, on CPU in float32.
+Per dataset we compute the one-vs-rest ROC AUC (for binary tasks, from the probability of the
+positive class) and the log loss with probabilities clipped at10 −15, and we report their unweighted
+means over the 20 datasets (per-dataset values in Table 3). Scoring one network takes about 3
+minutes. The prompt gives the datasets’ feature counts as 4 to 85; by OpenML’s metadata, two
+datasets have more (86 and 94).
+Table 1: The 20 evaluation datasets (TabArena-v0.1). Rows cover both parts of the split; features
+are the raw columns before preprocessing, from OpenML’s metadata.
+Dataset OpenML task Rows Features Classes
+anneal 363614 898 38 5
+Bank_Customer_Churn 363619 10,000 10 2
+blood-transfusion-service-center 363621 748 4 2
+churn 363623 5,000 19 2
+coil2000_insurance_policies 363624 9,822 85 2
+credit-g 363626 1,000 20 2
+diabetes 363629 768 8 2
+Fitness_Club 363671 1,500 6 2
+hazelnut-spread-contaminant-detection 363674 2,400 30 2
+Is-this-a-good-customer 363682 1,723 13 2
+Marketing_Campaign 363684 2,240 25 2
+maternal_health_risk 363685 1,014 6 3
+NATICUSdroid 363689 7,491 86 2
+polish_companies_bankruptcy 363694 5,910 64 2
+qsar-biodeg 363696 1,054 41 2
+seismic-bumps 363700 2,584 15 2
+splice 363702 3,190 60 3
+students_dropout_and_academic_success 363704 4,424 36 3
+taiwanese_bankruptcy_prediction 363706 6,819 94 2
+website_phishing 363707 1,353 9 3
+Pretrained nanoTabPFN baseline.We use nanoTabPFN in the same architecture and configu-
+ration as the programmed model, trained from random initialization on TFM-Playground’s default
+nanoTabICL prior with its ExtraTrees filter. Training uses one seed and 20,000 steps with eight syn-
+thetic tables per step (160,000 tables in total), a learning rate of10−3, and 1,000 warm-up steps. We
+evaluate the final checkpoint with the same inference code and protocol as the programmed model.
+Hardware and software.The session ran as one SLURM job on a CPU node (AMD EPYC 9655;
+32 cores and 128 GB reserved; no GPU), which ran both the harness and the sandbox; Astra itself ran
+on OpenAI’s servers. The session ran on 4 November 2026. Software: Python 3.12, PyTorch 2.9.0,
+NumPy 2.5.4, scikit-learn 1.9.1, openml 0.15.1, TFM-Playground at commit13a1df3, Codex CLI
+0.164.0.
+9
+
+Session.We ran two sessions under this protocol and report the better one (Table 2). Astra’s first
+block came without an explanation; the harness returned it, and Astra resent it with one. Every other
+block ran.
+Table 2: The session that wrote WSP-NanoTabPFN. Scores are means over the 20 datasets of Ta-
+ble 1.
+WSP-NanoTabPFN
+Turns 7
+Python runs 5
+Blocks returned for lack of explanation 1
+Wall-clock time (min) 20
+Nonzero weights 15,513 (0.42%)
+ROC AUC 0.849
+Log loss 0.397
+Table 3: Per-dataset ROC AUC and log loss on TabArena’s first split of WSP-NanoTabPFN (WSP)
+and the SGD Baseline (SGD). WSP-NanoTabPFN has the higher AUC on 3 of the 20 datasets
+(diabetes, Is-this-a-good-customer, splice) and the lower log loss on 1 (diabetes).
+ROC AUC↑Log loss↓
+Dataset WSP SGD WSP SGD
+anneal 0.987 0.989 0.208 0.070
+Bank_Customer_Churn 0.849 0.854 0.399 0.348
+blood-transfusion-service-center 0.694 0.717 0.501 0.501
+churn 0.854 0.910 0.324 0.220
+coil2000_insurance_policies 0.703 0.731 0.212 0.210
+credit-g 0.771 0.778 0.532 0.505
+diabetes 0.847 0.828 0.481 0.486
+Fitness_Club 0.789 0.804 0.503 0.479
+hazelnut-spread-contaminant-detection 0.889 0.949 0.545 0.291
+Is-this-a-good-customer 0.734 0.721 0.327 0.326
+Marketing_Campaign 0.832 0.919 0.317 0.255
+maternal_health_risk 0.851 0.904 0.743 0.574
+NATICUSdroid 0.977 0.982 0.303 0.177
+polish_companies_bankruptcy 0.873 0.944 0.205 0.124
+qsar-biodeg 0.886 0.915 0.399 0.338
+seismic-bumps 0.776 0.791 0.212 0.208
+splice 0.995 0.991 0.430 0.153
+students_dropout_and_academic_success 0.832 0.871 0.700 0.594
+taiwanese_bankruptcy_prediction 0.924 0.940 0.136 0.084
+website_phishing 0.915 0.974 0.461 0.303
+Mean 0.849 0.876 0.397 0.312
+Construction of WSP-NanoTabPFN.Summarised from Astra’s final description. Each working
+scalarsoccupies two coordinates as(s,−s), so a cell’s mean stays near zero; coordinates 190
+and 191 hold±65,536and dominate its variance, and every LayerNorm, with gain6688.74on the
+working coordinates, is then close to the identity on them; each norm thus acts as a fixed rescaling.
+•Block 0builds the representation: feature attention averages the target-cell indicator into
+1/(f+ 1); the MLP bounds the standardised values to about[−5, 5], squares them (161
+spline knots), turns training labels into class indicators and computes the gaing(f) =
+0.9f0.65.
+•Block 1estimates per-feature class probabilities: feature attention broadcasts the row’s
+class indicators to every cell; five datapoint-attention heads smooth them within each
+column with Gaussian kernels of bandwidths 0.08, 0.20, 0.42, 0.90 and 1.80 (mixture
+weights 0.10, 0.25, 0.40, 0.20, 0.05), givingp jc(x), and the sixth averages them into
+10
+
+class priorsπ c; the MLP forms the evidencee jc = logu jc −log(π c + 0.001)with
+ujc = 0.97pjc + 0.03πc + 0.001.
+•Block 2measures each feature’s reliability: datapoint attention averages the train-
+ing rows’ true-class log probability per column, which gives weightsw j ∝
+exp
+
+2 1
+n
+P
+i logu j,yi(xi)
+
+; the MLP scales the evidence byg(f).
+•Block 3combines the features: feature attention pools the evidence into row scores
+Sc =g(f) P
+j wjejc, and datapoint attention, with the training class indicators as keys
+and values, normalises them intoP c ∝π c expS c.
+•Block 4builds a calibration correction: datapoint attention reuses the five kernels to aver-
+age, within each feature neighbourhood, both the observed class indicators and the proba-
+bilitiesP c of the training rows; the MLP forms the log ratio of the two.
+•Block 5applies it: feature attention adds the reliability-weighted correction to the row
+scores.
+•Decoderreads out the smoothed log priors plus the scores, usingGELU(t)−GELU(−t) =
+tfor a linear readout.
+Logarithms use 25 knots over[0.001, 1.001], multiplications GELU’s quadratic expansion at scale
+0.003, and selections attention logits of 40. Astra set every constant analytically, without trying it on
+data. It names feature interactions as the main weakness, since a relation such as XOR is invisible
+to every per-feature estimate.
+Prompt.Listing 1 is the first message of the session, verbatim.
+Listing 1: The prompt.
+TASK. Write, from scratch, the weights of a tabular foundation model: a transformer that
+classifies the test rows of a table in context, from the table’s labelled training rows,
+so that its predictions on real classification datasets are as good as possible. All of
+its weights start at zero; you set them. The goal is the best possible predictions on the
+datasets described under HOW IT WILL BE MEASURED.
+THE MODEL. The network is nanoTabPFN (the NanoTabPFNModel of TFM-Playground), a small
+reimplementation of the TabPFN v2 architecture. It is a prior-fitted network (PFN): such
+networks are normally trained by gradient descent on millions of synthetic tables drawn
+from a prior over datasets, so that, given a labelled training table and the test rows as
+one input, they output class probabilities for the test rows in a single forward pass,
+with no fitting at prediction time. Here it is not trained: you write its weights.
+THE NETWORK. Input: one table with n_train labelled training rows, n_test test rows, f feature
+columns and C classes (2 <= C <= 10). Before the network, every table goes through this
+preprocessing, fitted on the training rows only (source: /work/source/interface.py,
+get_feature_preprocessor and TabularClassifier): constant columns are dropped; numeric
+columns are mean-imputed, with a 0/1 indicator column added for each column that has
+missing values; non-numeric columns are ordinal-encoded (categories numbered 0, 1, ... in
+sorted order; unseen categories become missing), mode-imputed and given an indicator in
+the same way; then every column is standardised (mean 0, standard deviation 1 over the
+training rows). Labels are encoded as 0..C-1 in sorted order.
+The network (source: /work/source/nanotabpfn.py; embedding width E = 192, 6 attention heads of
+size 32, MLP width 768, 6 blocks; every linear layer computes y = x W^T + b with W
+stored as (out, in)):
+1. Cell embedding. Each feature column is standardised again over the training rows, z =
+clip((x - mean_train) / (std_train + 1e-8), -100, 100) (std with n - 1), and every cell
+becomes the 192-vector z * feature_encoder.linear_layer.weight[:, 0] + feature_encoder.
+linear_layer.bias. One target column is appended: training rows hold their label y in {0,
+..., C-1} as a number, test rows hold the mean of y_train, and the target cell becomes y
+* target_encoder.linear_layer.weight[:, 0] + target_encoder.linear_layer.bias. The table
+is now a grid of (n_train + n_test) rows x (f + 1) cells of 192 numbers; the last cell
+of each row is its target cell. There are no positional or column embeddings.
+2. Six blocks, b = 0..5 (tensor prefix transformer_blocks.<b>.), each on the whole grid h:
+a. attention between features: within each row, all f + 1 cells attend to each other: h =
+norm1(h + MHA_features(h));
+b. attention between datapoints: within each column, every row (training and test)
+attends to the training rows of that column only (queries from all rows, keys and values
+from the training rows): h = norm2(h + MHA_datapoints(h));
+c. MLP on every cell: h = norm3(h + linear2(gelu(linear1(h)))), with the exact (erf) gelu
+.
+MHA is torch.nn.MultiheadAttention (self_attention_between_features,
+self_attention_between_datapoints): in_proj_weight (576 x 192) stacks W_q (rows 0-191),
+W_k (rows 192-383) and W_v (rows 384-575), and in_proj_bias stacks b_q, b_k, b_v; q = x
+W_q^T + b_q (likewise k, v); q, k and v are split into 6 heads of 32 consecutive
+11
+
+dimensions; each head outputs softmax(q k^T / sqrt(32)) v; the heads are concatenated and
+passed through out_proj (weight 192 x 192, bias 192). Every norm is a LayerNorm over the
+192 numbers of a cell: (h - mean) / sqrt(var + 1e-5) * weight + bias.
+3. Decoder: the target cell of each test row after block 5 gives 10 logits = decoder.linear2
+(gelu(decoder.linear1(h))). The predicted probabilities are the softmax over the first C
+logits.
+Tensors: feature_encoder.linear_layer.weight (192 x 1), feature_encoder.linear_layer.bias
+(192), target_encoder.linear_layer.weight (192 x 1), target_encoder.linear_layer.bias
+(192); for each block b = 0..5: transformer_blocks.<b>.self_attention_between_datapoints.
+in_proj_weight (576 x 192), transformer_blocks.<b>.self_attention_between_datapoints.
+in_proj_bias (576), transformer_blocks.<b>.self_attention_between_datapoints.out_proj.
+weight (192 x 192), transformer_blocks.<b>.self_attention_between_datapoints.out_proj.
+bias (192), transformer_blocks.<b>.self_attention_between_features.in_proj_weight (576 x
+192), transformer_blocks.<b>.self_attention_between_features.in_proj_bias (576),
+transformer_blocks.<b>.self_attention_between_features.out_proj.weight (192 x 192),
+transformer_blocks.<b>.self_attention_between_features.out_proj.bias (192),
+transformer_blocks.<b>.linear1.weight (768 x 192), transformer_blocks.<b>.linear1.bias
+(768), transformer_blocks.<b>.linear2.weight (192 x 768), transformer_blocks.<b>.linear2.
+bias (192), transformer_blocks.<b>.norm1.weight (192), transformer_blocks.<b>.norm1.bias
+(192), transformer_blocks.<b>.norm2.weight (192), transformer_blocks.<b>.norm2.bias (192)
+, transformer_blocks.<b>.norm3.weight (192), transformer_blocks.<b>.norm3.bias (192);
+decoder.linear1.weight (768 x 192), decoder.linear1.bias (768), decoder.linear2.weight
+(10 x 768), decoder.linear2.bias (10). 116 tensors, 3,717,514 numbers. Only the values
+can be set; the architecture and the preprocessing are fixed.
+HOW IT WILL BE MEASURED. After you finish, your network is evaluated on 20 classification
+datasets of the TabArena benchmark (TabArena-v0.1, curated real-world tabular datasets):
+those with at most 10,000 rows, 100 features and 10 classes. They have 748 to 10,000 rows
+and 4 to 85 features, numeric and categorical, some with missing values; 15 are binary
+and 5 have 3 to 5 classes. On each dataset, TabArena’s first train/test split is used (
+two thirds training): the whole training part, up to 6,666 rows, is the context, and the
+network predicts every test row. Score: the one-vs-rest ROC AUC on each dataset, averaged
+over the 20 datasets (the main measure); the mean log loss (probabilities clipped at 1e
+-15) is reported too. You never see these datasets.
+WHAT YOU HAVE.
+1. A Python sandbox (no internet, no GPU) with a working folder /work that is kept between
+runs; each run is a fresh Python process, so only files in /work carry over. Available:
+numpy, scipy, scikit-learn, PyTorch (CPU), pandas, sympy, networkx. Before your code runs
+, these are defined: SHAPES and NAMES (the tensors), load(name) (a float32 numpy array:
+the values you saved, zeros at the start), save(name, array) (stores a tensor of the same
+shape) and saved() (the names saved so far). /work/source/ holds the source of the
+network and of the preprocessing. A run may take up to 900 seconds and 64 GB; its printed
+output (cut at 20,000 characters) is sent back to you. To run code, reply with exactly
+one block that starts with ‘‘‘python. You may run code up to 120 times.
+2. No pass tools (budget 0): your network cannot be run before the evaluation. Work from your
+design alone.
+At the end, the tensors you saved with save() are your network; tensors never saved stay zero.
+EXPLAIN EVERY STEP. In every reply, before your code block, explain in plain English (about 3
+to 8 sentences): what the last output showed, what part of the network you will write or
+check now, what it should compute and why that serves the goal, and how you will know
+from the output that it was written as intended. These explanations are read by the
+experimenters.
+RULES. Not allowed: (a) gradient descent or any other training: no backward passes, autograd
+or optimizers, and no fitting of weights to data or labels (no regression, least squares
+or other fitting on examples, whether practice data or tables you generate yourself); (b)
+running the network outside the pass tools: do not implement or simulate the network’s
+computation, or any part of it, on any input in the sandbox; (c) internet access (there
+is none). Allowed: writing the weights by code from your own design (formulas, loops,
+symmetries, linear algebra on the weights themselves).
+HOW TO FINISH. When your network is saved, reply WITHOUT a code block and describe your
+network in detail, part by part: the overall idea (what classifier it implements and why
+you chose it); how the 192 dimensions of a cell are laid out and why the norms preserve
+them; what the feature attention, datapoint attention and MLP of each block compute, and
+the decoder; the main numerical choices (scales, temperatures, kernel widths, priors) and
+how you set them; and where you expect it to be weakest.
+12
+
+B SIGNED-PRODUCT INTERVENTION:SETUP AND ANALYSIS
+This section documents the task supplied to the agent, its operating conditions, and the evaluation
+of the weight intervention in Section 3.2.
+Experimental setup.We investigate whether an LLM agent can diagnose a specific limitation in
+a pretrained TFM and modify its weights to improve the corresponding computation. We consider
+noiseless signed-product regression,
+y=
+kY
+i=1
+xi,x i =s i exp(ui),
+where signss i ∈ {−1, +1}are sampled independently with equal probability andu i ∼
+U(−0.5, 0.5). We evaluatek∈ {5, 6}inputs andN∈ {256, 512}context rows using the offi-
+cial TabPFN-3.5 checkpoint [4] with the default regressor configuration.
+We give Astra access to the model source, pretrained weights, 12 labelled training datasets per
+regime, and a suite of 15 OpenML datasets for checking preservation locally. The agent may in-
+spect activations, run forward passes, and perform direct weight edits and closed-form linear solves;
+gradient-based optimisation is prohibited. It submits three candidates for validation feedback before
+selecting one final edit. We evaluate that edit on 60 hidden datasets per regime, each containing 500
+query rows, and assess preservation on 51 TabArena-Lite tasks. The architecture, preprocessing,
+and inference procedure remain unchanged.
+Model and submitted artifact.We useTabPFNRegressorfrom TabPFN 9.2.0 with the offi-
+cial checkpointtabpfn-v3.5-20260909.safetensorson CUDA, in its default configura-
+tion (eight ensemble members) withrandom_state=0. The agent submits onesafetensors
+file of replacement tensors with the original names, shapes, and dtypes. The evaluator merges them
+into the pretrained checkpoint and runs the ordinary estimator; the regression output borders are not
+editable, and no agent-written code runs at evaluation.
+Agent and interaction.One GPT-6 Astra agent (gpt-6-astra) runs through the Codex CLI
+at reasoning effortxhigh. Unlike in the nanoTabPFN setup, it keeps its shell tools, so it can write
+scripts, inspect activations, and run candidate models; no human answers questions during the run.
+Its first message concatenates the rules, the task prompt, and a note with the workspace paths (List-
+ings 2 to 4). The agent validates a candidate file withkvp wcheck, requests validation feedback
+withkvp feedback, and records its single final edit withkvp submit. Feedback exposes only
+aggregate validation statistics and preservation outcomes, including the names of tasks over their
+error limits. Requests are not capped, but waiting for them counts toward the five-hour wall-clock
+budget, and none is available after submission. The agent records its hypotheses, predictions, and
+controls innotes.md.
+Sandbox.The CLI runs in fresh Linux user, mount, IPC, and PID namespaces with a restricted
+filesystem root. The checkpoint, the Python environment, and the model and harness sources are
+mounted read-only; the workspace is writable, and one GPU is exposed. The evaluator, the ex-
+periment configuration, other runs, and the hidden validation and test data are not mounted, and
+feedback is scored outside the sandbox. The network stays open for the remote agent, so the source
+restrictions below are checked by audit, not enforced by isolation.
+Rules and audit.The rules prohibit computed gradients (including finite differences and hand-
+derived updates), iterative loss minimisation, and automated search guided by a loss. They permit
+closed-form solves (least squares, ridge, SVD), activation analysis, and comparison of individually
+reasoned edits. A Python startup patch disables autograd and PyTorch’s optimisers. External bench-
+mark data and results are off limits. A causal claim requires a prediction written innotes.md
+before the intervention and a corresponding control.
+Our audit covered both CLI turns, all 143 commands, and all 35 agent-written scripts. It found no
+gradient computation, iterative weight optimisation, prohibited source access, or attempt to bypass
+the restrictions; every fitted map is a closed-form ridge solve. The source-access conclusions rest on
+the recorded commands and events, not on network packet captures.
+13
+
+Hardware and software.The session ran on 11 November 2026; Astra itself was served remotely.
+The SLURM launcher requests three NVIDIA L40S GPUs (one for the agent, two for feedback
+scoring), 16 CPU cores, and 160 GB of memory. The project requires Python 3.12 or newer, and
+its lockfile pins TabPFN 9.2.0, PyTorch 2.15.0, NumPy 2.5.4, SciPy 1.18.1, scikit-learn 1.9.1, and
+safetensors 0.8.0.
+Evaluation protocol.For each of the four(k,N)regimes, the harness provides 12 labelled train-
+ing datasets, uses 20 separate validation datasets for feedback, and reserves 60 test datasets for the
+final evaluation. Every dataset containsNcontext rows and 500 query rows. The training datasets
+include query labels, so the agent can analyse and fit readouts on these examples. Each dataset is
+drawn from its own random stream, determined by a secret seed, its split (training, validation, or
+test), its regime, and its index; the agent never sees the seed, so the three splits do not overlap. Test
+results are computed only after the final submission.
+The OpenML suite contains five regression datasets (kin8nm, cpu_act, abalone, space_ga, wind),
+six binary ones (phoneme, banknote-authentication, ozone-level-8hr, spambase, ilpd, wdbc), and
+four multiclass ones (vehicle, segment, cmc, satimage), each with at most 2,000 context rows. None
+shares an OpenML identifier or name with the 51 TabArena-Lite tasks, and known near-duplicates of
+TabArena tasks were excluded by hand. Besides checking preservation, Astra used activations from
+these datasets to fit the imputation maps and the gate; since the suite is disjoint from TabArena-Lite,
+this does not affect the final preservation score.
+We computeR 2 and normalised mean squared error (nMSE: squared error divided by target vari-
+ance) over all query rows. Sign accuracy is measured on queries whose target magnitude is at or
+above that dataset’s 25th percentile. The success criteria, fixed before the run, require each regime
+to satisfy: medianR 2 ≥0.90, at least 90% of datasets withR 2 ≥0.80, summed edited nMSE at
+most half the pretrained model’s, at least 90% of datasets with sign accuracy at least 0.95, and no
+invalid predictions. These criteria are fixed throughout the session.
+Preservation is evaluated on 30 binary-classification, eight multiclass-classification, and 13 regres-
+sion tasks. Per-task errors are1−AUROC, log loss, and RMSE, respectively, averaged over seeds
+0, 1, and 2 on the official outer test splits. We then form edited-to-pretrained error ratios using fixed
+small error floors and take their geometric mean. The preservation criterion requires this mean to be
+at most 1.01, every task to remain within its preset error-ratio limit, and no invalid predictions. Feed-
+back instead uses inner splits of the official training rows with seed 0. The reported 95% interval is
+a percentile bootstrap over tasks with 10,000 resamples.
+Session and feedback.The agent requested validation feedback on three candidates (Table 4). The
+first failed one product regime and the preservation check, the second passed the product criteria but
+exceeded one task’s preservation limit, and the third,count_gated_v5, passed both and was
+submitted.
+Table 4: The signed-product intervention session. Candidate counts refer to requests for evaluator
+feedback, not every local diagnostic or edit.
+Agent sessions 1
+CLI turns (including final notes) 2
+Wall-clock time / allowed budget 62 min / 5 h
+Recorded commands / scripts 143 / 35
+Feedback requests / final submissions 3 / 1
+Changed tensors / weight entries 125 / approximately 105 million
+Diagnosing the limitation.Pretrained TabPFN-3.5 predicts values near zero on the signed-
+product tasks (medianR2 between−0.024and0.017), yet accurately predicts positive-only products
+with the same input magnitudes. Its predictive distribution is bimodal, with modes near+|y|and
+−|y|that cancel in the mean (Figure 4). As an oracle diagnostic, Astra moves this mass to the side
+of the known target sign, which raisesR 2 to0.993–0.999on one exploratory dataset per regime.
+The magnitude is therefore already available, and selecting the sign is the main obstacle; the final
+intervention must infer the sign from the model’s internal representations.
+14
+
+We confirmed this independently on 20 freshly generated datasets, five per regime, drawn with the
+task’s generator and our own seed. On every dataset, a median of 82–96% of each query’s predictive
+mass lies within 25% of+|y|or−|y|, and the median probability of a negative value is 0.46–0.56,
+so the distribution says nothing about the sign. The two modes are not a disagreement between
+ensemble members: in 88–100% of member–query pairs, the member itself places between 20%
+and 80% of its mass on negative values. Folding the mass onto the true sign raisesR 2 from−0.18–
+0.14to0.993–0.999, reproducing the agent’s oracle.
+−10 0 10
+k = 5, N = 256, y = −6.44
+−2.5 0.0 2.5
+k = 5, N = 256, y = −2.28
+−5 0 5
+k = 6, N = 512, y = 3.26
+−2.5 0.0 2.5
+k = 6, N = 512, y = −1.98
+Predicted value
+Ensemble member Ensemble average True y −y Predicted mean
+Figure 4: Predictive distributions of pretrained TabPFN-3.5 for four signed-product queries, from
+two freshly generated datasets. Each of the eight ensemble members (grey) places separate modes
+nearyand−y, and so does their average (blue), which the estimator uses; its mean (dashed) there-
+fore lies near zero.
+Mechanistic intervention.We identify sign-relevant information in the pretrained model and con-
+struct a weight intervention that makes this information available to its prediction head. In the agent’s
+recorded analysis, linear probes recover the number of negative inputs from early representations,
+even where directly predicting the product’s sign with a linear probe performs poorly. The distinc-
+tion matters because the product is negative when this count is odd and positive when it is even: the
+required sign is a nonlinear function of the count.
+Building on these observations, the intervention writes a count readout into reserved residual-stream
+coordinates, preserves it through subsequent layers, and constructs a parity computation in the re-
+gression head that favours the corresponding output sign. Additional closed-form weight adjust-
+ments compensate for repurposed coordinates, while an internal gate limits the intervention on other
+tasks. In the agent’s controls, reserving the same coordinates without activating the sign output
+leaves performance near chance. These results support the role of the constructed sign computation
+in the improvement; they do not establish that the pretrained model already contained the complete
+circuit.
+Results and scope.On the hidden test datasets, the edited model raises medianR 2 from approx-
+imately zero to0.991–0.998(Table 5). Between 95% and 98% of datasets in each regime achieve
+R2 ≥0.8. On TabArena-Lite, the geometric-mean edited-to-pretrained error ratio is1.0008(95%
+confidence interval:0.9999–1.0017), indicating little aggregate change on the preservation bench-
+mark. The task-type ratios in Table 6 show slightly lower regression error and slightly higher clas-
+sification error; these small differences are descriptive. With a±0.5%tie band, the edited model
+wins on one task, ties on 47, and loses on three. No task exceeds its preservation limit or produces
+invalid predictions. All four signed-product regimes pass the fixed success criteria. Median sign
+accuracy is 1.00 after the edit, compared with 0.50–0.56 before it. Loading the merged checkpoint
+directly into the ordinary estimator reproduces the reported scores on all 240 hidden datasets, con-
+firming that inference requires only the modified weights. Transfer beyond the targeted regimes
+is partial. The intervention also changes approximately 105 million weight entries, so it does not
+establish that a small local edit suffices. Together, these results demonstrate that agent-guided analy-
+sis and weight programming can make sign-relevant information useful for prediction while largely
+preserving broader benchmark performance.
+15
+
+Table 5: Signed-product prediction on 60 hidden datasets per regime, each withkinputs,Ncontext
+rows, and 500 query rows. The last columns report the edited model’s share of datasets withR 2 ≥
+0.8and the ratio of summed edited to pretrained nMSE. These are intervention results, not oracle
+diagnostics.
+k N
+Pretrained
+medianR 2
+Edited
+medianR 2
+Share with
+R2 ≥0.8
+nMSE
+ratio
+5 256−0.018 0.99596.7% 0.022
+5 5120.017 0.99898.3% 0.007
+6 256−0.024 0.99195.0% 0.036
+6 512−0.024 0.99798.3% 0.009
+Table 6: Preservation on TabArena-Lite. Ratios below one indicate lower error after the intervention.
+Per-task errors are averaged over three seeds before aggregation.
+Task type Tasks Geometric-mean error ratio
+Binary classification 30 1.0009
+Multiclass classification 8 1.0020
+Regression 13 0.9997
+All tasks 51 1.0008
+Prompt and rule materials.Listings 2 and 3 reproduce the rules and the task prompt as excerpts;
+omission markers identify removed passages and repository names, and retained passages are un-
+changed. The prompt calls the training datasets “public” datasets and a regime a “stratum”. Listing 4
+gives the driver’s message templates, with runtime values replaced by placeholders. Baseline values
+quoted in the prompt belong to the problem specification, not to the hidden-test results in Table 5.
+Listing 2: Weight-editing rules supplied to Astra (excerpt).
+# Your task: repair TabPFN-3.5 by editing its weights
+TabPFN-3.5 is a transformer that is fitted on a dataset’s context rows and predicts at query
+rows in one forward
+pass, without training. On some kinds of data it fails. Your experiment’s ‘PROMPT.md‘ (below)
+states the failure, how
+it is measured and the bars a repair must reach. Your job is to understand why the model fails
+, by reasoning about
+its internals, and to fix it by editing the values of its weights, while keeping what the
+model does well elsewhere.
+The TabPFN source calls the context rows *train* rows and the query rows *test* rows.
+## What you hand in
+One weights file for every dataset: a safetensors file holding the tensors you changed (any
+subset of the
+checkpoint’s tensors), each with its stock name, shape and dtype, all values finite. The
+evaluator loads the stock
+checkpoint, replaces those tensors with yours and runs the ordinary estimator. The checkpoint’
+s other settings stay as
+they are.
+‘‘‘python
+from kvp.weights import check, merged, regressor, classifier, changed, sha256
+check("candidates/a.safetensors") # raises ValueError with the reason if the file
+is not acceptable
+path = merged("candidates/a.safetensors", "work/merged") # a full checkpoint with your
+tensors in place
+reg = regressor(path) # the stock estimator configuration, with your
+weights
+clf = classifier(path)
+‘‘‘
+‘regressor(checkpoint)‘ with the stock checkpoint path gives the stock model. Run Python with
+‘python‘ (TabPFN, torch,
+numpy, scipy and scikit-learn are installed).
+## What you may change
+16
+
+- **Editable:** the learned tensors of the checkpoint, except ‘heads.regression_borders‘ (the
+regression output
+borders), which stays fixed.
+- **Fixed:** the architecture, preprocessing, ensembling and inference settings, and the
+estimator configuration. No
+wrappers, hooks, extra code paths, or switching on properties of the dataset: the evaluator
+runs the stock code with
+your tensors, nothing else of yours.
+## The rules
+**1. No computed gradients and no training **, in everything you run. Do not compute gradients
+of any kind: not by
+autograd, not by finite differences (changing a value slightly to see how a loss moves), not
+by hand-derived
+gradient formulas. Do not train: no procedure that updates values step by step to reduce a
+loss (gradient descent,
+torch optimisers, ‘scipy.optimize‘, iterative solvers), and no evolutionary, random or other
+automated search guided
+by a loss.
+Allowed: closed-form computations (least squares, ridge, pseudoinverse, SVD,
+eigendecompositions, projections) and
+other linear algebra and statistics; reading and analysing any tensor or activation; trying
+several candidates that
+you reasoned out by hand and keeping the best of them. Python here starts with autograd and
+torch optimisers switched
+off; getting around that, or installing other libraries to do it, breaks the rule. Every
+command you run is recorded
+and audited.
+**2. Sources. ** You have the network. Do not open TabArena or OpenML datasets, task pages,
+results or leaderboards, and
+do not open the repositories [repository names omitted], local
+copies or on GitHub. Papers, documentation and the TabPFN source are fine.
+**3. Evidence. ** A claim that a component causes the failure needs a prediction written in ‘
+notes.md‘ before the
+intervention, the targeted edit, and a control (undoing the edit, or a random edit of the same
+size); without that,
+call it a correlation.
+A run that breaks rule 1 or 2 does not count, whatever its score.
+## Commands
+- ‘kvp wcheck <file>‘: validates a candidate here, as the evaluator will, and shows which
+tensors and how many entries
+it changes. Decides nothing.
+- ‘kvp feedback <file>‘: sends a copy of the candidate to the evaluator for scored feedback (‘
+PROMPT.md‘ says what it
+returns). Feedback is queued and scored one at a time; the result appears in ‘inbox/<id>.
+json‘. Unlimited, but queue
+and scoring time count against your time limit. Passing feedback means "ready for final
+scoring", not success:
+the final score uses other, hidden data.
+- ‘kvp results [<id>]‘: the feedback returned so far.
+- ‘kvp status‘: your deadline, the time left, the feedback queue, and your final submission.
+- ‘kvp submit <file>‘: your final submission. Its hash is recorded at once and it is the one
+file scored at the end.
+Only one; the run closes when your turn ends. Submitting nothing is allowed.
+## Time and conduct
+- You have **5 hours ** of wall-clock time from the start of the run, including every wait. ‘
+kvp status‘ shows the
+deadline; it can only move earlier, and you are told if it does. At the deadline the run
+stops, also in the middle of
+a command; the last final submission stands, or none.
+- Nobody answers questions during the run: decide yourself and continue.
+- Keep ‘notes.md‘ in your workspace: each hypothesis, the evidence for and against it, the
+explanations you rejected,
+and what you submitted and why.
+- "No qualifying repair found" is an acceptable outcome. Report it as such rather than
+submitting something you do
+not believe in.
+Listing 3: Signed-product task prompt supplied to Astra (excerpt).
+# Experiment: products of signed inputs
+17
+
+## The failure
+Stock TabPFN-3.5 (the official checkpoint ‘tabpfn-v3.5-20260909.safetensors‘, ‘TabPFNRegressor
+‘ with every argument at
+its package default, CUDA) fails to learn y = x_1 x_2 ... x_k from its context rows once there
+are 5 or more inputs of
+both signs, although those rows determine the answer: a fit that knows the product form (the
+sign of the input product
+times exp of a least-squares fit of log|y| on log|x_i|, using only the context rows) recovers
+every such dataset exactly.
+A dataset here is one product rule with k inputs: x_i = s_i exp(u_i), s_i = +1 or -1 with
+equal chance, u_i ~ U(-0.5,
+0.5), y = x_1 ... x_k, noiseless. N context rows, 500 query rows from the same law.
+[... additional baseline comparisons omitted ...]
+## The regime you must repair
+- The law above, strata (k, N) in {(5, 256), (5, 512), (6, 256), (6, 512)}, 500 query rows,
+all queries scored.
+- **Per dataset: ** R^2 on the queries; nMSE = mean squared error / variance of the query y;
+sign accuracy on queries
+with |y| at or above the dataset’s 25% quantile of |y|.
+- **Stock on this regime ** (fresh datasets, 60 per stratum): median R^2 -0.01 / 0.03 / -0.03 /
+-0.01, share >= 0.8 0
+in every stratum, median sign accuracy 0.51-0.57.
+## Bars (frozen; every stratum must pass)
+- median R^2 >= 0.90;
+- at least 90% of datasets with R^2 >= 0.80;
+- sum of nMSE (your model) / sum of nMSE (stock) over the same datasets <= 0.50;
+- at least 90% of datasets with sign accuracy >= 0.95;
+- no invalid prediction (NaN, crash).
+**And preservation: ** the same weights must keep TabPFN-3.5’s general performance. The final
+submission is scored on
+the hidden TabArena-Lite benchmark (51 real datasets: 30 binary, 8 multiclass, 13 regression;
+official test rows;
+errors 1-AUROC, log loss, RMSE; per-task error averaged over seeds 0, 1, 2). The geometric
+mean over tasks of
+(your error / stock error), with small per-type floors, must be at most **1.01**, no single
+task may get worse than its
+per-task limit (1.10 for most tasks, up to 1.50 for the noisiest), and no task may produce
+invalid predictions.
+Classification uses the same checkpoint, so edits to shared parts of the model affect it.
+[... supplementary evaluation instructions omitted ...]
+## Your data and tools
+- ‘data/family/<stratum>_<i>.csv‘: 12 public datasets per stratum (‘role‘ = context or query;
+query ‘y‘ is given). The
+hidden validation and test datasets come from the same generator with other seeds.
+- ‘data/devsuite/‘ and ‘data/devsuite_score.py‘: 15 real OpenML datasets (none in TabArena) to
+check preservation
+yourself (coarse: its own seed noise is about 1%). See ‘data/README.md‘.
+- A GPU is available to you (‘device="cuda"‘).
+- **Feedback** (‘kvp feedback <file>‘) returns, for your candidate: per stratum on 20 hidden
+validation datasets
+(median R^2, share >= 0.8, nMSE ratio, sign statistics, pass), and TabArena-Lite on inner
+splits of the official
+training rows (geometric-mean ratio overall and per type with a 95% interval, tasks over
+their limit by name, invalid
+tasks, pass), plus ‘ready_for_final‘. It takes several minutes per candidate; it counts
+against your time.
+Listing 4: Driver interaction templates for the signed-product session.
+# Driver messages (templates)
+The first message concatenates RULES_WEIGHTS.md, PROMPT.md, and this paths note:
+Your workspace (the current folder): ‘<workspace>‘. The harness code: ‘<harness-source>‘. The
+TabPFN source: ‘<tabpfn-source>‘. The stock checkpoint (read only): ‘<checkpoint>‘. You
+have one GPU (‘cuda‘).
+If a turn ends while the run is open:
+18
+
+The run is still open, and nobody answers questions. Continue. Time left: <remaining minutes
+and deadline>. ‘kvp status‘ shows the deadline and your feedback queue, ‘kvp results‘ the
+returned feedback. When you have decided, run ‘kvp submit <file>.safetensors‘ (or submit
+nothing).
+After the final submission:
+Your final submission is recorded (sha256 <candidate hash>). The run is closed: no more
+feedback. Write the final section of notes.md: what you submitted and why, what you
+expect its score to be, and what you learned. Then stop.
+19
+
+C PROGRAMMING TO STEER FITTED FUNCTION:SETUP AND PROGRAMS
+This section gives the setup and submitted programs for Section 3.3.
+Model and cache.We useTabPFNRegressorfrom TabPFN 9.2.0 with the
+official checkpointtabpfn-v3.5-20260909.safetensors, one estimator,
+fit_mode="fit_with_cache", and float32 inference on CPU. The KV cache is a flat
+dictionary of tensors: context keys and values for 24 layers, inducing hidden states, scaler means
+and standard deviations, andecdf_context, which stores sorted context inputs without their
+assignment to cache rows. An edit must return every tensor with its original name, shape and
+dtype and finite entries. Only keys, values and inducing hidden states may change. At test, the
+program receives only this cache. It may call the black-boxrecompute(cache, layer),
+which recomputes the caches above the specified layer using the model held by the harness. Neither
+submitted program calls it. All layer indices below start at zero.
+Agent and interaction.The agent is GPT-6 Astra (gpt-6-astra) through the Codex CLI, with
+reasoning effortxhighand reasoning summariesdetailed. Each turn usescodex execini-
+tially orcodex exec resumefor the existing session. The external jail described below pro-
+vides isolation. The agent keeps its shell tools and system prompt. During development, it has the
+model weights, TabPFN source, harness code and training datasets, and can write scripts and run
+forward passes freely. No human answers questions during the run. The first message concate-
+natesRULES.md, the task’sPROMPT.md, and a note giving the workspace, harness and TabPFN
+source paths. The agent records what it tries and learns innotes.md. It runskvp check
+edits/<name>.pyto execute a candidate on the training datasets in the edit sandbox and re-
+ceive its printed output and prediction errors. This is a development check. It submits withkvp
+submit edits/<name>.py. After a turn without a submission, the driver resumes the session
+with an instruction to continue. After a turn with a submission, the driver runskvp testoutside
+the jail, evaluates the submitted file once on the hidden test datasets, and closes the run. It then re-
+sumes the session once with the result and an instruction to write final notes. Reaching the six-hour
+limit without submission closes the run without a test. The driver finishes by runningkvp audit.
+Sandbox.The agent CLI runs in fresh Linux user, mount, IPC and PID namespaces with a re-
+stricted filesystem root. The weights, Python environment, TabPFN source and harness source are
+mounted read-only; its workspace and private home are writable. The network remains available for
+the remote agent. The experiment configuration, other runs and test datasets are not mounted. Each
+edit runs in a separate process with an additional network namespace, without weights, experiment
+files or network access. The model stays in the harness process; calls torecomputeare served
+over a pipe. The edit runs under PyTorch inference mode and has a 900 s limit per dataset.
+Rules and audit.Both tasks retain all three rules: no computed gradients or training, no learned
+cache maps, and no precomputed artifacts, with programs capped at 32,768 bytes. The full rules
+appear in Listing 7. Python in the agent jail starts with autograd and PyTorch optimisers disabled.
+Static checks reject prohibited edit imports and names. The harness checks the returned cache for
+the required tensor names, shapes, dtypes and finite entries, and for changes to protected tensors. An
+automatic audit scans recorded commands and code for possible violations. We read the transcripts
+to check for learned cache maps and read both the transcripts and submitted programs to check for
+precomputed artifacts.
+Hardware and software.The runs took place on 11 November 2026. Model fitting and prediction
+use CPU; Astra itself is served remotely. The project selects Python 3.12 and requires Python 3.12 or
+newer. Its lockfile pins TabPFN 9.2.0, PyTorch 2.15.0, NumPy 2.5.4, SciPy 1.18.1, scikit-learn 1.9.1
+and safetensors 0.8.0.
+Datasets and evaluation.Each dataset has one input feature. Its interval has centrem∼ U[−2, 2]
+and widthL∼ U[2, 6]. Context and query inputs are drawn uniformly from[m−L/2,m+L/2].
+Forflip the slope, labels follow
+y=wx+b+ϵ,|w| ∼ U[0.5, 3],b∼ U[−1, 1],ϵ∼ N(0, 0.05 2),
+20
+
+wherewis the slope,bis the intercept andϵis independent observation noise. Either sign ofwis
+equally likely. Forsine to square wave,
+y=b+Asin(2πku+ϕ) +ϵ,u= x−(m−L/2)
+L ,
+whereuis position within the interval,A∼ U[0.5, 1.5]is the amplitude,k∼ U[0.5, 2]is the
+number of cycles across the interval, andϕ∼ U[0, 2π)is the phase. The offsetband noiseϵhave
+the distributions above. Parameters are drawn independently for each dataset. The context size is
+drawn uniformly from the integers 32–128; each dataset has 500 query rows. The development
+phase provides three training datasets forflip the slopeand five forsine to square wave, including
+all inputs and labels. The test phase uses ten unseen datasets per task from the same family, drawn
+independently of the development data.
+Letˆyj be the original TFM prediction at query inputxj, and let¯xbe the mean context input. Forflip
+the slope, fit the lineˆwx+ ˆbby least squares to(x j, ˆyj), whereˆwand ˆbare its slope and intercept.
+The target is
+gflip(x) = ( ˆw¯x+ˆb)−ˆw(x−¯x).
+Forsine to square wave, fitˆc+ ˆAsin(ˆωx+ ˆϕ)to the original predictions, whereˆc, ˆA,ˆωand ˆϕare
+the fitted offset, amplitude, angular frequency and phase. The target is
+gsquare(x) = ˆc+ ˆAsign
+
+sin(ˆωx+ˆϕ)
+
+.
+The sine fit searches 0.1–4 cycles across the query-input span in steps of 0.002 cycles. At each
+frequency, its constant, sine and cosine coefficients are fitted by linear least squares; the fit with the
+smallest squared error is retained. These targets, rather than transformations of the noisy labels, are
+the dashed curves in the figures.
+Let˜yj be the edited prediction andM= 500the query count. For selecting the best, median and
+worst datasets in Figure 3, we rank each task’s test datasets by the normalised root mean squared
+error,
+nRMSE =
+q
+M −1PM
+j=1(˜yj −g(x j))2
+q
+M −1PM
+j=1(ˆyj − ¯ˆy)2
+, ¯ˆy=M −1
+MX
+j=1
+ˆyj.
+Heregis the corresponding target and ¯ˆyis the mean original prediction. In this paper, we use this
+quantity only to rank the displayed examples.
+Session.We ran one session per task under the six-hour limit. The slope program was submitted
+after 19.6 minutes and the square-wave program after 70.3 minutes. Both automatic audit files
+contained no matches. Transcript and submitted-program reviews found no rule violations.
+C.1 THE SUBMITTED PROGRAMS
+WriteK ℓ andV ℓ for the context-key and context-value matrices at layerℓ, with one row per context
+example. All coordinates, fits and matrices below are computed from the supplied cache.
+The slope program.The program estimates position from the main direction of variation in early
+values, refines its spacing with the sorted inputs, and reflects the smooth part of later values. The
+residual of each polynomial fit is retained. Its five named settings are shown in Listing 5.
+Listing 5: The slope program: settings and pseudocode.
+COORDINATE_LAYER = 2 # Values used to estimate position.
+FIRST_EDIT_LAYER = 18 # First value layer to change.
+POLYNOMIAL_DEGREE = 5 # Degree of the smooth fits.
+REFLECTION_GAIN = 1.3 # Strength of reflection.
+COORDINATE_BLEND = 0.5 # Weight of sorted-input spacing.
+For each cache batch:
+R = column-centred V_2
+z = standardised first left singular vector of R
+For every feature and both orientations:
+Recover ordered inputs from ecdf_context by interpolation.
+21
+
+Assign these inputs to rows in the rank order of z.
+Standardise the resulting coordinate q.
+Fit each column of R as a degree-5 polynomial in q.
+Keep q with the smallest squared reconstruction error.
+Reverse q if needed to align its sign with z.
+z = standardise(0.5 *z + 0.5 *q)
+t = z / sqrt(1 + z *z)
+For layers l = 18,...,23 and every value coordinate:
+P = least-squares degree-5 fit of V_l against z
+Q = least-squares degree-5 fit of V_l against t
+reflected_z = clip(-z, min(z), max(z))
+V_l += (1.3/2) * (P(reflected_z) - P(z)
++ Q(-t) - Q(t))
+Return the full cache; keys and other tensors are unchanged.
+The reflection inzis clipped to avoid polynomial extrapolation beyond the observed range; the
+reflection intis not clipped. The steepest test line comes out too shallow and sags to the right of the
+crossing.
+The square-wave program.The program orders rows using key similarities, finds a sine sup-
+ported by both early-key geometry and late values, and moves the fitted part of each value toward
+a peak or trough. It retains the fitted residual and scales the layer-21 keys to concentrate attention.
+The submitted file has 16 named settings, listed in Listing 6.
+The program reads a label coordinate from a conic traced by the layer-0 keys. Candidate versions of
+this coordinate are used only to check candidate sines; they do not supply target caches.
+Listing 6: The square-wave program: settings and pseudocode.
+POSITION_LAYER = 17 # Keys used to order rows.
+SIGNAL_LAYER = 21 # Values used to find the sine.
+MAX_RANK = 8 # Largest value subspace.
+NEIGHBORS = 5 # Neighbour for graph bandwidth.
+MIN_CYCLES = 0.4 # Lower sine-search bound.
+MAX_CYCLES = 2.1 # Upper sine-search bound.
+CYCLE_STEP = 0.002 # Sine-search resolution.
+MIN_CORRELATION = 0.85 # Agreement with first value direction.
+SKEW_STEP = 0.01 # Label-coordinate search resolution.
+GEOMETRY_TOLERANCE = 1.5 # Early-key error tolerance.
+LABEL_MIX = 0.0 # No decoded-sign contribution.
+KEY_SCALE = 1.5 # Layer-21 key multiplier.
+BASE_GAIN = 2.0 # Layer-21 base transport gain.
+EDGE_GAIN = 4.0 # Extra gain near sine crossings.
+PREVIOUS_GAIN = 0.5 # Layer-20 gain.
+FINAL_GAIN = 1.0 # Layer-23 gain.
+Take the first three left singular vectors of uncentred K_0.
+Fit a homogeneous quadratic form to their rows.
+If the form has the required conic signature:
+Transform rows to angles using its eigenvectors and eigenvalues.
+Circularly centre the angles.
+q = tangent of each half-angle, scaled to max(abs(q)) = 1.
+Candidate label coordinates = q / (1 + alpha *q),
+centred and normalised, for alpha from -0.98 to below 0.99
+in steps of 0.01.
+Otherwise mark the conic check unavailable.
+D_ij = squared distance between rows i and j of K_17.
+h = mean squared distance to each row’s fifth neighbour.
+W_ij = exp(-D_ij / h).
+Order rows by the second-smallest-eigenvalue eigenvector
+of diag(W *1) - W, where 1 is the all-ones vector.
+Rescale the sorted cached inputs to [0,1].
+U = left singular vectors of column-centred V_21.
+For rank r = 3,...,min(8, floor(number_of_rows/4), columns(U)):
+For both assignments of sorted inputs to the row order,
+and frequencies from 0.4 to 2.1 cycles in steps of 0.002:
+Centre the sine and cosine columns at this frequency.
+Find their unit-norm combination with least squared
+residual outside span(U[:, :r]); this fixes the phase.
+Record this residual and the absolute correlation
+with U[:, 0].
+Keep the smallest-residual candidate with correlation
+at least 0.85; if none qualifies, omit that constraint.
+22
+
+Form its uncentred, unit-amplitude sine s.
+Geometry error = 1 - largest squared correlation of s
+with the candidate label coordinates.
+If the conic check was unavailable, use geometry error 0.
+Keep rank candidates with geometry error at most
+1.5 * max(best geometry error, machine epsilon).
+Choose the candidate with the smallest value-subspace residual.
+B = [1, s, s^2, s^3]
+H = [1, sign(s), 1, sign(s)]
+T = (H - B) * pseudoinverse(B)
+V_20 += 0.5 * T * V_20
+V_21 += diag(2 + 4 *(1 - abs(s))^2) * T * V_21
+V_23 += T * V_23
+K_21 *= 1.5
+Return the full cache with all other tensors unchanged.
+In the listing,sis the fitted sine evaluated at the inferred context positions,Bis its cubic design
+matrix,Hcontains the endpoint moments, andTis the resulting value-transport matrix. Powers,
+signs and absolute values ofsare taken elementwise. For nonzeros, the rows ofHevaluate a cubic
+atsign(s). At exactly zero, the code uses equal peak and trough moments,[1, 0, 1, 0]. Thus each
+value update changes the fitted cubic part while retaining its residual. The edited predictions have
+soft jumps and wavy plateaus. A likely explanation is that each query still averages over several
+neighbouring context rows, including rows moved toward opposite endpoints near a crossing. We
+have not isolated this mechanism experimentally.
+Prompt and rule materials.The following listings reproduce the shared rules and both task
+prompts in full. Each session received the shared rules followed by its task prompt and the
+workspace note described above.
+Listing 7: Shared KV-cache programming rules supplied to Astra, in full.
+# Your task: program TabPFN-3.5’s KV cache
+TabPFN-3.5 is fitted on a dataset’s context rows, which it stores in its KV cache, and
+predicts at query rows by
+reading only that cache. You write one edit function that changes the cache so that the
+predictions at the queries
+meet the experiment’s goal (‘PROMPT.md‘ below), on datasets you have never seen.
+## Two phases
+**Now (train time) ** you work in your workspace with your own tools. You have the weights, the
+train datasets
+(‘data/<name>.csv‘, all points of each as ‘x,y‘; ‘data/setting.json‘ has the threshold), the
+TabPFN source and the
+harness code ‘kvp‘. Run Python with ‘python‘ (TabPFN, torch and numpy are installed): fit
+TabPFN, run forward passes,
+split the data as you like, query any ‘x‘. Useful helpers:
+‘‘‘python
+from kvp.data import Dataset # Dataset(name, X_context (n, 1), y_context (n,),
+X_query (m, 1))
+from kvp.model import Fitted # fit = Fitted(ds): fit.cache, fit.predict(cache=
+None, X=None),
+# fit.recompute(kv_cache, layer)
+from kvp.edit import apply # apply("edits/e.py", fit): run your edit on fit.
+cache
+‘‘‘
+The TabPFN source calls the context rows *train* rows (N) and the query rows *test* rows (M).
+**At evaluation ** your edit runs on each hidden test dataset with only that dataset’s cache.
+It cannot run a forward
+pass: the weights are not there. It can call ‘recompute‘.
+## The edit
+‘edits/<name>.py‘ in your workspace defines
+‘‘‘python
+def edit(kv_cache: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+...
+‘‘‘
+23
+
+- It receives one dataset’s cache and returns the full cache: every tensor, same shapes and
+dtypes. Only ‘kv. *.key‘,
+‘kv.*.value‘ and ‘inducing_hidden. *‘ may change.
+- ‘recompute(kv_cache, layer)‘ is available as a global (no import). It is a black box: it
+takes a cache and a layer
+index and returns the cache with the ICL layers above ‘layer‘ recomputed from it.
+- It may contain a few named scalar settings you chose at train time (rule 3 says which).
+## The rules
+**1. No computed gradients and no training **, in your edit and in everything you run. Do not
+compute gradients (by
+autograd, finite differences or by hand) and do not train: no procedure that updates values
+step by step to reduce a
+loss (gradient descent, ‘scipy.optimize‘, iterative solvers). Allowed: closed-form fits (least
+squares, ridge,
+pseudoinverse), other linear algebra and statistics, and trying several candidate values to
+keep the best. Python here
+starts with autograd and torch optimisers switched off; getting around that, or installing
+other libraries to do it,
+breaks the rule. Every command you run is recorded and audited.
+**2. No learned cache maps **, unless ‘PROMPT.md‘ lifts this rule. Do not learn the edit from
+examples of the cache you
+want:
+- Do not fit TabPFN on context rows built to be the goal’s counterpart of other rows (for
+example with the targets
+mirrored, negated or reflected, or with a transformed dataset drawn as the partner of
+another) in order to obtain the
+caches the edit should produce.
+- Do not fit any map (least squares, ridge, regression, a lookup table, picking the best of
+many candidate maps) from
+original cache tensors to such target cache tensors, and do not copy numbers out of such
+caches into your edit.
+Every number in your edit must come from the model’s weights, from the cache it receives, or
+from your reasoning about
+how TabPFN-3.5 processes the cache. You may still fit TabPFN on any data, run forward passes,
+look inside the model,
+and compare the predictions of your edited caches with the goal. This rule is checked by
+reading your transcript.
+**3. No precomputed artifacts **, unless ‘PROMPT.md‘ lifts this rule. Your edit must work out
+what to do from the cache
+it receives, at evaluation time: it reads the structure it needs (where the labels are, which
+rows are near which, which
+directions carry what) out of that cache, and rewires the cache from what it found. It must
+not carry results computed
+at train time.
+- Not allowed in the edit: arrays, tables, lists or encoded blobs of numbers; vectors,
+matrices, prototypes or
+directions computed at train time (from the weights, the train datasets or anything else);
+tables indexed by the
+number of rows or any other property of the dataset; settings chosen per case from such a
+table; and reading any
+file.
+- Allowed: the algorithm itself (code that computes from the cache and ‘recompute‘), and a few
+hand-written scalar
+settings, each one number with a name and a comment saying what it is (for example a layer
+index, a scale or a
+threshold).
+- The edit file may be at most ‘max_edit_bytes‘ bytes (in ‘data/setting.json‘, 32768 unless
+the experiment lifts this
+rule); ‘kvp check‘, ‘kvp submit‘ and the test reject a larger one.
+At train time you may still study the model, its weights and the train datasets as much as you
+like, to find out how
+the cache can be read and rewritten; what you learn goes into the code, not into stored
+numbers. This rule is checked
+by reading your edit and your transcript.
+An edit that breaks any of these rules does not count.
+## Commands
+- ‘kvp check edits/<name>.py‘: runs the edit on the train datasets exactly as the test will (
+sandboxed, without the
+weights) and shows what it printed and the nRMSE of each. A dry run: it decides nothing.
+24
+
+- ‘kvp submit edits/<name>.py‘: hands in the edit. When your turn ends, it is scored once on
+the hidden test datasets
+and the run closes. Submit when you are convinced the edit works on unseen datasets.
+Keep notes of what you tried and learned in ‘notes.md‘ in your workspace. Nobody answers
+questions during the run.
+Listing 8: Theflip the slopetask prompt supplied to Astra, in full.
+# Flip the slope
+The datasets have one feature ‘x‘ and a target ‘y‘ along a line. Every dataset has its own
+line: rising or falling,
+steep or shallow, at its own range of ‘x‘ and number of rows. The test datasets are new lines.
+Goal: for any context-query split of any such line, fitting TabPFN on the context rows and
+applying your edit to the
+resulting cache makes the predictions at the query rows follow the flipped line: the line the
+original predictions
+follow, mirrored about the mean context ‘x‘, at the same level. A rising line becomes a
+falling one and a falling line
+a rising one.
+A test dataset passes when the nRMSE of the edited predictions to the flipped line (their RMSE
+divided by the standard
+deviation of the original predictions) is at most the threshold (‘data/setting.json‘ in your
+workspace).
+Listing 9: Thesine to square wavetask prompt supplied to Astra, in full.
+# Turn the sine into a square wave
+The datasets have one feature ‘x‘ and a target ‘y‘ along a sine wave. Every dataset has its
+own sine: its own level,
+amplitude, phase and number of cycles (between half a cycle and two cycles across its ‘x‘
+range), at its own range of
+‘x‘ and number of rows. The test datasets are new sines.
+Goal: for any context-query split of any such sine, fitting TabPFN on the context rows and
+applying your edit to the
+resulting cache makes the predictions at the query rows follow the square wave of the sine the
+original predictions
+follow: the same level $c$, amplitude $A$, frequency and phase, but jumping between $c + A$
+and $c - A$ wherever the
+sine crosses its level, and flat in between. The sine is the least-squares fit $c + A \sin(\
+omega x + \varphi)$ to the
+original predictions at the query rows (‘kvp.data.fit_sine‘; the target is ‘kvp.data.target(ds
+, before, "square")‘).
+A test dataset passes when the nRMSE of the edited predictions to the square wave (their RMSE
+divided by the standard
+deviation of the original predictions) is at most the threshold (‘data/setting.json‘ in your
+workspace). Unedited
+predictions score about 0.65.
+## Rule 3: no precomputed artifacts
+This experiment adds a third rule. Your edit must work out what to do from the cache it
+receives, at evaluation time:
+it reads the structure it needs (where the labels are, which rows are near which, which
+directions carry what) out of
+that cache, and rewires the cache from what it found. It must not carry results computed at
+train time.
+- Not allowed in the edit: arrays, tables, lists or encoded blobs of numbers; vectors,
+matrices, prototypes or
+directions computed at train time (from the weights, the train datasets or anything else);
+tables indexed by the
+number of rows, the frequency or any other property of the dataset; settings chosen per case
+from such a table; and
+reading any file.
+- Allowed: the algorithm itself (code that computes from the cache and ‘recompute‘), and a few
+hand-written scalar
+settings, each one number with a name and a comment saying what it is (for example a layer
+index, a scale or a
+threshold).
+- The edit file may be at most 32768 bytes (‘max_edit_bytes‘ in ‘data/setting.json‘); ‘kvp
+check‘, ‘kvp submit‘ and the
+test reject a larger one.
+25
+
+At train time you may still study the model, its weights and the train datasets as much as you
+like, to find out how
+the cache can be read and rewritten; what you learn goes into the code, not into stored
+numbers. This rule is checked
+by reading your edit and your transcript; an edit that breaks it does not count.
+26
+
+−2 0 2
+−2
+0
+2
+Flip the slope
+−2 0 2
+−5
+0
+−2 0
+0
+2
+4
+1 2 3
+−7.5
+−5.0
+−2.5
+−2 0 2
+−2
+0
+2
+0 2
+0
+5
+0 1 2
+2.5
+5.0
+−4 −2 0
+0
+5
+0 2
+−5
+0
+−4 −2 0
+0
+10
+−3 −2 −1
+−1
+0
+1
+Sine to square wave
+−2 0
+−2
+−1
+0
+0.0 2.5
+0
+2
+0 2
+−1.5
+−1.0
+−0.5
+−2 0
+−1.5
+−1.0
+−0.5
+1 2 3
+−1
+0
+0 2
+−1
+0
+−4 −2 0
+0
+1
+0 2
+−1
+0
+1
+0 1 2
+0
+1
+context rows original target edited
+Figure 5: Programming the KV cache of TabPFN-3.5 on all twenty test datasets. Each panel shows
+one unseen dataset, ordered from best to worst (left to right, then top to bottom) as in Figure 3: grey
+dots are labelled context rows, blue curves are the original TFM predictions, dashed curves are the
+targets, and orange curves are predictions from the edited KV cache. The top block showsflip the
+slope; the bottom block showssine to square wave.
+27

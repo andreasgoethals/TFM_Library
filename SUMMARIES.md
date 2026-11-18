@@ -1,42 +1,10 @@
 # Literature on Tabular Foundation Models
 
-A chronological tour of the **72 papers** in this folder (1 from 2021, 3 from 2023, 8 from
-2024, 22 from 2025 and 38 from 2026, dated by the filed version), following the owner's
-`Tabular Foundation Models` Zotero collection. The arc: PFNs (in-context Bayesian inference for
-arbitrary priors) → TabPFN (PFNs with a tabular prior) → TabPFN v2 (the first production-grade
-release) → a wave of variants and competitors (continued pretraining, drift, fairness, causal
-inference, time series, many classes, scalability, real-data pretraining, text and relational
-data) → TabPFN-2.5 / 2.6 → TabPFN-3 (May 2026: a TabICL-style three-stage architecture scaling
-to 1M rows, with a test-time-compute "Thinking" mode) → a crowded second half of 2026 of
-competing releases from industrial and academic labs (Google's TabFM, LG's EXAONE Tabular, the
-open TabICLv2, TabPFN-3.5, Mitra-v2, Xiaomi-TabLDM, LimiX-2, Causilo). Alongside the model releases runs a
-growing evaluation literature: theory of why PFNs work, benchmarks beyond IID splits and
-beyond accuracy, fine-tuning and test-time-compute studies, self-consistency and depth
-analyses, and domain studies (credit risk, insurance pricing, survival, relational and
-multimodal data) that test how far generic benchmark wins transfer.
+The 76 papers here ask how much of the work of fitting a predictor can be done before seeing its target table. The shortest route through them starts with four papers. Müller et al. give the [PFN objective](#pfns-2021). Hollmann et al. turn it into [TabPFN for small classification tasks](#tabpfn-v1), then make [classification and regression competitive across small tables](#tabpfn-v2-nature). Qu et al.’s [TabICL](#tabicl-2025) shows why compressing each row changes the size of problem a model can tackle. These four also lead the available Google Scholar counts in this collection’s Zotero records, captured between 28 October and 3 November 2026: 2,284 for the Nature paper, 1,574 for the original TabPFN, 681 for the PFN paper and 472 for TabICL. Their influence is visible in the experiments below: later authors reuse their checkpoints, compare against them or rebuild parts of their architectures.
 
-Every entry follows the same structure:
+Three follow-up readings expose what those successes leave open. [*Beyond IID*](#beyond-iid) changes the train–test split, [*TabReliBench*](#tabrelibench) measures who receives reliable intervals, and [*Do Tabular Foundation Models Agree with Themselves?*](#do-tabular-foundation) asks whether predictions for related targets can describe a common distribution. None of these questions can be answered from a single accuracy ranking.
 
-* An explicit anchor and a **Provenance** line — venue or status, arXiv identifier and the
-  filed version, a non-arXiv DOI where one exists, notable affiliation, code and weights
-  availability (with licence where it matters) and a link to the filed PDF.
-* The **Citation key** — the Better BibTeX key of the Zotero record (omitted where none exists).
-* **Where it fits** in the picture above — what it answers, extends or contradicts, with links to
-  related entries.
-* **What it contains** — the method, explained well enough to follow without the paper, and the
-  data and evaluation protocol.
-* **Key results** — headline numbers with table, section or figure pointers into the paper.
-* **Strengths** — what the paper genuinely establishes.
-* **Limitations** — what it does *not* support and where to be careful quoting it; author-stated
-  limitations are distinguished from reviewer reading where the difference matters.
-
-Material taken from code dumps or model cards rather than the paper is labelled as such.
-
-**This document is project-neutral by contract** (see AGENTS.md). It describes the literature
-for every consuming project; it contains no project's pipeline details, hyperparameter choices,
-or relevance rankings. Those belong in your project's own `PROJECT_SPECIFIC.md` — copy
-[`PROJECT_SPECIFIC.template.md`](PROJECT_SPECIFIC.template.md) inside your project's copy of
-this folder and write them there.
+The overview and full entries follow filed-version chronology. Each entry gives the method, the evidence and its limits. The [synthesis](SYNTHESIS.md) follows the scientific argument across papers.
 
 ## Overview table
 
@@ -49,12 +17,12 @@ this folder and write them there.
 | 2024-03 | Rundel et al. | Interpretable Machine Learning for TabPFN | Adapts IML methods (Kernel SHAP, SAGE, LOCO, PD/ICE/ALE, Data Shapley) to TabPFN, using in-context refits as exact, cheap retraining; lower Shapley error than imputation and +0.57–3.3% ROC-AUC from Data-Shapley context selection. | [pdf](papers/2024/03_Rundel_et_al._Interpretable_Machine_Learning_for_TabPFN.pdf) |
 | 2024-06 | Breugel and Schaar | Why Tabular Foundation Models Should Be a Research Priority | Position paper (ICML 2024): "Large Tabular Models" are an under-invested priority; three hypothesised reasons for neglect and four design desiderata (D1–D4: mixed types, cross-dataset, textual context, column-order symmetry); no experiments. | [pdf](papers/2024/06_Breugel_and_Schaar_Why_Tabular_Foundation_Models_Should_Be_a_Research_Priority.pdf) |
 | 2024-07 | Kim et al. | CARTE: Pretraining and Transfer for Tabular Learning | Rows as graphlets with language-model embeddings of column names and strings, contrastively pretrained on YAGO3 then fine-tuned; beats 42 baselines on 51 string-rich tables and transfers across unmatched schemas, at much higher compute. | [pdf](papers/2024/07_Kim_et_al._CARTE_Pretraining_and_Transfer_for_Tabular_Learning.pdf) |
-| 2024-10 | den Breejen et al. | **TabForestPFN** — Fine-tuned In-Context Learning Transformers are Excellent Tabular Data Classifiers | Mixes TabPFN's prior with an unrealistic *forest* generator of complex decision boundaries and fine-tunes per dataset; fine-tuned TabForestPFN ties tuned GBDTs on TabZilla (0.840 vs CatBoost 0.842) and leads ICL variants on WhyTrees. Early tree-prior precursor cited by Mitra. | [pdf](papers/2024/10_Breejen_et_al._Fine_tuned_In_Context_Learning_Transformers_are_Excellent_Tabular_Data_Classifiers.pdf) |
 | 2024-11 | Helli et al. | Drift-Resilient TabPFN | TabPFN v1 prior in which a 2nd-order SCM shifts causal edge weights over a temporal domain index, so ICL extrapolates drift; OOD accuracy 0.688→0.744 and ROC AUC 0.786→0.832 on 18 datasets, gains mostly on synthetic ones. | [pdf](papers/2024/11_Helli_et_al._Drift_Resilient_TabPFN_In_Context_Learning_Temporal_Distribution_Shifts_on_Tabular_Data_1.pdf) |
 | 2024-12 | Hoo et al. | The Tabular Foundation Model TabPFN Outperforms Specialized Time Series Forecasting Models | TabPFN-TS (workshop): each series becomes a regression table of timestamp features (index + sin/cos calendar, no lags); frozen 11M-param TabPFN gets the best relative MASE on 24 AutoGluon-TS datasets (0.759), ahead of Chronos-Mini and Chronos-Large. | [pdf](papers/2024/12_Hoo_et_al._The_Tabular_Foundation_Model_TabPFN_Outperforms_Specialized_Time_Series_Forecasting_Models_Based_on.pdf) |
 | 2024-12 | Feuer et al. | **TuneTables** — Context Optimization for Scalable Prior-Data Fitted Networks | Prompt tuning for PFNs: distils a large dataset into a small learned context for frozen TabPFN v1 (<5% of parameters tuned); best mean accuracy/rank among 19 tuned algorithms on 98 TabZilla datasets, though not significantly ahead of CatBoost/XGBoost; also tunes for fairness. | [pdf](papers/2024/12_Feuer_et_al._TuneTables_Context_Optimization_for_Scalable_Prior_Data_Fitted_Networks.pdf) |
 | 2024-12 | Thomas et al. | **LoCalPFN** — Retrieval & Fine-Tuning for In-Context Tabular Models | Uses each query's k nearest neighbours as TabPFN's context (TabPFN-kNN) and fine-tunes end-to-end with approximate shared local contexts; mean AUC 0.908 vs 0.892 tuned XGBoost and 0.867 TabPFN on 95 TabZilla datasets. Ancestor of TabDPT's retrieval. | [pdf](papers/2024/12_Thomas_et_al._Retrieval_Fine_Tuning_for_In_Context_Tabular_Models.pdf) |
 | 2025-01 | Hollmann et al. | Accurate predictions on small data with a tabular foundation model | The TabPFN v2 paper (Nature): new SCM prior, per-cell feature-then-sample attention, regression via bar distribution, up to 10K rows × 500 features; default model in 2.8 s beats baselines and AutoGluon tuned for 4 h (normalised ROC AUC 0.939 vs default CatBoost 0.752). | [pdf](papers/2025/01_Hollmann_et_al._Accurate_predictions_on_small_data_with_a_tabular_foundation_model.pdf) |
+| 2025-01 | den Breejen et al. | **TabForestPFN** — Fine-tuned In-Context Learning Transformers are Excellent Tabular Data Classifiers | Mixes TabPFN's prior with an unrealistic *forest* generator of complex decision boundaries and fine-tunes per dataset; fine-tuned TabForestPFN ties tuned GBDTs on TabZilla (0.840 vs CatBoost 0.842) and leads ICL variants on WhyTrees. Early tree-prior precursor cited by Mitra. | [pdf](papers/2025/01_den_Breejen_et_al._Fine_tuned_In_Context_Learning_Transformers_are_Excellent_Tabular_Data_Classifiers.pdf) |
 | 2025-02 | Liu and Ye | TabPFN Unleashed — A Scalable and Effective Solution to Tabular Classification Problems | BETA: frozen TabPFN v1 behind fine-tuned lightweight Batch-Ensemble encoders, bootstrapped 1,000-row contexts and ECOC, reducing bias and variance; untuned, best critical-difference rank on 186 TALENT datasets vs tuned baselines. | [pdf](papers/2025/02_Liu_and_Ye_TabPFN_Unleashed_A_Scalable_and_Effective_Solution_to_Tabular_Classification_Problems.pdf) |
 | 2025-02 | McCarter | **What exactly has TabPFN learned to do?** | Black-box toy probes of v1 expose duplication oddities, no periodicity detection and reliance on ensembling (then ~1-NN behaviour); the v2 appendix finds bumpier toy surfaces but >99% accuracy on 10-bit parity from 127 rows. | [pdf](papers/2025/02_McCarter_What_exactly_has_TabPFN_learned_to_do.pdf) |
 | 2025-05 | Müller et al. | Position — The Future of Bayesian Prediction Is Prior-Fitted | Position paper (ICML 2025): with real data scarce and compute cheap, prior-fitted networks should become the default route to Bayesian prediction; sets an agenda (extensions, understanding, scaling/speed/architecture fixes) and lists current PFN limitations. | [pdf](papers/2025/05_Muller_et_al._Position_The_Future_of_Bayesian_Prediction_Is_Prior_Fitted.pdf) |
@@ -90,6 +58,7 @@ this folder and write them there.
 | 2026-05 | Hosseinzadeh et al. | **TabDPT-Turbo** — Efficient In-Context Learning for Tabular Prediction | Drops TabDPT's retrieval for **long-context pretraining**, stays row-based, scales the real corpus to 1,445 tables; fourth on TabArena-Lite Elo and ≈2.4× faster total time than TabPFN-3 (≈13× than TabICLv2) on shared hardware. Shipped as TabDPT v1.2. | [pdf](papers/2026/05_Hosseinzadeh_et_al._TabDPT_Turbo_Efficient_In_Context_Learning_for_Tabular_Prediction.pdf) |
 | 2026-05 | Schambach et al. | **Benchmarking Attention for Tabular Foundation Models** | H100 microbenchmarks of five attention backends on tabular shapes: cuDNN SDPA wins feature-axis attention (2.5–3× efficient SDPA for 128–2,048 features), FlashAttention-3 wins sample-axis attention (up to 3.5×) by avoiding tensor copies. | [pdf](papers/2026/05_Schambach_et_al._Benchmarking_Attention_for_Tabular_Foundation_Models.pdf) |
 | 2026-07 | Luo et al. | **Memory Efficient Tabular Foundation Models** | Post-training INT4 quantization (GPTQ, AWQ, K-Means) of TabPFN v2.5/2.6 shrinks BZIP2-compressed checkpoints 6.06–7.65× with ≤0.005 accuracy loss on 30 OpenML datasets; inference memory (~4.7 GB) and runtime are unchanged. | [pdf](papers/2026/07_Luo_et_al._Memory_Efficient_Tabular_Foundation_Models.pdf) |
+| 2026-07 | Kothapalli et al. | PluRel: Synthetic Data unlocks Scaling Laws for Relational Foundation Models | Synthetic schemas, keys and values give a relational transformer a useful starting point for training on real databases. | [pdf](papers/2026/07_Kothapalli_et_al._PluRel_Synthetic_Data_unlocks_Scaling_Laws_for_Relational_Foundation_Models.pdf) |
 | 2026-08 | Shaheen et al. | **Understanding the Surprising Generalization Properties of Tabular Foundation Models** | Single-real-table pretraining (88 models, 107 held-out datasets) transfers broadly; feature and task count, not row count, drive transfer (meta-model R² 0.67); column cleaning helps, ≥30-feature filtering hurts; argues for **retrieval-and-aggregation** over prior-fitted Bayesian inference. | [pdf](papers/2026/08_Shaheen_et_al._Understanding_the_Surprising_Generalization_Properties_of_Tabular_Foundation_Models.pdf) |
 | 2026-08 | Eo et al. | **EXAONE Tabular 1.0** — Technical Report | CAST interleaves feature- and item-axis attention via summary tokens, with no row compression; the 20.8M synthetic-only classifier ranks first on TabArena untuned, ties TabFM's 1.64B June checkpoint at ~1.3% of its size, leads BCCO/TALENT regression and ScoringBench; non-commercial weights, no ablations. | [pdf](papers/2026/08_Eo_et_al._EXAONE_Tabular_1.0_Technical_Report.pdf) |
 | 2026-09 | Qu et al. | TabICLv2 — A better, faster, scalable, and open tabular foundation model | Fully open TabICL successor (ICML 2026): repeated feature grouping, early target embedding, QASSMax attention scaling, a new diverse prior and Muon; untuned it beats tuned+ensembled RealTabPFN-2.5 on TabArena and TALENT, runs ~10× faster than TabPFN-2.5 and handles 1M rows; the prior is the largest ablation effect. | [pdf](papers/2026/09_Qu_et_al._TabICLv2_A_better_faster_scalable_and_open_tabular_foundation_model.pdf) |
@@ -110,10 +79,13 @@ this folder and write them there.
 | 2026-10 | Lefebvre et al. | **TILE**: Bridging LLMs and Table Foundation Models for Tabular Learning with Strings | Frozen row-context LLM features, intermediate-layer column pooling and exact-feature by-passes lift all tested TFMs: +342 Elo and 89.9% split wins over the strongest baseline; five variants lead STRABLE. Public source is now linked in v2. | [pdf](papers/2026/10_Lefebvre_et_al._TILE_Bridging_LLMs_and_Table_Foundation_Models_for_Tabular_Learning_with_Strings.pdf) |
 | 2026-10 | Baesens et al. | **Tabular Foundation Models for Credit Risk Prediction: A Dedicated Review and Empirical Comparison** (v1/v2 title: *Foundation Models for Credit Risk Prediction: A Game Changer?*) | PFN review plus a re-run benchmark of untuned TFMs against tuned baselines on 14 PD and 7 LGD credit datasets (33/27 methods, TFMs included): TabPFN-3 first on both tasks (AUC 0.764 vs CatBoost 0.750; R² 0.537 vs 0.487), gains largest at small samples and rare defaults, but mean PD underpredicted on all 14 datasets. | [pdf](papers/2026/10_Baesens_et_al._Tabular_Foundation_Models_for_Credit_Risk_Prediction_A_Dedicated_Review_and_Empirical_Comparison.pdf) |
 | 2026-10 | Bouadi et al. | **O'Prior** — Shaping the Prior: How Synthetic Task Distributions Determine TFM Quality (v2; first released May) | **Controlled prior study** on nanoTabPFN: architecture, optimiser and budget fixed, only the synthetic task distribution varied. Mechanism diversity drives transfer most (Hybrid SCM alone: TabArena ROC-AUC 0.834 vs 0.791 for the TabICL-v2 prior); the full curriculum does not beat the best single components. | [pdf](papers/2026/10_Bouadi_et_al._Shaping_the_Prior_How_Synthetic_Task_Distributions_Determine_Tabular_Foundation_Model_Quality.pdf) |
+| 2026-10 | Ranjan et al. | RT-J: Large-Scale Pretraining of Relational Transformers for Context-Efficient Predictions | Continued pretraining on 639 real databases and retrieval along database links improve prediction with few labelled examples. | [pdf](papers/2026/10_Ranjan_et_al._RT_J_Large_Scale_Pretraining_of_Relational_Transformers_for_Context_Efficient_Predictions.pdf) |
 | 2026-11 | Grinsztajn et al. | **TabPFN-3** — Technical Report (v3; first released May) | **The May 2026 TabPFN generation.** TabICL-style column→row→ICL architecture with retrieval many-class decoder, row-chunking to 1M rows on one H100, synthetic-only prior and API-only "Thinking" mode; one forward pass beats tuned+ensembled models on TabArena (+72 Elo over Real-TabPFN-2.5), Thinking >200 Elo over non-TabPFN models. | [pdf](papers/2026/11_Grinsztajn_et_al._TabPFN_3_Technical_Report.pdf) |
 | 2026-11 | Jäger et al. | **TabPFN-3.5** — Technical Report (v3; first released September) | TabPFN-3 with Fourier and ECDF cell encodings, doubled width at constant KV cache (220M), one multitask checkpoint and a prior retuned for grouped/wide/high-cardinality data; the family (often API-only variants) ranks 1st on seven benchmarks, though tuned MLPs still lead BeyondArena's grouped/temporal/large slices. Restrictive weight licence. | [pdf](papers/2026/11_Jager_et_al._TabPFN_3.5_Technical_Report.pdf) |
 | 2026-11 | Xu et al. | Why Tabular Foundation Models Excel on Relational Data They Have Never Seen | Relational encoders plus frozen TFMs are competitive across six settings, leading the compared relational FMs on five; KumoRFM-2 leads RelBench v1 regression. Locality and expressivity arguments explain possible transfer without RDB pretraining; v2 adds full results and an agentic proof of concept. | [pdf](papers/2026/11_Xu_et_al._Why_Tabular_Foundation_Models_Excel_on_Relational_Data_They_Have_Never_Seen.pdf) |
 | 2026-11 | Klötergens et al. | Do Tabular Foundation Models Agree with Themselves? (v2; first released August) | Label-free marginalization and factorization consistency tests (factorization implies marginalization): every evaluated TFM (TabPFN v2/v3, TabICL v1/v2, TabDPT, TabFM) violates both on all 17 target pairs, independently of accuracy. v2 proves each violation lower-bounds the distance to the data-generating distribution; numbers unchanged. | [pdf](papers/2026/11_Klotergens_et_al._Do_Tabular_Foundation_Models_Agree_with_Themselves.pdf) |
+| 2026-11 | Hoo et al. | Weights & Caches: LLMs Can Program Tabular Foundation Models | An LLM constructs nanoTabPFN weights, repairs a signed-product failure in TabPFN-3.5 and steers frozen predictions through cache edits. | [pdf](papers/2026/11_Hoo_et_al._Weights_Caches_LLMs_Can_Program_Tabular_Foundation_Models.pdf) |
+| 2026-11 | Qu et al. | NVIDIA Kumo Tabular: Pushing the Accuracy–Efficiency Frontier for Tabular Prediction | Three synthetic-only row-compression models trace an accuracy–speed trade-off. The authors report first place for the largest on eight suites. | [pdf](papers/2026/11_Qu_et_al._NVIDIA_Kumo_Tabular_Pushing_the_Accuracy_Efficiency_Frontier_for_Tabular_Prediction.pdf) |
 
 ---
 
@@ -128,13 +100,7 @@ this folder and write them there.
 
 **Provenance.** First public release: 20 December 2021; publication: ICLR 2022. The filed conference PDF has no exact revision date. The historical path and chronology use the first release, not an inferred PDF month; its hash and evidence are recorded in `papers/filing_overrides.json`.
 
-**Where it fits.** The bedrock of the entire PFN / TabPFN line. Müller and colleagues introduce
-*Prior-Data Fitted Networks* (PFNs): transformers that, after a single training phase on synthetic
-datasets sampled from a prior, approximate the posterior predictive distribution (PPD) *in
-context* for any new dataset — without any parameter update. Every later model in this collection,
-from [Hollmann 2023, *TabPFN*](#tabpfn-v1) onward, is an instance of this recipe;
-[Nagler 2023, *Statistical Foundations of Prior-Data Fitted Networks*](#nagler-theory) supplies
-the frequentist account of why it generalises.
+**Where it fits.** Müller et al. move Bayesian prediction into the training objective. If tasks come from a specified prior, a learner can practice predicting missing labels on as many sampled tasks as the generator supplies. At deployment its weights stay fixed while the observed examples change. [Hollmann et al., *TabPFN*](#tabpfn-v1), turn that idea into a tabular classifier. [Nagler, *Statistical Foundations of Prior-Data Fitted Networks*](#nagler-theory), asks what happens when the deployment distribution differs from the training prior.
 
 **What it contains.** *Prior-fitting* (Algorithm 1): repeatedly sample a dataset D ∪ {(x, y)}
 from the prior p(D) — any process the researcher can sample from, with no need for a likelihood
@@ -295,11 +261,7 @@ on v2 or later models here.
 
 **Citation key:** `2023.HOLLMANN.tabpfntransformerthatsolvessmalltabularclassificationproblemssecond`
 
-**Where it fits.** The first TabPFN: the [PFN recipe](#pfns-2021) applied to small tabular
-classification with a prior designed for tabular data. It established the paradigm every later
-TFM here refines — synthetic-only pretraining, no per-dataset training, one forward pass — and
-its stated limits (size, categoricals, missing values, regression) set the agenda for
-[TabPFN v2](#tabpfn-v2-nature).
+**Where it fits.** Hollmann et al. make [Müller et al.’s *Transformers Can Do Bayesian Inference*](#pfns-2021) a practical experiment: train on invented tables, then classify real ones without weight updates. The restricted setting matters. Small numerical classification datasets favor a compact context, and the paper’s strongest inference configuration averages several transformed views. The later [Nature paper](#tabpfn-v2-nature) takes on regression and broader inputs.
 
 **What it contains.** The model is a 12-layer transformer that takes the labelled training rows
 and the unlabelled test rows as one input set; each row (features plus label) is a token,
@@ -488,61 +450,6 @@ external knowledge and pretrained string embeddings change the information budge
 anonymous-column PFNs; it requires supervised fine-tuning, not training-free ICL; and the
 benchmark was selected for meaningful string columns, so gains need not carry to arbitrary
 numerical tables.
-
----
-
-<a id="tabforestpfn"></a>
-
-## 2024-10 — den Breejen et al. — TabForestPFN
-
-**Venue:** ICLR 2025 submission, OpenReview `pE0UM18TQh` · **arXiv:** [2405.13396](https://arxiv.org/abs/2405.13396) (filed PDF: anonymous double-blind review version, not an arXiv revision) · **PDF:**
-[open](papers/2024/10_Breejen_et_al._Fine_tuned_In_Context_Learning_Transformers_are_Excellent_Tabular_Data_Classifiers.pdf)
-
-**Citation key:** `2024.DENBREEJEN.finetunedincontextlearningtransformersareexcellenttabulardataclassifiers`
-
-**Where it fits.** An early **tree-based synthetic prior** mixed with TabPFN's SCM prior — cited
-by [Zhang 2025, *Mitra*](#mitra) alongside Attic and TabICL as a precursor that adopted tree
-priors heuristically — and an early argument that fine-tuning ICL transformers is worthwhile
-rather than a compromise.
-
-**What it contains.** Model: a TabPFN-v1-style ICL transformer (support rows and query rows as
-tokens; support attends to support, each query to the support set and itself), retrained by the
-authors. Two findings interact:
-
-* **Fine-tuning gives ICL transformers complex decision boundaries.** Fine-tuning on the target
-dataset — each gradient step draws a random 80/20 support/query split of the training data, with
-early stopping on validation loss that can stop at step 0 and fall back to zero-shot (§4.2) —
-boosts performance and yields decision boundaries more complex than zero-shot ones (§5.3).
-* **So pretrain on data with complex boundaries, even if unrealistic.** The **forest dataset
-generator** (Algorithm 1) fits a decision tree of depth 1–25 to 1,024 random Gaussian points with
-random targets, then labels 128–1,024 fresh Gaussian points with that tree (optionally making some
-features categorical) and discretises the quantile-transformed outputs into 2–10 classes with
-random boundaries (Table 1; 3–100 features). The data are deliberately unrealistic: axis-aligned
-boundaries, no feature correlation. **TabForest** is pretrained on this generator alone;
-**TabForestPFN** on a mix of the TabPFN and forest generators.
-
-**Key results.** Benchmarks: 94 of the 176 TabZilla classification datasets and the 23 WhyTrees
-(Grinsztajn et al.) datasets of 2,923–10,000 rows; ICL models use default settings, baselines get
-random search. On WhyTrees (Table 2), fine-tuned TabForest is best among ICL variants (normalised
-accuracy 0.853 mixed / 0.854 numerical) and TabForestPFN close behind (0.842 / 0.849), versus
-0.775 / 0.817 for fine-tuned retrained TabPFN — although zero-shot TabForest is far weaker (0.388 /
-0.536). On TabZilla (Table 3), fine-tuned TabForestPFN and fine-tuned retrained TabPFN share the
-best mean rank (8.4), with mean normalised accuracy 0.840 and 0.843 versus CatBoost 0.842 and
-XGBoost 0.836. Fine-tuning beats zero-shot on 57% of TabZilla datasets — 47% below 1,000 rows,
-73% above — and clearly when there are more than 10,000 rows; a larger support set always helped,
-so 8,192 is used despite pretraining at ≤1,024 (§5.6).
-
-**Strengths.** The insight worth carrying: prior realism buys zero-shot quality while prior
-*complexity* buys adaptability, and the two are different axes. Mixing the forest data in does
-not appear to hurt zero-shot performance, so the combination costs little.
-
-**Limitations.** Author-stated (§6): classification only; GPU memory still limits ICL context, and
-fine-tuning is not compared with prompt tuning ([Feuer 2024, *TuneTables*](#tunetables)) or
-retrieval ([Thomas 2024, *LoCalPFN*](#localpfn)); very wide tables and feature importance are
-untested. Reviewer reading: the filed copy is an anonymous review version, so final numbers may
-differ; on TabZilla the forest prior does not beat plain retrained TabPFN after fine-tuning; and
-the gains are demonstrated in the fine-tuning regime, so they do not carry over to frozen-ICL
-deployment.
 
 ---
 
@@ -754,10 +661,7 @@ within a few thousandths of AUC; v2 later raised the context ceiling architectur
 
 **Citation key:** `2025.HOLLMANN.accuratepredictionssmalldatatabularfoundationmodel`
 
-**Where it fits.** The TabPFN v2 paper: the first production-grade TabPFN, raising
-[Hollmann et al. 2023, *TabPFN*](#tabpfn-v1)'s limits about 10× in rows (1,000 → 10,000) and 5× in
-features (100 → 500), adding regression, and serving as the base model for most later work in this
-collection (fine-tuning, continued pretraining, analysis papers).
+**Where it fits.** This is the checkpoint that much of the later literature treats as an experimental instrument. Compared with [Hollmann et al.’s original *TabPFN*](#tabpfn-v1), attention now operates across both rows and features and the regressor returns a distribution. [Rubachev et al., *On Finetuning Tabular Foundation Models*](#on-finetuning), adapt the weights to individual tasks. [Garg et al., *Real-TabPFN*](#real-tabpfn), continue pretraining across real tables. The interventions answer different questions about the same starting model.
 
 **What it contains.** Still a PFN: a transformer pretrained once to minimise cross-entropy on
 held-out rows of synthetic datasets, then applied by in-context learning in one forward pass.
@@ -771,7 +675,7 @@ batch 64; up to 2,048 training rows, 1–160 features) per model, ~2 weeks on ei
 features of a row, then attention across samples within each column, then an MLP; test rows attend
 only to training rows (Fig. 1b). Random feature embeddings let the model distinguish columns with
 identical statistics; the default groups two features per token. Training-set keys/values can be
-cached so fit and predict are separated. Compute is O(n² + m²), memory O(n·m). Regression uses a
+cached so fit and predict are separated. With n rows and m feature tokens per row, dense axial attention has interaction cost proportional to mn² + nm² per layer, apart from hidden dimensions and other operations. Regression uses a
 piecewise-constant (bar) output distribution.
 * **Inference.** A small ensemble whose members shuffle feature order, permute class labels and
 use different preprocessing (quantile + identity, SVD features, Yeo–Johnson power transform, one-hot,
@@ -807,6 +711,60 @@ demonstrated as proofs of concept, not benchmarked.
 
 ---
 
+<a id="tabforestpfn"></a>
+
+## 2025-01 — den Breejen et al. — TabForestPFN
+
+**Venue:** ICLR 2025 submission, OpenReview `pE0UM18TQh` · **arXiv:** [2405.13396](https://arxiv.org/abs/2405.13396) (filed v2, 23 January 2025, from the Zotero attachment) · **PDF:**
+[open](papers/2025/01_den_Breejen_et_al._Fine_tuned_In_Context_Learning_Transformers_are_Excellent_Tabular_Data_Classifiers.pdf)
+
+**Citation key:** `2024.DENBREEJEN.finetunedincontextlearningtransformersareexcellenttabulardataclassifiers`
+
+**Where it fits.** An early **tree-based synthetic prior** mixed with TabPFN's SCM prior — cited
+by [Zhang 2025, *Mitra*](#mitra) alongside Attic and TabICL as a precursor that adopted tree
+priors heuristically — and an early argument that fine-tuning ICL transformers is worthwhile
+rather than a compromise.
+
+**What it contains.** Model: a TabPFN-v1-style ICL transformer (support rows and query rows as
+tokens; support attends to support, each query to the support set and itself), retrained by the
+authors. Two findings interact:
+
+* **Fine-tuning gives ICL transformers complex decision boundaries.** Fine-tuning on the target
+dataset — each gradient step draws a random 80/20 support/query split of the training data, with
+early stopping on validation loss that can stop at step 0 and fall back to zero-shot (§4.2) —
+boosts performance and yields decision boundaries more complex than zero-shot ones (§5.3).
+* **So pretrain on data with complex boundaries, even if unrealistic.** The **forest dataset
+generator** (Algorithm 1) fits a decision tree of depth 1–25 to 1,024 random Gaussian points with
+random targets, then labels 128–1,024 fresh Gaussian points with that tree (optionally making some
+features categorical) and discretises the quantile-transformed outputs into 2–10 classes with
+random boundaries (Table 1; 3–100 features). The data are deliberately unrealistic: axis-aligned
+boundaries, no feature correlation. **TabForest** is pretrained on this generator alone;
+**TabForestPFN** on a mix of the TabPFN and forest generators.
+
+**Key results.** Benchmarks: 94 of the 176 TabZilla classification datasets and the 23 WhyTrees
+(Grinsztajn et al.) datasets of 2,923–10,000 rows; ICL models use default settings, baselines get
+random search. On WhyTrees (Table 2), fine-tuned TabForest is best among ICL variants (normalised
+accuracy 0.853 mixed / 0.854 numerical) and TabForestPFN close behind (0.842 / 0.849), versus
+0.775 / 0.817 for fine-tuned retrained TabPFN — although zero-shot TabForest is far weaker (0.388 /
+0.536). On TabZilla (Table 3), fine-tuned TabForestPFN and fine-tuned retrained TabPFN share the
+best mean rank (8.4), with mean normalised accuracy 0.840 and 0.843 versus CatBoost 0.842 and
+XGBoost 0.836. Fine-tuning beats zero-shot on 57% of TabZilla datasets — 47% below 1,000 rows,
+73% above — and clearly when there are more than 10,000 rows; a larger support set always helped,
+so 8,192 is used despite pretraining at ≤1,024 (§5.6).
+
+**Strengths.** The insight worth carrying: prior realism buys zero-shot quality while prior
+*complexity* buys adaptability, and the two are different axes. Mixing the forest data in does
+not appear to hurt zero-shot performance, so the combination costs little.
+
+**Limitations.** Author-stated (§6): classification only; GPU memory still limits ICL context, and
+fine-tuning is not compared with prompt tuning ([Feuer 2024, *TuneTables*](#tunetables)) or
+retrieval ([Thomas 2024, *LoCalPFN*](#localpfn)); very wide tables and feature importance are
+untested. Reviewer reading: on TabZilla the forest prior does not beat plain retrained TabPFN after fine-tuning; and
+the gains are demonstrated in the fine-tuning regime, so they do not carry over to frozen-ICL
+deployment.
+
+---
+
 <a id="beta-tabpfn-unleashed"></a>
 
 ## 2025-02 — Liu and Ye — TabPFN Unleashed
@@ -814,6 +772,8 @@ demonstrated as proofs of concept, not benchmarked.
 **Venue:** ICML 2025 (PMLR 267) · **arXiv:** [2502.02527](https://arxiv.org/abs/2502.02527) (filed v1, 4 February 2025) · **PDF:** [open](papers/2025/02_Liu_and_Ye_TabPFN_Unleashed_A_Scalable_and_Effective_Solution_to_Tabular_Classification_Problems.pdf)
 
 **Citation key:** `2025.LIU.tabpfnunleashedscalableeffectivesolutiontabularclassificationproblems`
+
+**Edition note.** Zotero also holds the proceedings PDF. The numerical results and section pointers below refer to the arXiv edition linked above.
 
 **Where it fits.** A dataset-specific adaptation method for TabPFN v1 that organises earlier
 variants — [Feuer et al. 2024, *TuneTables*](#tunetables),
@@ -924,6 +884,8 @@ or robustness, and later checkpoints are untested.
 
 **Citation key:** `2025.MULLER.positionfuturebayesianpredictionpriorfitted`
 
+**Edition note.** Zotero also holds the proceedings PDF. The numerical results and section pointers below refer to the arXiv edition linked above.
+
 **Where it fits.** The PFN authors' manifesto and research agenda, written after TabPFN v2
 ([Hollmann et al. 2025](#tabpfn-v2-nature)). It restates the case made in
 [Müller et al. 2021, *Transformers Can Do Bayesian Inference*](#pfns-2021) for the whole field
@@ -974,10 +936,7 @@ optimism (§6.1, §7) is argued, not demonstrated.
 
 **Citation key:** `2025.QU.tabicltabularfoundationmodelincontextlearninglargedata`
 
-**Where it fits.** The first open, synthetic-prior competitor to TabPFNv2 built for *large*
-tables (INRIA SODA). It introduces the row-compression design — embed each row first, then do
-ICL over rows — that later models adopt, including Orion-MSP, [TabICLv2](#tabiclv2) and
-[TabPFN-3](#tabpfn-3). Classification only.
+**Where it fits.** Qu et al. ask where the computation of [Hollmann et al.’s *TabPFN v2*](#tabpfn-v2-nature) goes as a table grows. After a row has been compressed, the model can compare examples once per row. This classification architecture leads to [TabICLv2](#tabiclv2). The [NVIDIA Kumo Tabular report](#nvidia-kumo-tabular) later rebuilds that successor as the starting point for its ablations.
 
 **What it contains.** A **two-stage** architecture instead of
 [Hollmann 2025, *Accurate predictions on small data with a tabular foundation model*](#tabpfn-v2-nature)'s
@@ -1035,6 +994,8 @@ measured up to 150K training rows, with 500K shown only as a memory demonstratio
 [open](papers/2025/06_Robertson_et_al._FairPFN_A_Tabular_Foundation_Model_for_Causal_Fairness.pdf)
 
 **Citation key:** `2025.ROBERTSON.fairpfntabularfoundationmodelcausalfairness`
+
+**Edition note.** Zotero also holds the proceedings PDF. The numerical results and section pointers below refer to the arXiv edition linked above.
 
 **Where it fits.** The causal-fairness member of the Freiburg/Prior Labs causal-PFN cluster,
 alongside [Robertson 2025, *Do-PFN*](#do-pfn) and [Balazadeh Meresht 2025, *CausalPFN*](#causalpfn).
@@ -2222,6 +2183,8 @@ weights on [Hugging Face](https://huggingface.co/Layer6/TabDPT), inference and t
 **Citation key:** `2025.MA.tabdptscalingtabularfoundationmodelsrealdata` (Zotero files the
 NeurIPS 2025 version).
 
+**Edition note.** Zotero also holds the proceedings PDF. The numerical results and section pointers below refer to the arXiv edition linked above.
+
 **Where it fits.** The real-data pole of the synthetic-versus-real spectrum: a TFM pretrained
 only on real OpenML tables, with no synthetic prior, set against the TabPFN line ([Hollmann
 2025, *Accurate predictions on small data with a tabular foundation model*](#tabpfn-v2-nature)).
@@ -3055,6 +3018,28 @@ perturb probabilities more than accuracy.
 
 ---
 
+<a id="plurel-synthetic-data"></a>
+
+## 2026-07 — Kothapalli et al. — PluRel: Synthetic Data unlocks Scaling Laws for Relational Foundation Models
+
+**Venue / provenance.** ICML 2026, PMLR 306, pp. 60430–60446. The filed PDF is the July proceedings version. Stanford University, Kumo AI and SAP. [Primary source](https://proceedings.mlr.press/v306/kothapalli26a.html) · [Filed PDF](papers/2026/07_Kothapalli_et_al._PluRel_Synthetic_Data_unlocks_Scaling_Laws_for_Relational_Foundation_Models.pdf)
+
+**Zotero citation key:** `2026.KOTHAPALLI.plurelsyntheticdataunlocksscalinglawsrelationalfoundationmodels`
+
+**Where it fits.** A synthetic table can teach a model how one column predicts another. A database adds a harder question: which rows in other tables belong to this customer, order or event? Kothapalli et al. cite Hollmann et al.’s [TabPFN](#tabpfn-v1) and [Nature paper](#tabpfn-v2-nature) as single-table precedents. Ranjan et al.’s [RT-J](#rt-j-large) subsequently uses PluRel data for its synthetic pretraining stage.
+
+**What it contains.** The generator samples a directed schema, draws the primary–foreign key connections between rows as bipartite graphs, then generates column values conditioned on those relationships. The authors vary both the number of distinct synthetic databases and the token budget. For transfer, a relational transformer is evaluated on real RelBench databases excluded from the real-data portion of its pretraining.
+
+**Key results.** Pretraining loss follows a power law over the tested range. Transfer to real data can saturate even as that loss falls. In Table 1, synthetic pretraining followed by real-data continuation improves mean AUROC by 1.2 percentage points and mean R² by 0.030 over the real-only baseline. Appendix D shows that the checkpoint with stronger synthetic-only performance need not give the best result after continuation.
+
+**Strengths.** Varying database diversity separately from token count makes a concrete distinction between seeing more records and seeing more ways to organize them.
+
+**Limitations.** The fitted scaling curves describe the studied generator and transformer. Extrapolating them to larger budgets, or to transfer accuracy on a particular production database, would require new measurements.
+
+**Evidence locations.** Figures 1, 2 and 4, Table 1 and Appendix D.
+
+---
+
 <a id="shaheen-retrieval"></a>
 
 ## 2026-08 — Shaheen et al. — Understanding the Surprising Generalization Properties of Tabular Foundation Models
@@ -3242,6 +3227,8 @@ re-implementation ([nanotabicl](https://github.com/soda-inria/nanotabicl)) ·
 **PDF:** [open](papers/2026/09_Qu_et_al._TabICLv2_A_better_faster_scalable_and_open_tabular_foundation_model.pdf)
 
 **Citation key:** `2026.QU.tabiclv2betterfasterscalableopentabularfoundationmodel`.
+
+**Edition note.** Zotero also holds the proceedings PDF. The numerical results and section pointers below refer to the arXiv edition linked above.
 
 **Where it fits.** The successor to [Qu 2025, *TabICL*](#tabicl-2025) and the open-source
 counterweight to the closed TabPFN-2.5 prior ([Grinsztajn 2026, *TabPFN-2.5*](#tabpfn-25)):
@@ -4770,6 +4757,28 @@ the winning prior is the authors' own (Lexsi Labs), so independent replication m
 
 ---
 
+<a id="rt-j-large"></a>
+
+## 2026-10 — Ranjan et al. — RT-J: Large-Scale Pretraining of Relational Transformers for Context-Efficient Predictions
+
+**Venue / provenance.** NeurIPS 2026. Filed arXiv v3, 15 October 2026. Stanford University and SAP. [Primary source](https://arxiv.org/abs/2610.17867v3) · [Filed PDF](papers/2026/10_Ranjan_et_al._RT_J_Large_Scale_Pretraining_of_Relational_Transformers_for_Context_Efficient_Predictions.pdf)
+
+**Zotero citation key:** `2026.RANJAN.rtjlargescalepretrainingrelationaltransformerscontextefficientpredictions`
+
+**Where it fits.** Ranjan et al. start with an 86M-parameter transformer trained on [PluRel](#plurel-synthetic-data) synthetic databases. Their comparison also reaches across model families: one baseline constructs flat features and supplies them to [TabICLv2](#tabiclv2). These are two ways to present the same prediction problem to a learner.
+
+**What it contains.** The team builds The Join from 639 web-sourced databases, including 6,023 LLM-generated forecasting tasks. After continued pretraining, a random-walk retriever chooses linked cells and labelled examples for a context of up to 8,192 cells. Validation-based context tuning and ensembling are evaluated separately.
+
+**Key results.** In Table 1, adding real-data continuation changes in-context RelBench regression nMAE from 32.95% to 32.35% and classification AUROC from 72.98% to 74.45%. In the regression sample-efficiency comparison, RT-J needs about one tenth as many labelled examples on average to match the feature-engineering pipelines. Table 2 finds that random walks beat uniform retrieval even though the two pack similar numbers of labels into the longest context.
+
+**Strengths.** The paper distinguishes the cost of acquiring labels from the number of cells available to the predictor. Its synthetic-only checkpoint and retrieval controls help explain where the gains arise.
+
+**Limitations.** The tenfold result concerns particular regression comparisons. It is neither a classification guarantee nor a tenfold reduction in compute. Context tuning uses validation information and ensembling adds inference work.
+
+**Evidence locations.** Figure 2, Tables 1–2, §6 and Appendix J.
+
+---
+
 <a id="tabpfn-3"></a>
 
 ## 2026-11 — Grinsztajn et al. — TabPFN-3 (Technical Report)
@@ -5079,5 +5088,49 @@ reported magnitudes they certify only a small excess log-loss. They do not refut
 PFN loss argument or show that single-target predictions are poor. Consistency is neither
 calibration nor correctness. No remedy is tested: consistency penalties during pretraining,
 architectures that induce a consistent process, and multivariate heads are only proposed (§6).
+
+---
+
+<a id="weights-caches-llms"></a>
+
+## 2026-11 — Hoo et al. — Weights & Caches: LLMs Can Program Tabular Foundation Models
+
+**Venue / provenance.** arXiv preprint v1, 15 November 2026. University of Freiburg, Prior Labs and ELLIS Institute Tübingen. [Primary source](https://arxiv.org/abs/2611.20174v1) · [Filed PDF](papers/2026/11_Hoo_et_al._Weights_Caches_LLMs_Can_Program_Tabular_Foundation_Models.pdf)
+
+**Zotero citation key:** `2026.HOO.weightscachesllmscanprogramtabularfoundationmodels`
+
+**Where it fits.** Hoo et al. make two existing models experimental subjects. They build a [nanoTabPFN](#nanotabpfn) classifier from zero weights, then ask what can be changed inside an already trained [TabPFN-3.5](#tabpfn-3-5). A targeted repair tests a proposed explanation more directly than a correlation between an activation and an error.
+
+**What it contains.** GPT-6 Astra can inspect model internals, write numerical programs and receive evaluation feedback under a fixed protocol. Gradient-based optimization is prohibited. The experiments change three different objects: an entire small network, selected weights of a trained network, and the cached representation of labelled examples in a frozen network.
+
+**Key results.** On the first split of 20 TabArena classification datasets, the constructed model reaches mean ROC AUC 0.849 versus 0.876 for the pretrained comparison. For mixed-sign products, the original regression model often predicts the magnitude but assigns mass to both signs. The intervention restores median sign accuracy to 1.00 in all four held-out regimes. On TabArena-Lite, the geometric-mean error ratio after versus before repair is 1.0008. Separate cache programs reverse a slope or approximate a square wave on unseen synthetic datasets.
+
+**Strengths.** The sign intervention makes a falsifiable prediction about the failure. The separate preservation benchmark checks whether improving the target operation damages ordinary predictions.
+
+**Limitations.** The construction session was scored once on one split per dataset. The repair session had aggregate validation feedback before its held-out evaluation. These are different levels of access. Both leave open how reliably another LLM could discover a repair, and at what cost.
+
+**Evidence locations.** §§3.1–3.3, Figures 2–3 and Appendix Tables 2–6.
+
+---
+
+<a id="nvidia-kumo-tabular"></a>
+
+## 2026-11 — Qu et al. — NVIDIA Kumo Tabular: Pushing the Accuracy–Efficiency Frontier for Tabular Prediction
+
+**Venue / provenance.** NVIDIA technical report, filed arXiv v1, 17 November 2026. Pretraining and inference code use Apache-2.0, and the weights use OpenMDW-1.1. [Primary source](https://arxiv.org/abs/2611.23001v1) · [Filed PDF](papers/2026/11_Qu_et_al._NVIDIA_Kumo_Tabular_Pushing_the_Accuracy_Efficiency_Frontier_for_Tabular_Prediction.pdf)
+
+**Zotero citation key:** `2026.QU.nvidiakumotabularpushingaccuracyefficiencyfrontiertabularprediction`
+
+**Where it fits.** Qu et al. begin their ablation with a reimplementation of [TabICLv2](#tabiclv2). They retain the idea of compressing each row before comparing rows, then change the synthetic prior, architecture and training recipe. Despite sharing developers with [KumoRFM-2](#kumorfm-2-scaling), this family predicts on individual tables.
+
+**What it contains.** Models with 27M, 61M and 214M parameters encode cells and compress each row to an embedding. An in-context transformer uses labelled rows to predict query rows. Separate classifiers and regressors are pretrained entirely on artificial tables. The evaluation covers conventional tabular prediction, probabilistic regression, wide and large tables, and tables with text or images.
+
+**Key results.** The developers report that Kumo Tabular-L ranks first on eight benchmark leaderboards. They report 36× faster prediction than LimiX-2 on TabArena and 1.7× faster than TabPFN-3.5 on BeyondArena. These ratios use different runners-up. Figure 6 follows successive changes from the TabICLv2 baseline on 36 TabArena classification datasets.
+
+**Strengths.** Publishing the generator alongside the training code and weights gives readers a way to investigate prior design. Reporting time alongside accuracy makes the small and medium releases scientifically relevant too.
+
+**Limitations.** Ranks are benchmark- and configuration-specific. Overlapping intervals and mixed paired comparisons make eight first-place point estimates a stronger claim than eight decisive wins. The ablations are cumulative and the later stages use single checkpoints.
+
+**Evidence locations.** Figures 1–8, especially Figure 6, and Tables 1–4.
 
 ---

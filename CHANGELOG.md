@@ -4,6 +4,15 @@ Human-readable log of library updates, **newest first**. Consuming projects
 pin a commit of this repo — read this to decide whether to update your pin.
 One line per change; one dated section per day.
 
+## 2026-11-18
+
+- Refreshed the registered implementations and external sources. Tracked changes include LimiX, TabDPT, TabICL, TabPFN, its client and extensions, and the official TabPFN documentation.
+
+- Replaced the anonymous TabForestPFN submission with the named Zotero arXiv v2 and checked its reported results. Marked five proceedings/arXiv edition differences beside their summaries.
+
+- Filed four selected Zotero papers: PluRel, RT-J, Weights & Caches, and NVIDIA Kumo Tabular. Added their methods, controls, source links and limits to the summaries.
+- Reworked the synthesis around the PFN objective, row compression, relational pretraining and evaluation beyond accuracy. Linked PluRel to RT-J and TabICLv2 to Kumo’s ablation. Registered official PluRel, relational-transformer and Kumo Tabular source snapshots.
+
 ## 2026-11-12
 
 - Reconciled 72 core papers with live Zotero and verified the 14 supporting references. Refreshed registered sources and official external sources. Tracked changes include LimiX, RelArena, TabICL, TabPFN, TabPFN Client and the official TabPFN documentation.
