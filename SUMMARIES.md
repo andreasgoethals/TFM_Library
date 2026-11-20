@@ -1,6 +1,6 @@
 # Literature on Tabular Foundation Models
 
-The 76 papers here ask how much of the work of fitting a predictor can be done before seeing its target table. The shortest route through them starts with four papers. Müller et al. give the [PFN objective](#pfns-2021). Hollmann et al. turn it into [TabPFN for small classification tasks](#tabpfn-v1), then make [classification and regression competitive across small tables](#tabpfn-v2-nature). Qu et al.’s [TabICL](#tabicl-2025) shows why compressing each row changes the size of problem a model can tackle. These four also lead the available Google Scholar counts in this collection’s Zotero records, captured between 28 October and 3 November 2026: 2,284 for the Nature paper, 1,574 for the original TabPFN, 681 for the PFN paper and 472 for TabICL. Their influence is visible in the experiments below: later authors reuse their checkpoints, compare against them or rebuild parts of their architectures.
+The 77 papers here ask how much of the work of fitting a predictor can be done before seeing its target table. The shortest route through them starts with four papers. Müller et al. give the [PFN objective](#pfns-2021). Hollmann et al. turn it into [TabPFN for small classification tasks](#tabpfn-v1), then make [classification and regression competitive across small tables](#tabpfn-v2-nature). Qu et al.’s [TabICL](#tabicl-2025) shows why compressing each row changes the size of problem a model can tackle. These four also lead the available Google Scholar counts in this collection’s Zotero records, captured between 28 October and 3 November 2026: 2,284 for the Nature paper, 1,574 for the original TabPFN, 681 for the PFN paper and 472 for TabICL. Their influence is visible in the experiments below: later authors reuse their checkpoints, compare against them or rebuild parts of their architectures.
 
 Three follow-up readings expose what those successes leave open. [*Beyond IID*](#beyond-iid) changes the train–test split, [*TabReliBench*](#tabrelibench) measures who receives reliable intervals, and [*Do Tabular Foundation Models Agree with Themselves?*](#do-tabular-foundation) asks whether predictions for related targets can describe a common distribution. None of these questions can be answered from a single accuracy ranking.
 
@@ -34,7 +34,6 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 | 2025-10 | Zhang et al. | Mitra — Mixed Synthetic Priors for Enhancing Tabular Foundation Models | Selects a synthetic-prior mixture (SCM plus five tree-based priors) by performance, diversity and distinctiveness; with ensembling and fine-tuning it narrowly leads Attic and TabPFNv2 on 137 classification datasets, but trails v2 on larger regression. | [pdf](papers/2025/10_Zhang_et_al._Mitra_Mixed_Synthetic_Priors_for_Enhancing_Tabular_Foundation_Models.pdf) |
 | 2025-10 | Wu and Bergman | **APT** — Zero-shot Meta-learning for Tabular Prediction Tasks with Adversarially Pre-trained Transformer | Makes the synthetic prior *adaptive*: adversarial data agents shift their generating distribution to challenge the model, and a mixture block removes the class-count cap; best mean rank (3.86) on 35 unfiltered small OpenML-CC18 datasets. | [pdf](papers/2025/10_Wu_and_Bergman_Zero_shot_Meta_learning_for_Tabular_Prediction_Tasks_with_Adversarially_Pre_trained_Transformer.pdf) |
 | 2025-11 | Robertson et al. | Do-PFN — In-Context Learning for Causal Effect Estimation | PFN trained on paired observational/interventional SCM data predicts conditional interventional outcomes without a causal graph; beats CATE baselines when unconfoundedness fails, competitive on RealCause, and widens uncertainty when effects are unidentifiable. | [pdf](papers/2025/11_Robertson_et_al._Do_PFN_In_Context_Learning_for_Causal_Effect_Estimation.pdf) |
-| 2025-11 | Zhang et al. | TabPFN — One Model to Rule Them All | Reads TabPFN v2 as approximate Bayesian inference for statisticians; untuned, it beats published specialists on their own designs for semi-supervised estimation, CATE (S-Learner) and covariate shift, and adapts to sparse-linear and label-noise settings. | [pdf](papers/2025/11_Zhang_et_al._TabPFN_One_Model_to_Rule_Them_All.pdf) |
 | 2025-11 | Bouadi et al. | **Orion-MSP** — Multi-Scale Sparse Attention for Tabular In-Context Learning | TabICL-style classifier with multi-scale (1/4/16) row encoding, block-sparse feature attention and optional Perceiver memory; best zero-shot mean rank 3.58 (TabPFN 4.61) but 5.69 on wide tables, behind XGBoost/CatBoost. | [pdf](papers/2025/11_Bouadi_et_al._Orion_MSP_Multi_Scale_Sparse_Attention_for_Tabular_In_Context_Learning.pdf) |
 | 2025-11 | Zheng et al. | **From Tables to Signals** — Revealing Spectral Adaptivity in TabPFN | Defines a context kernel (Jacobian w.r.t. context labels) and shows TabPFN's effective bandwidth widens with the *number of context rows*, unlike an MLP's; positional encoding tunes it, and training-free denoising reaches 31.70 dB vs WIRE's 29.48. | [pdf](papers/2025/11_Zheng_et_al._From_Tables_to_Signals_Revealing_Spectral_Adaptivity_in_TabPFN.pdf) |
 | 2025-11 | Zhang et al. | LimiX: Unleashing Structured-Data Modeling Capability for Generalist Intelligence | Context-conditional masked modelling on hierarchical-SCM data unifies prediction, imputation and generation in LimiX-16M/2M; LimiX-16M has the best averaged reciprocal rank on classification (0.302) and regression (0.292) across 11 benchmarks. | [pdf](papers/2025/11_Zhang_et_al._LimiX_Unleashing_Structured_Data_Modeling_Capability_for_Generalist_Intelligence.pdf) |
@@ -64,7 +63,6 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 | 2026-09 | Qu et al. | TabICLv2 — A better, faster, scalable, and open tabular foundation model | Fully open TabICL successor (ICML 2026): repeated feature grouping, early target embedding, QASSMax attention scaling, a new diverse prior and Muon; untuned it beats tuned+ensembled RealTabPFN-2.5 on TabArena and TALENT, runs ~10× faster than TabPFN-2.5 and handles 1M rows; the prior is the largest ablation effect. | [pdf](papers/2026/09_Qu_et_al._TabICLv2_A_better_faster_scalable_and_open_tabular_foundation_model.pdf) |
 | 2026-09 | Tao et al. | **Mitra-v2** — Technical Report | Unchanged 77M Tab2D backbone with ~10× larger pretraining tasks, an O'Prior-style Hybrid SCM and Muon; the finetuned, bagged system ties TabFM and EXAONE on TabArena (1,775 Elo) and TALENT and is first on >10-class tasks via a hierarchical wrapper; changes not ablated; Apache-2.0. | [pdf](papers/2026/09_Tao_et_al._Mitra_v2_Technical_Report.pdf) |
 | 2026-09 | Xiaomi-TabLDM Team | **Xiaomi-TabLDM** — A Tabular Foundation Model | TabICLv2-style model with dual-stream feature grouping, attention residuals and the collection's first **sparse Mixture-of-Experts** ICL layers (~70M total, ~62M active); 1st on OpenML-CTR23 and 2nd to TabFM on TabArena, TALENT and BCCO regression; no ablations. | [pdf](papers/2026/09_Team_et_al._Xiaomi_TabLDM_A_Tabular_Foundation_Model_Technical_Report.pdf) |
-| 2026-09 | Zhang et al. | **LimiX-2** — A Contextual Mechanism Network Towards General Structured-Data Intelligence | Cell-level dual-axis model pretrained on target prediction plus masked-feature reconstruction (CCMM); the 406M model ranks 1st on TabArena (Elo 1,935), TALENT and BCCO with log-linear capacity scaling; feature attention recovers causal skeletons (F1 0.80), not effects. | [pdf](papers/2026/09_Zhang_et_al._LimiX_2_A_Contextual_Mechanism_Network_Towards_General_Structured_Data_Intelligence.pdf) |
 | 2026-09 | Cho et al. | **Causilo** — Technical Report | 36M-parameter model that refines cells across rows and features before row compression, with summary-token attention linear in feature count; 1,785 TabArena Elo at 0.10 s per 1K rows, beating TabPFN-3.5-Fast with 31.6% less inference time; weak on BeyondArena grouped splits. | [pdf](papers/2026/09_Cho_et_al._Causilo_Technical_Report.pdf) |
 | 2026-09 | Wang et al. | LimiX-2M: Mitigating Low-Rank Collapse and Attention Bottlenecks in Tabular Foundation Models | Radial-basis cell embeddings (RaBEL) fix early low-rank collapse and sample→FFN→feature attention feeds the readout; the 1.92M model beats TabPFN v2 on 9 of 11 suites and TabICL v1 on all comparable ones, ~2× faster than v2 on GPU. ICML 2026. | [pdf](papers/2026/09_Wang_et_al._LimiX_2M_Mitigating_Low_Rank_Collapse_and_Attention_Bottlenecks_in_Tabular_Foundation_Models.pdf) |
 | 2026-09 | Kong et al. (Google) | **TabFM**: A Zero-Shot Foundation Model for Tabular Data | 408.7M row-compression TFM (learned Fourier cell embeddings, two column-ISAB/row-SAB stages, 24-layer ICL predictor) pretrained on SCM tables up to 16,384 × 100; zero-shot first among default TFMs in its TabArena pool (1,769 classification / 2,055 regression Elo), raised further by frozen-weight ensembling (TabFM+) and Gemini-driven program search (TabFM-Auto); no ablations, and the pool omits TabPFN-3.5, LimiX-2 and Causilo; non-commercial weights. | [pdf](papers/2026/09_Kong_et_al._TabFM_A_Zero_Shot_Foundation_Model_for_Tabular_Data.pdf) |
@@ -86,6 +84,9 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 | 2026-11 | Klötergens et al. | Do Tabular Foundation Models Agree with Themselves? (v2; first released August) | Label-free marginalization and factorization consistency tests (factorization implies marginalization): every evaluated TFM (TabPFN v2/v3, TabICL v1/v2, TabDPT, TabFM) violates both on all 17 target pairs, independently of accuracy. v2 proves each violation lower-bounds the distance to the data-generating distribution; numbers unchanged. | [pdf](papers/2026/11_Klotergens_et_al._Do_Tabular_Foundation_Models_Agree_with_Themselves.pdf) |
 | 2026-11 | Hoo et al. | Weights & Caches: LLMs Can Program Tabular Foundation Models | An LLM constructs nanoTabPFN weights, repairs a signed-product failure in TabPFN-3.5 and steers frozen predictions through cache edits. | [pdf](papers/2026/11_Hoo_et_al._Weights_Caches_LLMs_Can_Program_Tabular_Foundation_Models.pdf) |
 | 2026-11 | Qu et al. | NVIDIA Kumo Tabular: Pushing the Accuracy–Efficiency Frontier for Tabular Prediction | Three synthetic-only row-compression models trace an accuracy–speed trade-off. The authors report first place for the largest on eight suites. | [pdf](papers/2026/11_Qu_et_al._NVIDIA_Kumo_Tabular_Pushing_the_Accuracy_Efficiency_Frontier_for_Tabular_Prediction.pdf) |
+| 2026-11 | Hog et al. | Towards Reliable Scaling Laws for Tabular Foundation Models | Across more than 6,000 training runs, increasing the maximum rows and features of synthetic tables helps scaling. A close fit on a few real datasets can still select a poor configuration for a new one. | [pdf](papers/2026/11_Hog_et_al._Towards_Reliable_Scaling_Laws_for_Tabular_Foundation_Models.pdf) |
+| 2026-11 | Zhang et al. | **LimiX-2** — A Contextual Mechanism Network Towards General Structured-Data Intelligence | Cell-level dual-axis model pretrained on target prediction plus masked-feature reconstruction (CCMM); the 406M model ranks 1st on TabArena (Elo 1,963), TALENT and BCCO with log-linear capacity scaling; feature attention estimates undirected skeletons (F1 0.80), not effects. | [pdf](papers/2026/11_Zhang_et_al._LimiX_2_A_Contextual_Mechanism_Network_Towards_General_Structured_Data_Intelligence.pdf) |
+| 2026-11 | Zhang et al. | TabPFN — One Model to Rule Them All? | Reads TabPFN v2 as approximate Bayesian inference for statisticians; tests specialist estimators on their published designs and checks predictive intervals on five real regression datasets. | [pdf](papers/2026/11_Zhang_et_al._TabPFN_One_Model_to_Rule_Them_All.pdf) |
 
 ---
 
@@ -1410,67 +1411,6 @@ under-confidence in identifiable cases (bar-distribution discretisation, imperfe
 minimisation) and a large drop with doubled Gaussian noise variance. Reviewer reading: v1 only
 covers graphs up to 10 nodes, so real tables with many covariates need the larger v1.1; real-
 data evidence is two known-graph datasets plus RealCause.
-
----
-
-<a id="one-model-to-rule"></a>
-
-## 2025-11 — Zhang et al. — TabPFN: One Model to Rule Them All
-
-**Venue:** preprint (statistics-journal format; footnote 1 says it was revised after TabPFN-2.5's release) · **arXiv:** [2505.20003](https://arxiv.org/abs/2505.20003) (filed v2, 27 November 2025) · **PDF:** [open](papers/2025/11_Zhang_et_al._TabPFN_One_Model_to_Rule_Them_All.pdf)
-
-**Citation key:** `2025.ZHANG.tabpfnonemodelrulethemall`
-
-**Where it fits.** A statisticians' appraisal of TabPFN v2
-([Hollmann 2025, *Accurate predictions on small data with a tabular foundation model*](#tabpfn-v2-nature)):
-not another benchmark, but a test of whether an untuned TFM can replace specialised estimators
-from recent statistics-journal papers on those papers' own simulation designs. All experiments
-use v2, not 2.5.
-
-**What it contains.** §2 explains TabPFN for a statistics audience as in-context
-**approximate Bayesian inference**: the network approximates the posterior predictive
-distribution under its synthetic prior. §3 then runs three case studies, each reproducing a
-published comparator's simulations and adding real data:
-
-* **Semi-supervised parameter estimation** (§3.1). TabPFN fitted on the labelled rows imputes
-  labels for all rows; the working-model parameter (linear, logistic or quantile regression) is
-  estimated by ERM on the imputed data, without (TabPFN-I) or with (TabPFN-D) the
-  Angelopoulos-style debiasing correction. Comparator: Song, Lin and Zhou (SLZ).
-* **Heterogeneous treatment effects** (§3.2). TabPFN as base learner in S-, T-, X- and
-  DR-learners on Foster and Syrgkanis's designs (vs an AutoML base learner); it cannot be used
-  in the R-learner or the oracle because TabPFN does not support weighted loss minimisation.
-  Real-data check on the ACIC 2017 benchmark against 16 methods incl. BCF, GRF and BART.
-* **Covariate shift** (§3.3). Plain TabPFN on the source data, with no shift correction, against
-  Wang's pseudo-labelling (PL) KRR, an oracle variant, importance-weighted and naive boosting.
-
-§4 studies **adaptivity**: on 120 sparse-linear settings (Hastie–Tibshirani–Tibshirani design,
-p = 100) TabPFN is compared with LASSO, SCAD and MCP, and an OLS fit to TabPFN's fitted values
-recovers coefficients; under homogeneous label noise it is compared with kNN, LDA and the Bayes
-classifier.
-
-**Key results.** SSL: TabPFN-I/-D significantly beat SLZ in simulation MSE (SLZ wins only at
-p = 4; Fig. 1); on real data mean-imputation TabPFN is best for logistic regression (Tables 2–3).
-HTE: S-Learner (TabPFN) is best in most settings and top-two in almost all (Fig. 2); on ACIC 2017
-TabPFN learners match or beat baselines under weak selection but degrade under strong selection;
-adding a TabPFN propensity score as a covariate (best for the X-Learner) restores
-competitiveness with the state of the art (Fig. 3, §3.2.5). Covariate shift: TabPFN beats PL
-and matches or exceeds the oracle for n ≥ 800 in all settings except (iii) (Fig. 4), and is best
-on Airfoil and Concrete (Table 4). Adaptivity: better than LASSO for s ≤ 10 and than SCAD/MCP for
-s ≥ 5 (Fig. 5); with label noise it nearly reaches the Bayes risk at ρ = 0.3 given ≥ 5K samples
-and stays robust at ρ = 0.4 (Figs. 6–7). App. D.4: ~95% nominal coverage in the interpolation
-region, and much higher coverage than a GP when extrapolating.
-
-**Strengths.** Each comparison uses the comparator's own published design, which makes the
-"out-of-the-box beats specialist" claims harder to dismiss. The label-noise and sparse-linear
-studies give unusual evidence that one prior-fitted model can behave parametrically when that
-suits the data and nonparametrically when it does not. Code is public.
-
-**Limitations.** Author-stated (§5): TabPFN struggles with dense regression, cannot handle
-≥ 500 features, its MSE curves seem to plateau for n ≥ 10K, and it lacks weighted-loss support.
-Reviewer reading: the adaptivity account is empirical, not derived; most designs are
-low-dimensional simulations; coverage evidence is 1D and against a GP only; under strong
-confounding plain TabPFN learners need the BCF-style propensity fix; and conclusions are tied to
-the v2 checkpoint.
 
 ---
 
@@ -3461,85 +3401,6 @@ reviewed.
 
 ---
 
-<a id="limix-2"></a>
-
-## 2026-09 — Zhang et al. — LimiX-2: A Contextual Mechanism Network Towards General Structured-Data Intelligence
-
-**Provenance.** Technical report, arXiv preprint · arXiv
-[2609.17488v1](https://arxiv.org/abs/2609.17488v1) (filed version, 15 September 2026) · LimiX
-Team, Stable AI and Tsinghua University · links the LimiX
-[GitHub](https://github.com/limix-ldm/LimiX/) and the Stable AI Hugging Face organisation; the
-report does not state the licence or release status of the LimiX-2 weights · **PDF:**
-[open](papers/2026/09_Zhang_et_al._LimiX_2_A_Contextual_Mechanism_Network_Towards_General_Structured_Data_Intelligence.pdf)
-
-**Citation key:** `2026.ZHANG.limix2contextualmechanismnetworkgeneralstructureddataintelligence`.
-
-**Where it fits.** The scaled successor of [LimiX Team 2025, *LimiX: Unleashing
-Structured-Data Modeling Capability for Generalist Intelligence*](#limix-unleashing-structured)
-and sibling of the small [Wang 2026, *LimiX-2M*](#limix-2m-mitigating). Like [Eo 2026, *EXAONE
-Tabular 1.0*](#exaone-tabular-1) it keeps one representation per cell instead of compressing
-rows, against the row-compression camp of [Qu 2026, *TabICLv2*](#tabiclv2) and [Grinsztajn
-2026, *TabPFN-3*](#tabpfn-3). Its framing, **Contextual Mechanism Networks (CMNs)**, targets
-the joint p(x, y | context) through masked reconstruction instead of only the label posterior
-p(y | x, context). Its causal claim is about graph-skeleton recovery, not treatment-effect
-estimation as in Ma 2026 (*Foundation Models for Causal Inference via Prior-Data Fitted
-Networks*).
-
-**What it contains.** (§2–4)
-
-* **Cell embeddings.** Each cell gets a d = 256 vector from a shared two-layer MLP; missing
-  cells share one learnable vector. Column identity comes from a low-rank (d/4) learned code,
-  so columns are distinguishable without positional order. Targets are encoded into K = 4
-  task-embedding slots.
-* **Backbone (24 dual-axis blocks, Fig. 2).** Sample-axis attention (context rows see each
-  other; queries see only context, so predictions do not depend on the query batch), separate
-  SwiGLU FFNs for feature and target streams, then *asymmetric* feature-axis attention:
-  features attend to features and target, the target attends only to features. Q/K
-  normalisation and a learned length-dependent query scaling stabilise long contexts.
-* **Heads.** Classification and a 5,000-bin regression head read the final task embeddings;
-  the masked-feature reconstruction head reads a shallower layer.
-* **Context-Conditional Masked Modeling (CCMM, §3).** Each episode combines target prediction
-  with reconstruction of masked query entries, using entry, column and block masks.
-* **Prior (§4).** Synthetic SCM data only, from an expanded generator (more graph structures,
-  mechanisms and observation transforms than LimiX).
-* **Scaling study (§6).** Six sizes from 12.5M to 406.2M parameters under a fixed data,
-  optimisation and inference recipe.
-
-**Key results** (§5–6; TabArena against leaderboard scores accessed 15 September 2026;
-TALENT/BCCO with 15 seeds, competitor TFMs run untuned from their official repositories):
-
-* **TabArena (51 datasets, Table 2).** Default LimiX-2 (406.2M) Elo 1,935, 117 above the
-  runner-up TabFM+ (1,818) and ahead of Causilo (1,790), AutoGluon 1.6 non-commercial 4h
-  (1,789), TabFM (1,774), Mitra-v2 (1,769), EXAONE (1,749) and TabPFN-3 (1,632). First on both
-  classification (1,917) and regression (2,206).
-* **TALENT (288 datasets; 12 with >10 classes excluded; Table 5).** Elo 1,506 vs TabFM 1,471
-  and AutoGluon 1.6 extreme 1,438; first in all five categories.
-* **BCCO (156 datasets, Table 6).** Elo 1,432, 56–63 above AutoGluon 1.6 and TabFM and 202 above
-  LimiX-16M.
-* **Causal skeletons (§5.5, Table 7).** Thresholded feature-attention scores give mean skeleton
-  F1 0.7972 over six datasets (Sachs, UF, CausalChamber, PATHFINDER, DIABETES, PIGS), vs 0.6591
-  for EXAONE; best F1 on all six, lower SHD than PC, GES, NOTEARS-MLP and others on five.
-* **Scaling (Table 8, Fig. 12).** Elo is log-linear in parameters (R² 0.96–0.98); on TabArena
-  +169 Elo from 12.5M to 406.2M (34.7 per doubling), with no saturation observed.
-
-**Strengths.** Makes feature reconstruction an explicit pretraining task, so one model serves
-prediction, imputation and structure probing. The scaling sweep holds the recipe fixed, which
-is stronger evidence for capacity scaling than comparing unrelated models. Protocols,
-baselines and per-dataset causal results are reported in detail, and the authors themselves
-caution that cross-model gaps cannot be attributed to design alone (§6.2).
-
-**Limitations.** Unreviewed technical report from the model's authors. No CCMM-versus-target-only
-ablation isolates the objective's contribution from architecture and prior changes. The 2B
-extrapolation is a forecast (author-stated). Conditional predictions under many masks do not
-by themselves guarantee a coherent joint distribution or identify interventions. The skeleton
-probe neither orients edges nor estimates effects, and spreading group-level attention
-uniformly over features (author-stated protocol) structurally handicaps row-compressing models
-such as TabPFN-3, TabICLv2, TabFM and Xiaomi-TabLDM. Elo values are specific to this report's
-comparison pool, not interchangeable with other reports. No temporal/grouped-split robustness or
-calibration evaluation.
-
----
-
 <a id="causilo"></a>
 
 ## 2026-09 — Cho et al. — Causilo Technical Report
@@ -5132,5 +4993,108 @@ architectures that induce a consistent process, and multivariate heads are only 
 **Limitations.** Ranks are benchmark- and configuration-specific. Overlapping intervals and mixed paired comparisons make eight first-place point estimates a stronger claim than eight decisive wins. The ablations are cumulative and the later stages use single checkpoints.
 
 **Evidence locations.** Figures 1–8, especially Figure 6, and Tables 1–4.
+
+---
+
+<a id="towards-reliable-scaling"></a>
+
+## 2026-11 — Hog et al. — Towards Reliable Scaling Laws for Tabular Foundation Models
+
+**Provenance.** Frontiers in Statistical Machine Learning Workshop (FSML 2026). Filed [arXiv v1](https://arxiv.org/abs/2611.24214v1), 18 November 2026. [Authors’ publication record](https://ml.informatik.uni-freiburg.de/publications/) · [PDF](papers/2026/11_Hog_et_al._Towards_Reliable_Scaling_Laws_for_Tabular_Foundation_Models.pdf)
+
+**Citation key:** `2026.HOG.reliablescalinglawstabularfoundationmodels`
+
+**Where it fits.** [LimiX-2](#limix-2) measures what larger models gain under one training recipe. Hog et al. ask a different question. Given more compute, how should a developer divide it between a larger network, more training examples and larger synthetic tables? They train [nanoTabPFN](#nanotabpfn) on the MLP prior from [TabICL](#tabicl-2025) and use real classification datasets to test the prescriptions.
+
+**What it contains.** The authors run more than 6,000 training experiments. At each compute budget they identify the best observed configurations, fit curves to those scores and test predictions at larger budgets. Synthetic validation loss and real-world metrics favour different allocations between model size and training data. Across all three metrics studied, the best configurations at higher budgets sample synthetic tables with more rows and more features. The shape of a curve alone gives little indication of how well its preferred configuration will transfer.
+
+**Key result.** On 21 TabArena classification datasets, the authors select configurations on subsets of up to 20 datasets and score them on a held-out one. The selection advantage falls below the curve's own fitting error at eight selection datasets for negative log-likelihood and only reaches that level at twenty for ROC AUC. Both numbers depend on this particular pool, metric and search.
+
+**Strengths.** Holding out compute budgets and holding out real datasets expose two different ways a scaling law can fail. Jointly varying the shape of the training tables and the network makes clear which part of the recipe each curve describes.
+
+**Limitations.** One simplified TabPFNv2 architecture, one synthetic classification prior and a small-table benchmark constrain transfer to other model families, regression and larger real tables. The reported configurations are the best among those tried.
+
+**Evidence locations.** Sections 3–4, Figures 1–4 and Appendix A describe the search, evaluation and dataset-selection experiment.
+
+---
+
+<a id="limix-2"></a>
+
+## 2026-11 — Zhang et al. — LimiX-2: A Contextual Mechanism Network Towards General Structured-Data Intelligence
+
+**Provenance.** LimiX Team, Stable AI and Tsinghua University. Technical report, [arXiv 2609.17488v2](https://arxiv.org/abs/2609.17488v2), 19 November 2026. [Implementation](https://github.com/limix-ldm/LimiX/) · [PDF](papers/2026/11_Zhang_et_al._LimiX_2_A_Contextual_Mechanism_Network_Towards_General_Structured_Data_Intelligence.pdf)
+
+**Citation key:** `2026.ZHANG.limix2contextualmechanismnetworkgeneralstructureddataintelligence`.
+
+**Where it fits.** The scaled successor of [LimiX Team 2025, *LimiX: Unleashing
+Structured-Data Modeling Capability for Generalist Intelligence*](#limix-unleashing-structured)
+and sibling of the small [Wang 2026, *LimiX-2M*](#limix-2m-mitigating). Like [Eo 2026, *EXAONE
+Tabular 1.0*](#exaone-tabular-1) it keeps one representation per cell instead of compressing
+rows, against the row-compression camp of [Qu 2026, *TabICLv2*](#tabiclv2) and [Grinsztajn
+2026, *TabPFN-3*](#tabpfn-3). Its framing, **Contextual Mechanism Networks (CMNs)**, targets
+the joint p(x, y | context) through masked reconstruction instead of only the label posterior
+p(y | x, context). Its causal claim is about graph-skeleton recovery, not treatment-effect
+estimation as in Ma 2026 (*Foundation Models for Causal Inference via Prior-Data Fitted
+Networks*).
+
+**What it contains.** (§2–4)
+
+* **Cell embeddings.** Each cell gets a d = 256 vector from a shared two-layer MLP; missing
+  cells share one learnable vector. Column identity comes from a low-rank (d/4) learned code,
+  so columns are distinguishable without positional order. Targets are encoded into K = 4
+  task-embedding slots.
+* **Backbone (24 dual-axis blocks, Fig. 2).** Sample-axis attention (context rows see each
+  other; queries see only context, so predictions do not depend on the query batch), separate
+  SwiGLU FFNs for feature and target streams, then *asymmetric* feature-axis attention:
+  features attend to features and target, the target attends only to features. Q/K
+  normalisation and a learned length-dependent query scaling stabilise long contexts.
+* **Heads.** Classification and a 5,000-bin regression head read the final task embeddings;
+  the masked-feature reconstruction head reads a shallower layer.
+* **Context-Conditional Masked Modeling (CCMM, §3).** Each episode combines target prediction
+  with reconstruction of masked query entries, using entry, column and block masks.
+* **Prior (§4).** Synthetic SCM data only, from an expanded generator (more graph structures,
+  mechanisms and observation transforms than LimiX).
+* **Scaling study (§6).** Six sizes from 12.5M to 406.2M parameters under a fixed data,
+  optimisation and inference recipe.
+
+**Key results.** The revised report places its 406.2M model first by Elo among the systems compared on TabArena (1,963 across 51 datasets), TALENT (1,510 across 288 datasets) and BCCO (1,439 across 156 datasets). On TabArena the margin over TabFM+ is about 147 Elo. Tables 2–6 give the comparison pools and bootstrap intervals. In a separate size sweep, TabArena Elo rises from 1,823.47 at 12.5M parameters to 2,069.00 at 406.22M, with a fitted gain of 45.73 Elo per doubling (Table 8). Each Elo scale is relative to its own comparison pool. On six datasets, thresholded feature-attention scores recover undirected skeletons with mean F1 of 0.7972 (Table 7).
+
+**Strengths.** Makes feature reconstruction an explicit pretraining task, so one model serves
+prediction, imputation and structure probing. The scaling sweep holds the recipe fixed, which
+is stronger evidence for capacity scaling than comparing unrelated models. Protocols,
+baselines and per-dataset causal results are reported in detail, and the authors themselves
+caution that cross-model gaps cannot be attributed to design alone (§6.2).
+
+**Limitations.** Unreviewed technical report from the model's authors. No CCMM-versus-target-only
+ablation isolates the objective's contribution from architecture and prior changes. The 2B
+extrapolation is a forecast (author-stated). Conditional predictions under many masks do not
+by themselves guarantee a coherent joint distribution or identify interventions. The skeleton
+probe neither orients edges nor estimates effects, and spreading group-level attention
+uniformly over features (author-stated protocol) structurally handicaps row-compressing models
+such as TabPFN-3, TabICLv2, TabFM and Xiaomi-TabLDM. Elo values are specific to this report's
+comparison pool, not interchangeable with other reports. No temporal/grouped-split robustness or
+calibration evaluation.
+
+---
+
+<a id="one-model-to-rule"></a>
+
+## 2026-11 — Zhang et al. — TabPFN: One Model to Rule Them All?
+
+**Provenance.** [arXiv 2505.20003v3](https://arxiv.org/abs/2505.20003v3), 19 November 2026. **PDF:** [open](papers/2026/11_Zhang_et_al._TabPFN_One_Model_to_Rule_Them_All.pdf)
+
+**Citation key:** `2025.ZHANG.tabpfnonemodelrulethemall`
+
+**Where it fits.** [Hollmann et al.](#tabpfn-v2-nature) established that TabPFNv2 can predict labels on small tables. Zhang et al. ask whether those predictions are good enough to serve as building blocks for statistical estimation. They use the original v2 checkpoint throughout and interpret it as approximating a posterior predictive distribution under the synthetic pretraining prior.
+
+**What it contains.** Three case studies revisit published comparison designs. The first uses TabPFN to impute labels before estimating a regression parameter, with a separate variant correcting the imputation error. The second uses TabPFN inside estimators of heterogeneous treatment effects. The third fits it directly to the source data and tests prediction under covariate shift. The authors also vary the sparsity of a linear signal, corrupt classification labels and evaluate predictive intervals.
+
+**Key results.** Imputation improves parameter estimates in many of the tested settings. On the semi-synthetic ACIC 2017 benchmark, treatment-effect estimates deteriorate under strong selection. Giving the models an estimated propensity score as an extra feature helps. In the covariate-shift experiments, plain TabPFN can match or beat the oracle comparator at larger sample sizes in all but one of the simulated settings. The revision also checks predictive intervals on five real regression datasets. At a nominal 95%, coverage ranges from 93.9% to 96.8% and averages 95.2%. TabPFN gives lower continuous ranked probability scores than the fitted Gaussian process on all five (mean 0.212 versus 0.257).
+
+**Strengths.** Reusing the specialist methods’ original designs gives the comparison a clear reference point. Reporting interval quality alongside point estimates shows how the model behaves when the output of interest is a distribution.
+
+**Limitations.** These case studies concern one checkpoint and particular data-generating processes. A dense linear signal with many small coefficients is a counterexample to broad claims about adaptivity. The real-data calibration study uses five regression datasets and one comparator. Under confounding, a good outcome predictor alone does not establish a valid treatment-effect estimate.
+
+**Evidence locations.** Sections 3–5, Figures 1–7, Tables 2–5 and Appendix D (Figure 19 and Table 11). [Authors’ reproduction code](https://github.com/qinglong-tian/tabpfn_study).
 
 ---

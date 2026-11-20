@@ -10,9 +10,7 @@ Directory structure:
     ├── SECURITY.md
     ├── uv.lock
     ├── changelog/
-    │   ├── README.md
-    │   ├── 453.added.md
-    │   └── 453.changed.md
+    │   └── README.md
     ├── examples/
     │   └── sagemaker/
     │       └── tabpfn-3-sample.ipynb
@@ -214,7 +212,7 @@ Knobs:
 - `thinking_effort: {"micro", "mini", "low", "medium", "high", "xhigh", "max"} | None` — effort level, from least to most compute. Setting this also enables thinking, so `thinking_mode=True` is optional when you've set the level explicitly. Levels other than `"medium"` and `"high"` are not available to every account; the server rejects a level your account cannot use.
 - `thinking_timeout_s: float | None` — time limit for the fit, in seconds. Only consulted when thinking is enabled. Each effort level has a maximum; the server rejects a longer value.
 - `thinking_metric: str | None` — optimization metric for the fit. Only consulted when thinking is enabled. See the constructor docstring of `TabPFNClassifier` / `TabPFNRegressor` for the full list of supported metrics per task (classification, multiclass, regression) and their aliases.
-- `group_col: str | list[str] | None` — column(s) of `X` identifying groups of related rows, e.g. a patient or session id. Rows of one group are never split between training and validation during the fit. Thinking mode only.
+- `group_col: str | list[str] | None` — column(s) of `X` identifying groups of related rows, e.g. a patient or session id. The model replaces them with one categorical feature for the group. In thinking mode, rows of one group are also never split between training and validation during the fit. Also works without thinking mode.
 - `time_col: str | None` — column of `X` holding time. Validation uses contiguous time blocks. Cannot be combined with `group_col`. Thinking mode only.
 - `group_time_col: str | None` — column of `X` ordering the rows within a group. Requires `group_col`. Thinking mode only.
 
@@ -749,6 +747,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-19
+
+### Added
+
+- Add `presets` to `TabPFNClassifier` and `TabPFNRegressor`, named bundles of `inference_config` values. `TabPFNRegressor(presets="zero_inflated")` is for targets with many exact zeros, and `"grouped"` pools the predictions of a group. Presets combine, as in `["zero_inflated", "grouped"]`. The classifier offers only `"grouped"`. ([#453](https://github.com/PriorLabs/tabpfn-client/pull/453))
+- `TabPFNClassifier` and `TabPFNRegressor` gain `cross_val_predict_splits()`, which fits and predicts splits the caller built, each with its own rows, in one cross-validation job on the server, so each split's features can come from preprocessing fitted on that split's training rows only. A job it stopped waiting for is resumed with `wait_for_cross_val_predict_splits()`. ([#456](https://github.com/PriorLabs/tabpfn-client/pull/456))
+
+### Changed
+
+- Accept `average_before_softmax="auto"`, which takes the setting of the checkpoint, as the default does. ([#453](https://github.com/PriorLabs/tabpfn-client/pull/453))
+- Allow `group_col` without thinking mode: the client sends it to the server in `tabpfn_config`, and the model replaces the group columns with one categorical feature. ([#454](https://github.com/PriorLabs/tabpfn-client/pull/454))
+
+### Fixed
+
+- Training sets with fewer than 2 rows now raise a clear `ValueError` before uploading, in the hosted, Azure AI Foundry and SageMaker estimators as well, instead of failing on the server with a 500. ([#447](https://github.com/PriorLabs/tabpfn-client/pull/447))
+
+
 ## [0.9.0] - 2026-11-17
 
 ### Added
@@ -1154,7 +1169,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tabpfn-client"
-version = "0.9.0"
+version = "0.10.0"
 requires-python = ">=3.10"
 
 description = "API access for TabPFN: Foundation model for tabular data"
@@ -3658,7 +3673,7 @@ wheels = [
 
 [[package]]
 name = "tabpfn-client"
-version = "0.9.0"
+version = "0.10.0"
 source = { editable = "." }
 dependencies = [
     { name = "backoff" },
@@ -4155,20 +4170,6 @@ A PR that needs no entry — a version bump, a CI-only change — can carry the
 
 
 ================================================
-FILE: changelog/453.added.md
-================================================
-Add `presets` to `TabPFNClassifier` and `TabPFNRegressor`, named bundles of `inference_config` values. `TabPFNRegressor(presets="zero_inflated")` is for targets with many exact zeros, and `"grouped"` pools the predictions of a group. Presets combine, as in `["zero_inflated", "grouped"]`. The classifier offers only `"grouped"`.
-
-
-
-================================================
-FILE: changelog/453.changed.md
-================================================
-Accept `average_before_softmax="auto"`, which takes the setting of the checkpoint, as the default does.
-
-
-
-================================================
 FILE: examples/sagemaker/tabpfn-3-sample.ipynb
 ================================================
 # Jupyter notebook converted to Python script.
@@ -4579,6 +4580,10 @@ class ClassifierTabPFNConfig(BaseModel):
         default=None,
         description="Names of bundles of inference settings. `zero_inflated` is for regression targets with many exact zeros. `grouped` pools the predictions of a group and needs `group_col`; predict all rows of a group in one request. Several presets combine. Presets that set one setting to different values are rejected. The keys of `inference_config` win over every preset. If unset, the model uses the settings of its checkpoint.",
     )
+    group_col: str | list[str] | None = Field(
+        default=None,
+        description="The column that says which group a row belongs to, such as a patient, or a list of columns whose joint value is the group. The model replaces them with one categorical feature. Fit and predict data must hold these columns. Thinking mode takes `group_col` in `thinking_config` instead.",
+    )
     ignore_pretraining_limits: bool | None = Field(
         default=None,
         description="If true, the server accepts data outside the size ranges of the model's pre-training, and predictions on that data may be worse. If false, the server rejects that data.",
@@ -4851,6 +4856,10 @@ class RegressorTabPFNConfig(BaseModel):
     ) = Field(
         default=None,
         description="Names of bundles of inference settings. `zero_inflated` is for regression targets with many exact zeros. `grouped` pools the predictions of a group and needs `group_col`; predict all rows of a group in one request. Several presets combine. Presets that set one setting to different values are rejected. The keys of `inference_config` win over every preset. If unset, the model uses the settings of its checkpoint.",
+    )
+    group_col: str | list[str] | None = Field(
+        default=None,
+        description="The column that says which group a row belongs to, such as a patient, or a list of columns whose joint value is the group. The model replaces them with one categorical feature. Fit and predict data must hold these columns. Thinking mode takes `group_col` in `thinking_config` instead.",
     )
     ignore_pretraining_limits: bool | None = Field(
         default=None,
@@ -5325,6 +5334,7 @@ import httpx
 from omegaconf import DictConfig, OmegaConf
 from tabpfn_common_utils.utils import Singleton
 from tabpfn_client.api_models import (
+    CrossValidateUploadSplit,
     GetSettingsResponse,
     GetCrossValidateResultRequest,
     GetCrossValidateResultResponse,
@@ -6592,6 +6602,135 @@ class ServiceClient(Singleton):
             fold_ids_upload_id=fold_ids_upload_id,
             fold_sizes=fold_sizes,
         )
+        return cls._run_cross_validate(
+            req, use_async=use_async, client_options=client_options, wait=wait
+        )
+
+    @classmethod
+    def cross_validate_splits(
+        cls,
+        splits: list[tuple[pd.DataFrame, pd.Series | np.ndarray, int]],
+        *,
+        task_config: ClassifierConfig | RegressorConfig,
+        tabpfn_systems: list[TabPFNSystem],
+        categorical_features_indices: list[list[int] | None] | None = None,
+        text_handling: TextHandling = "advanced",
+        api_mode: ApiMode = ApiMode.AUTO,
+        client_options: ClientOptions | None = None,
+        wait: bool = True,
+    ) -> GetCrossValidateResultResponse:
+        """Upload one train set per split, and cross-validate on them.
+
+        For splits the caller built itself, such as ones whose features were
+        transformed per split. The server fits each split on its leading rows
+        and predicts its last `num_val_rows`, and stores one parquet per split,
+        in the order given. API modes behave as for `cross_validate`, by the
+        total size of the splits.
+
+        Args:
+            splits: Per split, the rows `X`, their targets `y`, and
+                `num_val_rows`: how many of the last rows are predicted rather
+                than trained on. Their targets are uploaded but not used, except
+                that a classification job's class axis spans them.
+            task_config: The classification or regression task configuration,
+                whose predict parameters say what each split predicts.
+            tabpfn_systems: The systems to use, as for a fit. Thinking is not
+                supported.
+            categorical_features_indices: Per split, the categorical columns of
+                its `X`; None for a split keeps `task_config`'s.
+            text_handling: Text-processing preset, `"advanced"` or `"simple"`.
+            api_mode: The API mode to use: SYNC, ASYNC, or AUTO.
+            client_options: Client specific options (e.g. timeout, headers).
+            wait: Whether to poll the server until the job completes.
+
+        Returns:
+            The job as the server reports it: completed, with `split_urls`, or,
+            when not waited for, possibly pending.
+
+        Raises:
+            ValueError: If there are no splits, a split predicts no row or
+                trains on none, `categorical_features_indices` is not one entry
+                per split, `text_handling` is invalid, or a split exceeds the
+                server's size limit.
+            CrossValidateFailedError: If the server reports that the job
+                failed, or no longer has it.
+            RuntimeError: If the server does not run cross-validation or
+                rejects the request.
+            TimeoutError: If a job waited for has not completed within the
+                poll timeout.
+        """
+        validate_text_handling(text_handling)
+        api_mode = ApiMode(api_mode)
+        client_options = client_options or ClientOptions()
+        if not splits:
+            raise ValueError("There are no splits to cross-validate.")
+        split_categoricals: list[list[int] | None] = (
+            [None] * len(splits)
+            if categorical_features_indices is None
+            else list(categorical_features_indices)
+        )
+        if len(split_categoricals) != len(splits):
+            raise ValueError(
+                f"categorical_features_indices has {len(split_categoricals)} "
+                f"entries for {len(splits)} splits."
+            )
+        frames = []
+        for index, (X, y, num_val_rows) in enumerate(splits):
+            if not 0 < num_val_rows < len(X):
+                raise ValueError(
+                    f"Split {index} has {len(X)} rows, so num_val_rows="
+                    f"{num_val_rows} leaves no row to train on or to predict."
+                )
+            frames.append(cls._train_set_frames(X, y))
+        use_async = cls._runs_as_job(api_mode, sum(size for _, _, size in frames))
+        workers = max(
+            1, min(get_opts().TABPFN_CLIENT_MAX_THREAD_PER_UPLOAD, len(frames))
+        )
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            upload_ids = list(
+                pool.map(
+                    lambda frame: cls._upload_train_set(
+                        frame[0],
+                        frame[1],
+                        description=None,
+                        client_options=client_options,
+                    ),
+                    frames,
+                )
+            )
+        req = SubmitCrossValidateRequest(
+            task_config=task_config,
+            tabpfn_systems=list(tabpfn_systems),
+            text_handling=None if text_handling == "advanced" else text_handling,
+            splits=[
+                CrossValidateUploadSplit(
+                    train_set_upload_id=upload_id,
+                    num_val_rows=num_val_rows,
+                    categorical_features_indices=indices,
+                )
+                for upload_id, (_, _, num_val_rows), indices in zip(
+                    upload_ids, splits, split_categoricals
+                )
+            ],
+        )
+        return cls._run_cross_validate(
+            req, use_async=use_async, client_options=client_options, wait=wait
+        )
+
+    @classmethod
+    def _run_cross_validate(
+        cls,
+        req: SubmitCrossValidateRequest,
+        *,
+        use_async: bool,
+        client_options: ClientOptions,
+        wait: bool,
+    ) -> GetCrossValidateResultResponse:
+        """Send a cross-validation as a job or as one held-open request.
+
+        Returns:
+            The completed job or, unless `wait`, possibly the pending one.
+        """
         if use_async:
             submit_resp = cls._submit_cross_validate_job(
                 req, timeout=client_options.timeout, headers=client_options.headers
@@ -8538,6 +8677,9 @@ from tabpfn_client.api_models import ModelVersion as ModelVersion
 
 CACHE_DIR = Path(__file__).parent.resolve() / ".tabpfn"
 
+# The fewest training rows a fit accepts; matches the local `tabpfn` package.
+MIN_TRAIN_ROWS = 2
+
 URL_TABPFN_CLIENT_GITHUB_ISSUES = "https://github.com/priorlabs/tabpfn-client/issues"
 URL_PRIOR_LABS_API_KEYS = "https://platform.priorlabs.ai/account/api-keys"
 URL_PRIOR_LABS_TERMS_AND_CONDITIONS = (
@@ -8842,7 +8984,10 @@ from tabpfn_client.client import (
     _resume_hint,
 )
 from tabpfn_client.config import Config, init
-from tabpfn_client.constants import URL_TABPFN_EXTENSIONS_GITHUB_MANY_CLASS_CODE
+from tabpfn_client.constants import (
+    MIN_TRAIN_ROWS,
+    URL_TABPFN_EXTENSIONS_GITHUB_MANY_CLASS_CODE,
+)
 from tabpfn_client.errors import (
     CrossValidateFailedError,
     FitFailedError,
@@ -8936,12 +9081,15 @@ class _PendingCrossValPredict:
         n_rows: The rows of the train set, which the predictions cover.
         method: `"predict"` or `"predict_proba"`.
         classes: The classes of the classifier's targets; None for a regressor.
+        split_rows: For `cross_val_predict_splits()`, the test rows of each
+            split; None for `cross_val_predict()`.
     """
 
     cv_job_id: UUID
     n_rows: int
     method: str
     classes: np.ndarray | None = None
+    split_rows: tuple[int, ...] | None = None
 
 
 class TabPFNModelSelection:
@@ -9058,6 +9206,9 @@ class _AsyncMixin(ModelPersistenceMixin):
     paper_version: bool
     thinking_mode: bool
     thinking_effort: ThinkingEffort | None
+    group_col: str | list[str] | None
+    time_col: str | None
+    group_time_col: str | None
     api_mode: ApiMode
     _fit_count: int
 
@@ -9301,18 +9452,59 @@ class _AsyncMixin(ModelPersistenceMixin):
             for the method the cross-validation was started with.
 
         Raises:
-            RuntimeError: If no cross-validation is pending, or polling for it
-                fails.
+            RuntimeError: If no cross-validation is pending, the pending one
+                came from `cross_val_predict_splits()`, or polling for it fails.
             CrossValidateFailedError: If the server reports that the job
                 failed, or does not have it. It is then no longer pending.
             TimeoutError: If the job has not completed within
                 `TABPFN_CLIENT_ASYNC_POLL_TIMEOUT` seconds.
         """
-        return self._await_cross_val_predict()
+        self._check_pending_kind(splits=False)
+        return cast("np.ndarray", self._await_cross_val_predict())
+
+    def wait_for_cross_val_predict_splits(self) -> list[np.ndarray]:
+        """Wait for the cross-validation `cross_val_predict_splits()` stopped
+        waiting for, and return its predictions.
+
+        It stays pending until it has completed, as for
+        `wait_for_cross_val_predict()`.
+
+        Returns:
+            One array per split, as `cross_val_predict_splits()` returns them.
+
+        Raises:
+            RuntimeError: If no cross-validation is pending, the pending one
+                did not come from `cross_val_predict_splits()`, or polling for
+                it fails.
+            CrossValidateFailedError: If the server reports that the job
+                failed, or does not have it. It is then no longer pending.
+            TimeoutError: If the job has not completed within
+                `TABPFN_CLIENT_ASYNC_POLL_TIMEOUT` seconds.
+        """
+        self._check_pending_kind(splits=True)
+        return cast("list[np.ndarray]", self._await_cross_val_predict())
+
+    def _check_pending_kind(self, *, splits: bool) -> None:
+        """Raise if the pending cross-validation was started by the other method.
+
+        Raises:
+            RuntimeError: If it was.
+        """
+        pending = self._pending_cross_val_predict
+        if pending is not None and (pending.split_rows is not None) != splits:
+            wait = (
+                "wait_for_cross_val_predict_splits()"
+                if pending.split_rows is not None
+                else "wait_for_cross_val_predict()"
+            )
+            raise RuntimeError(
+                f"The pending cross-validation {pending.cv_job_id} is waited for "
+                f"with {wait}."
+            )
 
     def _await_cross_val_predict(
         self, first_poll_delay_secs: float = 0.0
-    ) -> np.ndarray:
+    ) -> np.ndarray | list[np.ndarray]:
         """Wait for the pending cross-validation, as `wait_for_cross_val_predict()`.
 
         Polls first after `first_poll_delay_secs`.
@@ -9335,7 +9527,7 @@ class _AsyncMixin(ModelPersistenceMixin):
         except CrossValidateFailedError:
             self._pending_cross_val_predict = None
             raise
-        output = _cross_val_predictions(result, pending, self.client_options)
+        output = _pending_predictions(result, pending, self.client_options)
         self._pending_cross_val_predict = None
         return output
 
@@ -9356,14 +9548,21 @@ class _AsyncMixin(ModelPersistenceMixin):
 
         Raises:
             ValueError: If thinking mode is on, the data exceeds the model
-                limits, or the splits are not disjoint test sets that each
-                train on every other row.
+                limits, the group columns are invalid for `X`, or the splits are
+                not disjoint test sets that each train on every other row.
         """
         text_handling = validate_text_handling(self.text_handling)
         if _resolve_thinking_mode(self.thinking_mode, self.thinking_effort):
             raise ValueError("cross_val_predict() does not support thinking mode.")
         init()
         validate_train_set(X, y, model_path=self._get_tabpfn_config().model_path)
+        _validate_group_columns(
+            X,
+            enabled=False,
+            group_col=self.group_col,
+            time_col=self.time_col,
+            group_time_col=self.group_time_col,
+        )
         fold_ids = _cv_fold_ids(cv, X, y, groups, classifier=classifier)
         return _clean_text_features(X), fold_ids, text_handling
 
@@ -9387,13 +9586,7 @@ class _AsyncMixin(ModelPersistenceMixin):
         Returns:
             The out-of-fold predictions, or None with `submit`.
         """
-        client_options = ClientOptions(
-            timeout=self.client_options.timeout,
-            headers=dict(self.client_options.headers),
-        )
-        # A trace of its own, unless the caller set one before any fit.
-        if self._fit_count > 0 or "sentry-trace" not in client_options.headers:
-            client_options.headers["sentry-trace"] = uuid4().hex
+        client_options = self._cross_val_client_options()
         result = InferenceClient.cross_validate(
             X_clean,
             y,
@@ -9419,7 +9612,94 @@ class _AsyncMixin(ModelPersistenceMixin):
             output = _cross_val_predictions(result, pending, self.client_options)
             self._pending_cross_val_predict = None
             return output
-        return self._await_cross_val_predict(result.retry_in_secs or 0.0)
+        return cast(
+            "np.ndarray", self._await_cross_val_predict(result.retry_in_secs or 0.0)
+        )
+
+    def _cross_val_client_options(self) -> ClientOptions:
+        """The model's client options for a cross-validation.
+
+        It gets a trace of its own, unless the caller set one before any fit.
+        """
+        client_options = ClientOptions(
+            timeout=self.client_options.timeout,
+            headers=dict(self.client_options.headers),
+        )
+        if self._fit_count > 0 or "sentry-trace" not in client_options.headers:
+            client_options.headers["sentry-trace"] = uuid4().hex
+        return client_options
+
+    def _cross_val_predict_splits(
+        self,
+        splits: Any,
+        categorical_features_indices: list[list[int] | None] | None,
+        *,
+        make_task_config: Callable[[], ClassifierConfig | RegressorConfig],
+        method: str,
+        validate_targets: Callable[[np.ndarray], np.ndarray | None],
+    ) -> list[np.ndarray]:
+        """Cross-validate on caller-built splits, as `cross_val_predict_splits()`.
+
+        Raises:
+            ValueError: If thinking mode is on, there are no splits, a split's
+                data is invalid, or its test rows have other columns than its
+                training rows.
+        """
+        text_handling = validate_text_handling(self.text_handling)
+        if _resolve_thinking_mode(self.thinking_mode, self.thinking_effort):
+            raise ValueError(
+                "cross_val_predict_splits() does not support thinking mode."
+            )
+        splits = list(splits)
+        if not splits:
+            raise ValueError("There are no splits to cross-validate.")
+        init()
+        model_path = self._get_tabpfn_config().model_path
+        uploads = []
+        for index, (X_train, y_train, X_test) in enumerate(splits):
+            _validate_group_columns(
+                X_train,
+                enabled=False,
+                group_col=self.group_col,
+                time_col=self.time_col,
+                group_time_col=self.group_time_col,
+            )
+            upload = _split_upload(index, X_train, y_train, X_test)
+            # The server takes the training and test rows as one train set.
+            validate_train_set(upload[0], upload[1], model_path=model_path)
+            uploads.append(upload)
+        # A classifier's classes span every split's targets.
+        classes = validate_targets(
+            np.concatenate([column_or_1d(y) for _, y, _ in splits])
+        )
+
+        client_options = self._cross_val_client_options()
+        result = InferenceClient.cross_validate_splits(
+            uploads,
+            task_config=make_task_config(),
+            tabpfn_systems=_build_tabpfn_systems(self.paper_version, False),
+            categorical_features_indices=categorical_features_indices,
+            text_handling=text_handling,
+            api_mode=ApiMode(self.api_mode),
+            client_options=client_options,
+            wait=False,
+        )
+        split_rows = tuple(num_val_rows for _, _, num_val_rows in uploads)
+        pending = _PendingCrossValPredict(
+            cv_job_id=result.cv_job_id,
+            n_rows=sum(split_rows),
+            method=method,
+            classes=classes,
+            split_rows=split_rows,
+        )
+        self._drop_pending_cross_val_predict()
+        self._pending_cross_val_predict = pending
+        if result.status == "completed":
+            output = _pending_predictions(result, pending, self.client_options)
+            self._pending_cross_val_predict = None
+        else:
+            output = self._await_cross_val_predict(result.retry_in_secs or 0.0)
+        return cast("list[np.ndarray]", output)
 
     def _drop_pending_cross_val_predict(self) -> None:
         """Forget the pending cross-validation, if there is one, logging its id."""
@@ -9649,11 +9929,12 @@ class TabPFNClassifier(
 
             group_col:
                 New since 0.6.0. Column(s) of `X` that identify groups of related
-                rows, e.g. a patient or a session id. During the fit, the rows of
-                one group are never split between training and validation. The fit
-                may also use the other rows of a group to predict a row of it.
-                Requires thinking mode, and `X` passed to `fit` and `predict` must
-                be a pandas DataFrame that holds the column(s).
+                rows, e.g. a patient or a session id. The model replaces them with
+                one categorical feature that holds the group. In thinking mode, the
+                rows of one group are also never split between training and
+                validation, and the fit may use the other rows of a group to predict
+                a row of it. `X` passed to `fit` and `predict` must be a pandas
+                DataFrame that holds the column(s).
 
             time_col:
                 New since 0.6.0. Column of `X` that holds time, as datetimes or
@@ -10068,6 +10349,65 @@ class TabPFNClassifier(
         self._cross_val_predict(X, y, cv, groups, method, submit=True)
         return self
 
+    def cross_val_predict_splits(
+        self,
+        splits: Any,
+        *,
+        method: ClassifierCrossValMethodLiteral = "predict",
+        categorical_features_indices: list[list[int] | None] | None = None,
+    ) -> list[np.ndarray]:
+        """Fit and predict splits you built yourself, in one job on the server.
+
+        Unlike `cross_val_predict()`, each split brings its own rows, so its
+        features can come from steps fitted on that split's training rows
+        only, such as the preprocessing in a pipeline. Every split is uploaded
+        on its own. This does not fit the model. `api_mode` applies as for
+        `fit()`, by the total size of the splits.
+
+        Args:
+            splits: An iterable of `(X_train, y_train, X_test)`. `X_test` has
+                the columns of `X_train`, or as many when it is an array; the
+                splits may differ in columns. The training and test rows are
+                uploaded together, so the model limits apply to both.
+            method: `"predict"` for class labels, `"predict_proba"` for the
+                probabilities of the classes in sorted order.
+            categorical_features_indices: Per split, the categorical columns
+                of its features; None, or None for a split, keeps the model's
+                `categorical_features_indices`.
+
+        Returns:
+            One array per split, for its `X_test` rows in order: shape
+            (n_test,) for `"predict"`, or (n_test, n_classes) for
+            `"predict_proba"`. The classes are those of every split's
+            `y_train`; a split whose training rows lack a class predicts it
+            with probability 0.
+
+        Raises:
+            ValueError: If `method` is unknown, thinking mode is on, there are
+                no splits, a split's training and test rows together exceed
+                the model limits, or a split's `X_test` has other columns, or
+                columns of another kind, than its `X_train`.
+            CrossValidateFailedError: If the server reports that the job
+                failed.
+            RuntimeError: If the server rejects the request.
+            TimeoutError: If the job has not completed within
+                `TABPFN_CLIENT_ASYNC_POLL_TIMEOUT` seconds. The model then
+                holds it: call `wait_for_cross_val_predict_splits()`.
+        """
+        _validate_choice("method", method, ClassifierCrossValMethodLiteral)
+        return self._cross_val_predict_splits(
+            splits,
+            categorical_features_indices,
+            make_task_config=lambda: ClassifierConfig(
+                tabpfn_config=self._get_tabpfn_config(),
+                predict_params=ClassifierPredictParams(
+                    output_type=ClassifierOutputType.PROBAS
+                ),
+            ),
+            method=method,
+            validate_targets=self._validate_targets_and_classes,
+        )
+
     def _cross_val_predict(
         self,
         X: pd.DataFrame | np.ndarray,
@@ -10203,6 +10543,9 @@ class TabPFNClassifier(
             raise ValueError(
                 "The `zero_inflated` preset is for regression only. Use TabPFNRegressor."
             )
+        if _resolve_thinking_mode(self.thinking_mode, self.thinking_effort):
+            # Thinking mode sends the group columns in its own config.
+            cfg.pop("group_col", None)
         return ClassifierTabPFNConfig.model_validate(cfg)
 
     def _get_predict_params(self, kwargs: dict[str, Any]) -> ClassifierPredictParams:
@@ -10443,11 +10786,12 @@ class TabPFNRegressor(
 
             group_col:
                 New since 0.6.0. Column(s) of `X` that identify groups of related
-                rows, e.g. a patient or a session id. During the fit, the rows of
-                one group are never split between training and validation. The fit
-                may also use the other rows of a group to predict a row of it.
-                Requires thinking mode, and `X` passed to `fit` and `predict` must
-                be a pandas DataFrame that holds the column(s).
+                rows, e.g. a patient or a session id. The model replaces them with
+                one categorical feature that holds the group. In thinking mode, the
+                rows of one group are also never split between training and
+                validation, and the fit may use the other rows of a group to predict
+                a row of it. `X` passed to `fit` and `predict` must be a pandas
+                DataFrame that holds the column(s).
 
             time_col:
                 New since 0.6.0. Column of `X` that holds time, as datetimes or
@@ -10913,6 +11257,65 @@ class TabPFNRegressor(
         self._cross_val_predict(X, y, cv, groups, method, output_type, submit=True)
         return self
 
+    def cross_val_predict_splits(
+        self,
+        splits: Any,
+        *,
+        method: RegressorCrossValMethodLiteral = "predict",
+        output_type: RegressorCrossValOutputLiteral = "mean",
+        categorical_features_indices: list[list[int] | None] | None = None,
+    ) -> list[np.ndarray]:
+        """Fit and predict splits you built yourself, in one job on the server.
+
+        Unlike `cross_val_predict()`, each split brings its own rows, so its
+        features can come from steps fitted on that split's training rows
+        only, such as the preprocessing in a pipeline. Every split is uploaded
+        on its own. This does not fit the model. `api_mode` applies as for
+        `fit()`, by the total size of the splits.
+
+        Args:
+            splits: An iterable of `(X_train, y_train, X_test)`. `X_test` has
+                the columns of `X_train`, or as many when it is an array; the
+                splits may differ in columns. The training and test rows are
+                uploaded together, so the model limits apply to both.
+            method: `"predict"`, as for `cross_val_predict()`.
+            output_type: `"mean"`, `"median"` or `"mode"`, as for
+                `cross_val_predict()`.
+            categorical_features_indices: Per split, the categorical columns
+                of its features; None, or None for a split, keeps the model's
+                `categorical_features_indices`.
+
+        Returns:
+            One array of shape (n_test,) per split, for its `X_test` rows in
+            order.
+
+        Raises:
+            ValueError: If `method` or `output_type` is unknown, thinking mode
+                is on, there are no splits, a split's training and test rows
+                together exceed the model limits, or a split's `X_test` has
+                other columns, or columns of another kind, than its `X_train`.
+            CrossValidateFailedError: If the server reports that the job
+                failed.
+            RuntimeError: If the server rejects the request.
+            TimeoutError: If the job has not completed within
+                `TABPFN_CLIENT_ASYNC_POLL_TIMEOUT` seconds. The model then
+                holds it: call `wait_for_cross_val_predict_splits()`.
+        """
+        _validate_choice("method", method, RegressorCrossValMethodLiteral)
+        _validate_choice("output_type", output_type, RegressorCrossValOutputLiteral)
+        return self._cross_val_predict_splits(
+            splits,
+            categorical_features_indices,
+            make_task_config=lambda: RegressorConfig(
+                tabpfn_config=self._get_tabpfn_config(),
+                predict_params=RegressorPredictParams.model_validate(
+                    {"output_type": output_type}
+                ),
+            ),
+            method=method,
+            validate_targets=self._validate_targets,
+        )
+
     def _cross_val_predict(
         self,
         X: pd.DataFrame | np.ndarray,
@@ -11091,6 +11494,9 @@ class TabPFNRegressor(
             # Nones are treated as unset
             if k in RegressorTabPFNConfig.model_fields and v is not None
         }
+        if _resolve_thinking_mode(self.thinking_mode, self.thinking_effort):
+            # Thinking mode sends the group columns in its own config.
+            cfg.pop("group_col", None)
         return RegressorTabPFNConfig.model_validate(cfg)
 
     def _get_predict_params(self, kwargs: dict[str, Any]) -> RegressorPredictParams:
@@ -11130,13 +11536,20 @@ def validate_train_set(
         thinking: Whether the fit runs in thinking mode, which has its own limits.
 
     Raises:
-        ValueError: If `X` and `y` differ in length, or `X` exceeds the model's
-            row, column or upload-cell limits.
+        ValueError: If `X` has fewer than 2 rows, `X` and `y` differ in length,
+            or `X` exceeds the model's row, column or upload-cell limits.
     """
     # check if the number of samples is consistent (ValueError)
     if y is not None:
         if X.shape[0] != y.shape[0]:
             raise ValueError("X and y must have the same number of samples")
+
+    # Reject before uploading; the server can't fit fewer rows (issue #73).
+    if X.shape[0] < MIN_TRAIN_ROWS:
+        raise ValueError(
+            f"Found {X.shape[0]} sample(s) in the training set, but at least "
+            f"{MIN_TRAIN_ROWS} are required."
+        )
 
     limit: ModelLimit | ThinkingLimit | None = None
     if thinking:
@@ -11532,21 +11945,22 @@ def _validate_group_columns(
     """Check `group_col`, `time_col` and `group_time_col` against `X` and thinking mode.
 
     The server reads these columns by name from the data passed to `fit` and to
-    `predict`, so `X` must be a DataFrame that holds them. For now only thinking mode
-    uses them.
+    `predict`, so `X` must be a DataFrame that holds them. `time_col` and
+    `group_time_col` need thinking mode.
 
     Raises:
-        ValueError: A column is named without thinking mode, the combination is
-            invalid, `X` is not a DataFrame, or `X` lacks a named column.
+        ValueError: `time_col` or `group_time_col` is set without thinking mode, the
+            combination is invalid, `X` is not a DataFrame, or `X` lacks a named
+            column.
     """
     group_cols = [group_col] if isinstance(group_col, str) else list(group_col or [])
     named = [*group_cols, *(c for c in (time_col, group_time_col) if c is not None)]
     if not named:
         return
-    if not enabled:
+    if not enabled and (time_col is not None or group_time_col is not None):
         raise ValueError(
-            "`group_col`, `time_col` and `group_time_col` are only supported in "
-            "thinking mode. Set `thinking_mode=True`."
+            "`time_col` and `group_time_col` are only supported in thinking mode. "
+            "Set `thinking_mode=True`."
         )
     if group_col is not None and time_col is not None:
         raise ValueError("`group_col` and `time_col` cannot be combined.")
@@ -11610,6 +12024,122 @@ def _cv_fold_ids(
         if train.size == 0:
             raise ValueError(f"Split {fold} has an empty train set.")
     return fold_ids.tolist()
+
+
+def _split_upload(
+    index: int, X_train: Any, y_train: Any, X_test: Any
+) -> tuple[Any, np.ndarray, int]:
+    """A split as the server takes it: the training rows, then the test rows.
+
+    The test rows' targets are never used; they repeat the first training
+    label, so they add no class and keep the targets' dtype.
+
+    Raises:
+        ValueError: If `X_test` has no row, other columns than `X_train`, or a
+            column whose values would change the kind of the training column
+            once the two are joined.
+    """
+    train = X_train if isinstance(X_train, pd.DataFrame) else pd.DataFrame(X_train)
+    if isinstance(X_test, pd.DataFrame):
+        test = X_test
+    else:
+        test = pd.DataFrame(X_test)
+        if test.shape[1] == train.shape[1]:
+            test.columns = train.columns
+    if len(test) == 0:
+        raise ValueError(f"Split {index} has no test rows.")
+    if list(train.columns) != list(test.columns):
+        raise ValueError(
+            f"Split {index}'s X_test has the columns {list(test.columns)}, "
+            f"not those of its X_train, {list(train.columns)}."
+        )
+    X = pd.concat([train, test], ignore_index=True)
+    changed = [
+        column
+        for column in train.columns
+        if X[column].dtype != train[column].dtype
+        and not (
+            pd.api.types.is_numeric_dtype(train[column])
+            and pd.api.types.is_numeric_dtype(X[column])
+        )
+    ]
+    if changed:
+        raise ValueError(
+            f"Split {index}'s X_test changes the type of the columns {changed} "
+            "once joined to its X_train: give both the same dtypes (for a "
+            "categorical column, the same categories)."
+        )
+    y = column_or_1d(y_train)
+    y = np.concatenate([y, np.repeat(y[:1], len(test))])
+    return _clean_text_features(X), y, len(test)
+
+
+def _pending_predictions(
+    result: GetCrossValidateResultResponse,
+    pending: _PendingCrossValPredict,
+    client_options: ClientOptions,
+) -> np.ndarray | list[np.ndarray]:
+    """The predictions of a completed job, in the form its method returns.
+
+    Raises:
+        RuntimeError: If the job's prediction files do not match its splits.
+    """
+    if pending.split_rows is None:
+        return _cross_val_predictions(result, pending, client_options)
+    urls = result.split_urls or []
+    if len(urls) != len(pending.split_rows):
+        raise RuntimeError(
+            f"Cross-validation job {result.cv_job_id} sent {len(urls)} "
+            f"prediction files for {len(pending.split_rows)} splits."
+        )
+    frames = InferenceClient.download_cross_validate_predictions(urls, client_options)
+    return [
+        _split_predictions(frame, n_rows, result, pending.classes, pending.method)
+        for frame, n_rows in zip(frames, pending.split_rows)
+    ]
+
+
+def _split_predictions(
+    frame: pd.DataFrame,
+    n_rows: int,
+    result: GetCrossValidateResultResponse,
+    classes: np.ndarray | None,
+    method: str,
+) -> np.ndarray:
+    """One split's predictions, in the order of its test rows.
+
+    Raises:
+        RuntimeError: If the file does not hold every test row once, or lacks
+            the columns the request asked for.
+    """
+    frame = frame.sort_values("row")
+    if frame["row"].tolist() != list(range(n_rows)):
+        raise RuntimeError(
+            f"Cross-validation job {result.cv_job_id} sent {len(frame)} predictions "
+            f"for a split of {n_rows} test rows."
+        )
+    if classes is None:
+        if "prediction" not in frame.columns:
+            raise RuntimeError(
+                f"Cross-validation job {result.cv_job_id} sent the columns "
+                f"{list(frame.columns)}, without `prediction`."
+            )
+        return frame["prediction"].to_numpy(dtype=float)
+    served = result.classes or []
+    columns = [f"proba_{c}" for c in served]
+    if not columns or any(c not in frame.columns for c in columns):
+        raise RuntimeError(
+            f"Cross-validation job {result.cv_job_id} sent the columns "
+            f"{list(frame.columns)} for the classes {served}."
+        )
+    probas = frame[columns].to_numpy(dtype=float)
+    if method == "predict_proba":
+        return probas
+    # The server's classes come back through JSON; the targets' own values keep
+    # their dtype.
+    same_classes = [str(c) for c in served] == [str(c) for c in classes]
+    labels = classes if same_classes else np.asarray(served)
+    return labels[np.argmax(probas, axis=1)]
 
 
 def _split_indices(indices: Any, n_rows: int) -> np.ndarray:
@@ -14356,6 +14886,35 @@ class InferenceClient(ServiceClientWrapper, Singleton):
         )
 
     @classmethod
+    def cross_validate_splits(
+        cls,
+        splits: list[tuple[pd.DataFrame, pd.Series | np.ndarray, int]],
+        *,
+        task_config: ClassifierConfig | RegressorConfig,
+        tabpfn_systems: list[TabPFNSystem],
+        categorical_features_indices: list[list[int] | None] | None = None,
+        text_handling: TextHandling = "advanced",
+        api_mode: ApiMode = ApiMode.AUTO,
+        client_options: ClientOptions | None = None,
+        wait: bool = True,
+    ) -> GetCrossValidateResultResponse:
+        """Upload one train set per split and cross-validate on them.
+
+        See `ServiceClient.cross_validate_splits`, which documents the
+        arguments, the result and the errors.
+        """
+        return ServiceClient.cross_validate_splits(
+            splits,
+            task_config=task_config,
+            tabpfn_systems=tabpfn_systems,
+            categorical_features_indices=categorical_features_indices,
+            text_handling=text_handling,
+            api_mode=api_mode,
+            client_options=client_options,
+            wait=wait,
+        )
+
+    @classmethod
     def wait_for_cross_validate(
         cls,
         cv_job_id: UUID | str,
@@ -14632,6 +15191,7 @@ import pandas as pd
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn.utils.validation import check_is_fitted
 
+from tabpfn_client.constants import MIN_TRAIN_ROWS
 from tabpfn_client.models import FitModeLiteral
 
 
@@ -14977,8 +15537,9 @@ class _FoundryBase(BaseEstimator):
             The estimator itself.
 
         Raises:
-            ValueError: If `X` and `y` have different numbers of samples, or
-                thinking mode is on and `y` has only one class.
+            ValueError: If `X` and `y` have different numbers of samples, there
+                are fewer than 2 training samples, or thinking mode is on and
+                `y` has only one class.
         """
         X_arr = X if isinstance(X, pd.DataFrame) else np.asarray(X)
         y_arr = y if isinstance(y, (pd.DataFrame, pd.Series)) else np.asarray(y)
@@ -14986,6 +15547,11 @@ class _FoundryBase(BaseEstimator):
             raise ValueError(
                 f"X and y must have the same number of samples; "
                 f"got X={X_arr.shape}, y={y_arr.shape}"
+            )
+        if X_arr.shape[0] < MIN_TRAIN_ROWS:
+            raise ValueError(
+                f"Found {X_arr.shape[0]} sample(s) in the training set, but at least "
+                f"{MIN_TRAIN_ROWS} are required."
             )
 
         classes = np.unique(y_arr) if self._task == "classification" else None
@@ -15236,6 +15802,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn.utils.validation import check_is_fitted
 
 from tabpfn_client.api_models import TabPFNSystem
+from tabpfn_client.constants import MIN_TRAIN_ROWS
 
 
 # Multipart form field name -> JSON body key for the same dataset.
@@ -15468,7 +16035,8 @@ class _HostedBase(BaseEstimator):
             The estimator itself.
 
         Raises:
-            ValueError: If `X` and `y` have different numbers of samples.
+            ValueError: If `X` and `y` have different numbers of samples, or
+                there are fewer than 2 training samples.
         """
         X_arr = X if isinstance(X, pd.DataFrame) else np.asarray(X)
         y_arr = y if isinstance(y, (pd.DataFrame, pd.Series)) else np.asarray(y)
@@ -15476,6 +16044,11 @@ class _HostedBase(BaseEstimator):
             raise ValueError(
                 f"X and y must have the same number of samples; "
                 f"got X={X_arr.shape}, y={y_arr.shape}"
+            )
+        if X_arr.shape[0] < MIN_TRAIN_ROWS:
+            raise ValueError(
+                f"Found {X_arr.shape[0]} sample(s) in the training set, but at least "
+                f"{MIN_TRAIN_ROWS} are required."
             )
         self.X_train_ = X_arr
         self.y_train_ = y_arr
@@ -15767,6 +16340,8 @@ import pandas as pd
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn.utils.validation import check_is_fitted
 
+from tabpfn_client.constants import MIN_TRAIN_ROWS
+
 try:
     import boto3  # type: ignore[import-untyped]
 except ImportError:  # pragma: no cover
@@ -15950,8 +16525,9 @@ class _SagemakerBase(BaseEstimator):
             The estimator itself.
 
         Raises:
-            ValueError: If `X` and `y` have different numbers of samples, or
-                thinking mode is on and `y` has only one class.
+            ValueError: If `X` and `y` have different numbers of samples, there
+                are fewer than 2 training samples, or thinking mode is on and
+                `y` has only one class.
         """
         X_arr = X if isinstance(X, pd.DataFrame) else np.asarray(X)
         y_arr = y if isinstance(y, (pd.DataFrame, pd.Series)) else np.asarray(y)
@@ -15959,6 +16535,11 @@ class _SagemakerBase(BaseEstimator):
             raise ValueError(
                 f"X and y must have the same number of samples; "
                 f"got X={X_arr.shape}, y={y_arr.shape}"
+            )
+        if X_arr.shape[0] < MIN_TRAIN_ROWS:
+            raise ValueError(
+                f"Found {X_arr.shape[0]} sample(s) in the training set, but at least "
+                f"{MIN_TRAIN_ROWS} are required."
             )
         classes = np.unique(y_arr) if self._TASK == "classification" else None
         # Only thinking needs 2 classes; refused here rather than after the first
@@ -18879,6 +19460,28 @@ class TestClassifier:
                 TabPFNClassifier(thinking_mode=True).cross_val_predict(X, Y_CLASSES)
         server.cv.assert_not_called()
 
+    @pytest.mark.parametrize(
+        ("X_cv", "match"),
+        [
+            (X, "must be a pandas DataFrame"),
+            (pd.DataFrame(X, columns=pd.Index(["a", "b"])), "missing the columns"),
+        ],
+    )
+    def test_an_invalid_group_col_raises_before_any_request(self, X_cv, match):
+        with _offline_server() as server:
+            with pytest.raises(ValueError, match=match):
+                TabPFNClassifier(group_col="patient").cross_val_predict(X_cv, Y_CLASSES)
+        server.cv.assert_not_called()
+
+    def test_group_col_is_sent_in_the_tabpfn_config(self):
+        X_groups = pd.DataFrame(X, columns=pd.Index(["a", "patient"]))
+        with _offline_server() as server:
+            TabPFNClassifier(group_col="patient").cross_val_predict(
+                X_groups, Y_CLASSES, cv=3
+            )
+        task_config = server.cv.call_args.kwargs["task_config"]
+        assert task_config.tabpfn_config.group_col == "patient"
+
 
 class TestRegressor:
     @pytest.mark.parametrize("output_type", ["mean", "median", "mode"])
@@ -19048,7 +19651,9 @@ class TestFoldSizes:
             _fold_sizes(fold_ids, 4)
 
 
-class TestServiceClient:
+class _ServiceClientHarness:
+    """The real HTTP layer against a mocked server, with no waiting or uploads."""
+
     UPLOAD_ID = "00000000-0000-0000-0000-000000000001"
     FOLD_IDS_UPLOAD_ID = "00000000-0000-0000-0000-000000000002"
     FOLD_IDS = [[0, 1, 0, 1, -1, 0]]
@@ -19097,6 +19702,8 @@ class TestServiceClient:
             },
         )
 
+
+class TestServiceClient(_ServiceClientHarness):
     def _cross_validate(self, api_mode: ApiMode) -> Any:
         return ServiceClient.cross_validate(
             np.arange(12.0).reshape(6, 2),
@@ -19244,6 +19851,294 @@ class TestServiceClient:
             )
         for got, expected in zip(downloaded, frames.values(), strict=True):
             pd.testing.assert_frame_equal(got, expected)
+
+
+SPLIT_URL = "https://storage.example/split_{}.parquet"
+
+
+def _split_frame(n_rows: int, classes: list[Any] | None, labels: Any) -> pd.DataFrame:
+    """What the server writes for a split: its test rows, shuffled."""
+    rows = np.arange(n_rows)[::-1]
+    if classes is None:
+        return pd.DataFrame({"row": rows, "prediction": rows.astype(float)})
+    frame = pd.DataFrame({"row": rows})
+    for c in classes:
+        frame[f"proba_{c}"] = [float(labels[r] == c) for r in rows]
+    return frame
+
+
+@contextmanager
+def _offline_splits_server(
+    classes: list[Any] | None = list(CLASSES),
+    *,
+    first: str = "completed",
+    wait_outcome: BaseException | None = None,
+    labels: np.ndarray = Y_CLASSES,
+) -> Generator[SimpleNamespace]:
+    """Run `cross_val_predict_splits()` with no network.
+
+    The server answers `first` (completed or pending); the first wait raises
+    `wait_outcome`, later ones find the job completed. Each split's predictions
+    put probability 1 on the label in `labels` at the test row's position; a
+    regressor predicts the row's position.
+    """
+    use_server_before = Config.use_server
+    Config.use_server = True
+    sent: dict[str, Any] = {}
+
+    def completed() -> Any:
+        is_classifier = isinstance(sent["task_config"], ClassifierConfig)
+        return GetCrossValidateResultResponse(
+            cv_job_id=CV_JOB_ID,
+            status="completed",
+            split_urls=[SPLIT_URL.format(i) for i in range(len(sent["splits"]))],
+            classes=classes if is_classifier else None,
+        )
+
+    def cross_validate_splits(splits: Any, **kwargs: Any) -> Any:
+        sent.update(kwargs, splits=splits)
+        return _pending() if first == "pending" else completed()
+
+    wait_failures = [wait_outcome] if wait_outcome is not None else []
+
+    def wait_for_cross_validate(cv_job_id: UUID, **kwargs: Any) -> Any:
+        if wait_failures:
+            raise wait_failures.pop()
+        return completed()
+
+    def download(urls: list[str], client_options: Any = None) -> list[pd.DataFrame]:
+        is_classifier = isinstance(sent["task_config"], ClassifierConfig)
+        return [
+            _split_frame(num_val_rows, classes if is_classifier else None, labels)
+            for _, _, num_val_rows in sent["splits"]
+        ]
+
+    try:
+        with (
+            patch("tabpfn_client.estimator.init"),
+            patch.object(ServiceClient, "get_settings", return_value=None),
+            patch.object(
+                InferenceClient,
+                "cross_validate_splits",
+                side_effect=cross_validate_splits,
+            ),
+            patch.object(
+                InferenceClient,
+                "wait_for_cross_validate",
+                side_effect=wait_for_cross_validate,
+            ),
+            patch.object(
+                InferenceClient,
+                "download_cross_validate_predictions",
+                side_effect=download,
+            ),
+        ):
+            yield SimpleNamespace(sent=sent)
+    finally:
+        Config.use_server = use_server_before
+
+
+def _splits(y: Any, n_test: tuple[int, ...] = (3, 4)) -> list[Any]:
+    """Splits whose test rows are the first rows of X, of different lengths."""
+    return [(X[n:], y[n:], X[:n]) for n in n_test]
+
+
+class TestCrossValPredictSplits:
+    def test_classifier_probas_follow_test_row_order(self):
+        with _offline_splits_server() as server:
+            outputs = TabPFNClassifier().cross_val_predict_splits(
+                _splits(Y_CLASSES), method="predict_proba"
+            )
+        assert [o.shape for o in outputs] == [(3, 3), (4, 3)]
+        for output in outputs:
+            assert (output.argmax(axis=1) == np.arange(len(output)) % 3).all()
+        assert server.sent["task_config"].predict_params.output_type == "probas"
+        assert [num_val_rows for _, _, num_val_rows in server.sent["splits"]] == [
+            3,
+            4,
+        ]
+
+    def test_classifier_predict_returns_the_target_labels(self):
+        with _offline_splits_server():
+            outputs = TabPFNClassifier().cross_val_predict_splits(_splits(Y_CLASSES))
+        assert [o.tolist() for o in outputs] == [
+            Y_CLASSES[:3].tolist(),
+            Y_CLASSES[:4].tolist(),
+        ]
+
+    def test_uploads_training_rows_then_test_rows(self):
+        with _offline_splits_server() as server:
+            TabPFNClassifier().cross_val_predict_splits(_splits(Y_CLASSES, (3,)))
+        ((x_split, y_split, num_val_rows),) = server.sent["splits"]
+        assert num_val_rows == 3
+        np.testing.assert_array_equal(
+            np.asarray(x_split), np.concatenate([X[3:], X[:3]])
+        )
+        # The test rows' targets repeat a training label: they add no class.
+        assert y_split[:-3].tolist() == Y_CLASSES[3:].tolist()
+        assert set(y_split[-3:]) == {Y_CLASSES[3]}
+
+    def test_regressor_sends_the_output_type(self):
+        with _offline_splits_server() as server:
+            outputs = TabPFNRegressor().cross_val_predict_splits(
+                _splits(Y_REGRESSION), output_type="median"
+            )
+        assert [o.tolist() for o in outputs] == [[0.0, 1.0, 2.0], [0.0, 1.0, 2.0, 3.0]]
+        assert server.sent["task_config"].predict_params.output_type == "median"
+
+    def test_passes_per_split_categorical_indices(self):
+        with _offline_splits_server() as server:
+            TabPFNRegressor().cross_val_predict_splits(
+                _splits(Y_REGRESSION), categorical_features_indices=[[0], None]
+            )
+        assert server.sent["categorical_features_indices"] == [[0], None]
+
+    def test_mismatched_test_columns_are_rejected(self):
+        train = pd.DataFrame(X[3:], columns=pd.Index(["a", "b"]))
+        test = pd.DataFrame(X[:3], columns=pd.Index(["a", "c"]))
+        splits = [(train, Y_REGRESSION[3:], test)]
+        with _offline_splits_server(), pytest.raises(ValueError, match="columns"):
+            TabPFNRegressor().cross_val_predict_splits(splits)
+
+    def test_a_timeout_holds_the_job_for_wait_for_cross_val_predict(self):
+        model = TabPFNClassifier()
+        with _offline_splits_server(first="pending", wait_outcome=TimeoutError()):
+            with pytest.raises(TimeoutError):
+                model.cross_val_predict_splits(
+                    _splits(Y_CLASSES), method="predict_proba"
+                )
+            assert _pending_id(model) == CV_JOB_ID
+            with pytest.raises(RuntimeError, match="splits"):
+                model.wait_for_cross_val_predict()
+            outputs = model.wait_for_cross_val_predict_splits()
+        assert [o.shape for o in outputs] == [(3, 3), (4, 3)]
+        assert _pending_id(model) is None
+
+    def test_classes_span_every_split(self):
+        # The first split trains on "a" and "b" only.
+        y_first = np.where(Y_CLASSES == "c", "a", Y_CLASSES)
+        splits = [(X[3:], y_first[3:], X[:3]), (X[4:], Y_CLASSES[4:], X[:4])]
+        with _offline_splits_server():
+            outputs = TabPFNClassifier().cross_val_predict_splits(
+                splits, method="predict_proba"
+            )
+        assert [o.shape for o in outputs] == [(3, 3), (4, 3)]
+
+    def test_server_classes_in_another_form_label_the_predictions(self):
+        y = np.arange(N_ROWS) % 3
+        served = ["0", "1", "2"]
+        with _offline_splits_server(classes=served, labels=np.array(served)[y]):
+            outputs = TabPFNClassifier().cross_val_predict_splits(_splits(y))
+        assert [o.tolist() for o in outputs] == [[0, 1, 2], [0, 1, 2, 0]]
+
+    def test_the_limits_apply_to_training_and_test_rows(self):
+        with (
+            _offline_splits_server(),
+            patch("tabpfn_client.estimator.validate_train_set") as validate,
+        ):
+            TabPFNRegressor().cross_val_predict_splits(_splits(Y_REGRESSION, (3,)))
+        ((x_checked, y_checked), _) = validate.call_args
+        assert len(x_checked) == len(y_checked) == N_ROWS
+
+    def test_an_array_x_test_takes_the_training_columns(self):
+        train = pd.DataFrame(X[3:], columns=pd.Index(["a", "b"]))
+        with _offline_splits_server() as server:
+            TabPFNRegressor().cross_val_predict_splits(
+                [(train, Y_REGRESSION[3:], X[:3])]
+            )
+        ((x_split, _, _),) = server.sent["splits"]
+        assert list(x_split.columns) == ["a", "b"]
+
+    def test_a_test_column_of_another_kind_is_rejected(self):
+        train = pd.DataFrame({"a": pd.Categorical(["x", "y"] * 4)})
+        test = pd.DataFrame({"a": pd.Categorical(["z", "x"])})
+        with (
+            _offline_splits_server(),
+            pytest.raises(ValueError, match="changes the type"),
+        ):
+            TabPFNRegressor().cross_val_predict_splits(
+                [(train, Y_REGRESSION[:8], test)]
+            )
+
+    def test_integer_training_and_float_test_columns_are_accepted(self):
+        train = pd.DataFrame({"a": np.arange(8)})
+        test = pd.DataFrame({"a": [0.5, 1.5]})
+        with _offline_splits_server():
+            (output,) = TabPFNRegressor().cross_val_predict_splits(
+                [(train, Y_REGRESSION[:8], test)]
+            )
+        assert output.shape == (2,)
+
+    def test_no_splits_are_rejected(self):
+        with _offline_splits_server(), pytest.raises(ValueError, match="no splits"):
+            TabPFNRegressor().cross_val_predict_splits([])
+
+    def test_missing_rows_in_a_split_file_raise(self):
+        with (
+            _offline_splits_server(),
+            patch.object(
+                InferenceClient,
+                "download_cross_validate_predictions",
+                return_value=[_split_frame(2, None, None)],
+            ),
+            pytest.raises(RuntimeError, match="2 predictions"),
+        ):
+            TabPFNRegressor().cross_val_predict_splits(_splits(Y_REGRESSION, (3,)))
+
+
+class TestServiceClientSplits(_ServiceClientHarness):
+    def test_submits_one_upload_per_split(self, mock_server):
+        assert mock_server.router is not None
+        mock_server.router.post("/tabpfn/prepare_train_set_upload").respond(
+            409,
+            json={
+                "message": "duplicate",
+                "error_code": "DUPLICATE_TRAIN_SET_UPLOAD",
+                "train_set_upload_id": self.UPLOAD_ID,
+            },
+        )
+        submit_route = mock_server.router.post("/tabpfn/submit_cross_validate_job")
+        submit_route.respond(200, json={"cv_job_id": str(CV_JOB_ID)})
+        mock_server.router.post("/tabpfn/get_cross_validate_result").respond(
+            200,
+            json={
+                "cv_job_id": str(CV_JOB_ID),
+                "status": "completed",
+                "split_urls": [SPLIT_URL.format(0), SPLIT_URL.format(1)],
+            },
+        )
+        x = pd.DataFrame(np.arange(12.0).reshape(6, 2))
+        y = np.array([0, 1, 0, 1, 0, 1])
+        with self._patched():
+            result = ServiceClient.cross_validate_splits(
+                [(x, y, 2), (x, y, 3)],
+                task_config=ClassifierConfig(),
+                tabpfn_systems=["preprocessing", "text"],
+                categorical_features_indices=[[1], None],
+                api_mode=ApiMode.ASYNC,
+            )
+        assert result.split_urls == [SPLIT_URL.format(0), SPLIT_URL.format(1)]
+        body = json.loads(submit_route.calls[0].request.content)
+        assert body["splits"] == [
+            {
+                "train_set_upload_id": self.UPLOAD_ID,
+                "num_val_rows": 2,
+                "categorical_features_indices": [1],
+            },
+            {"train_set_upload_id": self.UPLOAD_ID, "num_val_rows": 3},
+        ]
+        assert "train_set_upload_id" not in body
+        assert "fold_ids_upload_id" not in body
+
+    @pytest.mark.parametrize("num_val_rows", [0, 6])
+    def test_a_split_without_train_or_test_rows_is_rejected(self, num_val_rows):
+        x = pd.DataFrame(np.arange(12.0).reshape(6, 2))
+        with pytest.raises(ValueError, match="num_val_rows"):
+            ServiceClient.cross_validate_splits(
+                [(x, np.zeros(6), num_val_rows)],
+                task_config=RegressorConfig(),
+                tabpfn_systems=["preprocessing"],
+            )
 
 
 
@@ -20471,6 +21366,8 @@ client-side mirror of the accepted sets, and the error surfacing that makes
 a server-side failure reportable (`error_code` / `trace_id`).
 """
 
+from unittest.mock import patch
+
 import httpx
 import numpy as np
 import pytest
@@ -20688,12 +21585,26 @@ class TestFit:
         clf = _clf().fit(np.zeros((3, 2)), np.zeros(3))
         assert list(clf.classes_) == [0]
 
+    @pytest.mark.parametrize("make", [_clf, _reg])
+    def test_rejects_a_single_training_row(self, make):
+        est = make()
+        with patch.object(est, "_http_client") as http_client:
+            with pytest.raises(ValueError, match="at least 2 are required"):
+                est.fit(np.zeros((1, 2)), np.zeros(1))
+        http_client.assert_not_called()
+        with pytest.raises(NotFittedError):
+            check_is_fitted(est)
+
 
 
 ================================================
 FILE: tests/unit/test_group_columns.py
 ================================================
-"""`group_col`, `time_col` and `group_time_col` are checked client side and sent with the fit."""
+"""`group_col`, `time_col` and `group_time_col` are checked client side and sent with the fit.
+
+Without thinking mode, `group_col` goes in the `tabpfn_config`; with it, in the thinking
+config.
+"""
 
 import time
 from uuid import UUID
@@ -20750,6 +21661,31 @@ def test_fit_sends_group_columns_in_the_thinking_config():
     assert thinking_config.group_time_col == "visit"
 
 
+@pytest.mark.parametrize("estimator", [TabPFNClassifier, TabPFNRegressor])
+def test_fit_without_thinking_sends_group_col_in_the_tabpfn_config(estimator):
+    X, y = _data()
+    with patch.object(
+        InferenceClient, "fit_with_result", return_value=_FIT_RESULT
+    ) as mock_fit:
+        estimator(group_col=["patient", "visit"]).fit(X, y)
+
+    kwargs = mock_fit.call_args.kwargs
+    assert kwargs["task_config"].tabpfn_config.group_col == ["patient", "visit"]
+    assert kwargs["thinking_config"] is None
+
+
+def test_fit_with_thinking_leaves_group_col_out_of_the_tabpfn_config():
+    X, y = _data()
+    with patch.object(
+        InferenceClient, "fit_with_result", return_value=_FIT_RESULT
+    ) as mock_fit:
+        TabPFNClassifier(thinking_effort="low", group_col="patient").fit(X, y)
+
+    kwargs = mock_fit.call_args.kwargs
+    assert kwargs["task_config"].tabpfn_config.group_col is None
+    assert kwargs["thinking_config"].group_col == "patient"
+
+
 def test_regressor_fit_sends_time_col_in_the_thinking_config():
     X, y = _data()
     with patch.object(
@@ -20763,7 +21699,8 @@ def test_regressor_fit_sends_time_col_in_the_thinking_config():
 @pytest.mark.parametrize(
     ("kwargs", "X", "match"),
     [
-        ({"group_col": "patient"}, _data()[0], "only supported in thinking mode"),
+        ({"time_col": "visit"}, _data()[0], "only supported in thinking mode"),
+        ({"group_col": "patient"}, _data()[0].to_numpy(), "must be a pandas DataFrame"),
         (
             {"thinking_mode": True, "group_col": "patient"},
             _data()[0].to_numpy(),
@@ -21598,6 +22535,13 @@ class TestSklearnContract:
 
         with pytest.raises(ValueError, match="newer tabpfn-client"):
             restored.__setstate__(state)
+
+
+@pytest.mark.parametrize("estimator_cls", [TabPFNClassifier, TabPFNRegressor])
+def test_fit_rejects_a_single_training_row(estimator_cls) -> None:
+    est = estimator_cls(endpoint_url=URL)
+    with pytest.raises(ValueError, match="at least 2 are required"):
+        est.fit(X.iloc[:1], Y.iloc[:1])
 
 
 
@@ -25631,7 +26575,7 @@ import numpy as np
 from sklearn.exceptions import NotFittedError
 from sklearn.utils.validation import check_is_fitted
 
-from tabpfn_client.sagemaker import TabPFNClassifier
+from tabpfn_client.sagemaker import TabPFNClassifier, TabPFNRegressor
 
 
 def _fake_s3_client() -> MagicMock:
@@ -25697,6 +26641,23 @@ class TestSagemakerSingleClass(unittest.TestCase):
     def test_a_single_class_is_accepted_without_thinking(self):
         clf = TabPFNClassifier(endpoint_name="ep").fit(np.zeros((3, 2)), np.zeros(3))
         self.assertEqual(list(clf.classes_), [0])
+
+
+class TestSagemakerMinTrainRows(unittest.TestCase):
+    def test_rejects_a_single_training_row(self):
+        for estimator_cls in (TabPFNClassifier, TabPFNRegressor):
+            with self.subTest(estimator_cls=estimator_cls.__name__):
+                est = estimator_cls(endpoint_name="ep")
+                with (
+                    patch.object(est, "_runtime_client") as runtime,
+                    patch.object(est, "_s3_client") as s3,
+                ):
+                    with self.assertRaisesRegex(ValueError, "at least 2 are required"):
+                        est.fit(np.zeros((1, 2)), np.zeros(1))
+                runtime.assert_not_called()
+                s3.assert_not_called()
+                with self.assertRaises(NotFittedError):
+                    check_is_fitted(est)
 
 
 if __name__ == "__main__":
@@ -30919,6 +31880,24 @@ def test_subsampled_context_validation_is_deferred_to_server(
                 train_rows=30,
                 inference_config=config.inference_config,
             )
+
+
+@pytest.mark.parametrize("n_rows", [0, 1])
+def test_validate_train_set_rejects_fewer_than_two_rows(n_rows: int) -> None:
+    # Checked before any limits are fetched, so no server settings are needed.
+    with patch.object(ServiceClient, "get_settings") as get_settings:
+        with pytest.raises(ValueError, match="at least 2 are required"):
+            validate_train_set(np.zeros((n_rows, 3)), np.zeros(n_rows))
+        get_settings.assert_not_called()
+
+
+def test_validate_train_set_accepts_two_rows() -> None:
+    with patch.object(ServiceClient, "get_settings", return_value=_limits()):
+        validate_train_set(
+            np.zeros((2, 3)),
+            np.zeros(2),
+            model_path=ClassifierTabPFNConfig().model_path,
+        )
 
 
 

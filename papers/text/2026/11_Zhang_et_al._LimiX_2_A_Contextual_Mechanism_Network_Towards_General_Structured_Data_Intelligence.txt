@@ -1,4 +1,4 @@
-2026-09-16
+2026-10-16
 LimiX-2: A Contextual Mechanism Network Towards General
 Structured-Data Intelligence
 LimiX Team
@@ -21,13 +21,13 @@ TALENT, and BCCO show that LimiX-2 outperforms current dataset-specific models
 and tabular foundation models. Beyond predictive performance, the CMN paradigm
 also promotes causal awareness in LimiX-2: its feature attention encodes direct causal
 relationships, enabling accurate causal skeleton recovery.
-Figure 1:Performance overview on evaluated benchmarks.LimiX-2 achieves Elo scores of 1935, 1506,
-and 1432 on TabArena (Erickson et al., 2025), TALENT (Ye et al., 2024; Liu et al., 2024), and BCCO (LimiX
+Figure 1:Performance overview on evaluated benchmarks.LimiX-2 achieves Elo scores of 1963, 1510,
+and 1439 on TabArena (Erickson et al., 2025), TALENT (Ye et al., 2024; Liu et al., 2024), and BCCO (LimiX
 Team, 2025), respectively, outperforming all compared foundation models and AutoGluon 1.6 (Erickson
 et al., 2020). For TabArena, only the best AutoGluon setting is shown. Bar ends and labels indicate Elo
 point estimates, while shaded regions with terminal markers show 95% bootstrap confidence intervals.
 1
-arXiv:2609.17488v1  [cs.AI]  15 Sep 2026
+arXiv:2609.17488v2  [cs.AI]  19 Nov 2026
 
 Contents
 1 Introduction 3
@@ -152,9 +152,9 @@ Emiss, ifx R
 i,j is missing,
 Enum(xR
 i,j ), otherwise.
-Enum is a two-layer MLP with RMSNorm (Zhang & Sennrich, 2019) and GELU (Hendrycks & Gimpel,
-2016). Emiss is one learnable vector shared by all missing cells, irrelevant to column index and type.
-Therefore, the entire feature representation tensor can be denoted asx∈R N×F×d .
+Enum is a two-layer MLP with hidden dimensions of 128 and 256, respectively. Each linear layer is
+followed by RMSNorm(Zhang & Sennrich, 2019) and ReLU activation. Therefore, the entire feature
+representation tensor can be denoted asx∈R N×F×d .
 Targets are encoded asy i ∈R Kd (we set K= 4 in LimiX-2) according to task type: numerical regression
 targets are mapped through an encoder EY
 num, while categorical classification targets are mapped through
@@ -168,7 +168,7 @@ yi =
 yi,1, . . . ,yi,K
 
 ,y i,k ∈R d.
-Furthermore, a task-type embedding Etype(τ), where τ∈ {cls, reg}, is added to each of the four task
+Furthermore, a task-type embedding Etype(τ), where τ∈ {cls , reg}, is added to each of the four task
 embeddings.
 2.2 Discriminative Feature Encoding
 In LimiX-2, each feature shares the same numerical MLP , so the distinct columns of similar marginal
@@ -208,7 +208,7 @@ propagate information across samples on each feature position as well as target 
 position, LimiX-2 firstly concatenates the task embeddings into a unified one before feeding into attention
 process,
 y(l−1)
-i = (y(l−1)
+i = (y (l−1)
 i,1 , . . . ,y(l−1)
 i,K )∈R Kd.
 In the attention component, context rows are visible to each other, while query rows can only attend to
@@ -216,8 +216,8 @@ context. The query/key/value mapping functions are shared among features, but no
 and target. A query prediction therefore depends only on the sample’s own features and the context,
 not on which other test samples share the batch. After the calculation, the target representaions are then
 split back into K embeddings. The immediate representation of features and target produced by the lth
-sample-axis attention are denoted as ex(l)
-i,j and ey(l)
+sample-axis attention are denoted asex(l)
+i,j andey(l)
 i respectively.
 Asymmetric feature-axis attention.Feature representations may attend to the target and other feature
 representations, while target representations can only attend to features representations. Formally we
@@ -242,7 +242,7 @@ and target representation attention are not shared, so the model implicitly dist
 mixed stream.
 Independent SwiGLU.The shared MLP is replaced by a gated FFN (Shazeer, 2020), instantiated
 separately for feature and target representations. Formally,
-SwiGLU(z) =Wo
+SwiGLU(z) =W o
 
 SiLU(Wgz+b g)⊙(W vz+b v)
 
@@ -337,8 +337,8 @@ tion. Whereas standard supervised objectives in PFNs including TabPFN and TabICL
 p(y| x, Dct) within each task (Hollmann et al., 2025; Qu et al., 2025), CCMM extends direct supervision
 across variables and conditioning sets.
 Each pretraining episode partitions a table into disjoint context and query row sets, Ict and Ite. The
-context Dct = (Xct,y ct) retains available observations, providing evidence about the table’s marginal
-distributions and inter-variable dependencies. For each query row i∈ Ite, let πi index its masked feature
+context Dct = ( Xct,y ct) retains available observations, providing evidence about the table’s marginal
+distributions and inter-variable dependencies. For each query row i∈ I te, let πi index its masked feature
 columns. The model estimates
 qθ
 
@@ -518,12 +518,13 @@ degrees of class imbalance. For regression tasks, targets may undergo random sca
 well as adjustments to their skewness and tail behavior, thereby covering continuous prediction tasks
 with diverse functional relationships.
 5 Evaluation
-In this section, we conduct a comprehensive predictive performance evaluation of LimiX-2 on several pub-
-lic tabular benchmarks, which encompass a diverse collection of real-world classification and regression
-tasks. As shown in Figure 1, LimiX-2 achieves the highest Elo rating on all three benchmarks. We further
-evaluate causal skeleton recovery with LimiX-2 on causal discovery benchmarks. The results show that
-the recovered skeletons based on LimiX-2 feature attention surpass those of other tabular foundation
-models, XGBoost-based feature importance methods, and dedicated causal discovery methods.
+In this section, we conduct a comprehensive predictive performance evaluation of LimiX-2 on several
+public tabular benchmarks, which encompass a diverse collection of real-world classification and re-
+gression tasks. As shown in Tables 2, 5 and 6, LimiX-2 achieves the highest Elo rating on all three
+benchmarks. We further evaluate causal skeleton recovery with LimiX-2 on causal discovery benchmarks.
+The results show that the recovered skeletons based on LimiX-2 feature attention surpass those of other
+tabular foundation models, XGBoost-based feature importance methods, and dedicated causal discovery
+methods.
 5.1 Predictive Performance Evaluation Setup
 Benchmarks.Three widely adopted benchmarks, TabArena (Erickson et al., 2025), TALENT (Ye et al.,
 2024; Liu et al., 2024), and BCCO (LimiX Team, 2025), are used for evaluation. TabArena focuses on
@@ -548,9 +549,9 @@ and the main evaluation metrics reported in this technical report. The detailed 
 TabArena, TALENT, and BCCO are described as follows.
 • TabArena Protocol: For TabArena, we fully follow the benchmark’s evaluation configuration,
 including its dataset collection, data splits, metrics, and result aggregation procedure. We take
-the published leaderboard scores as the reference for existing baselines (accessed September
-15, 2026) and then report the Elo rating computed by the official TabArena evaluation pipeline,
-ensuring direct comparability with the leaderboard results.
+the published leaderboard scores as the reference for existing baselines and then report the Elo
+rating computed by the official TabArena evaluation pipeline, ensuring direct comparability with
+the leaderboard results.
 10
 
 Table 1: Task composition and evaluation metrics of the 3 tabular benchmarks. Twelve TALENT datasets
@@ -603,10 +604,10 @@ range of recent approaches to pretraining and in-context learning for tabular da
 5.2 Results on TabArena
 Overall performance.Figure 4 and Table 2 report performance on the full TabArena benchmark. Across
 all four predictive metrics reported in the table, LimiX-2 ranks first among the compared methods.
-It attains the highest Elo score of 1935, exceeding the Elo runner-up, TabFM+, by 117.4 points before
-rounding, and yields an improvability of 3.3% versus 6.2% for TabFM+. Consistently, LimiX-2 achieves
-an average rank of 5.5, compared with 9.0 for TabFM+, and records an aggregated win count of 18.9
-against 5.3 for TabFM+, corresponding to approximately 3.6 times as many aggregated wins.
+It attains the highest Elo score of 1963, exceeding the Elo runner-up, TabFM+, by 146.8 points before
+rounding, and yields an improvability of 3.6% versus 6.4% for TabFM+. Consistently, LimiX-2 achieves
+an average rank of 5.0, compared with 9.1 for TabFM+, and records an aggregated win count of 21.7
+against 5.1 for TabFM+, corresponding to approximately 4.3 times as many aggregated wins.
 Win rate averages pairwise comparisons against all other methods in the corresponding table, first across
 evaluation splits within each dataset and then equally across datasets, with ties counted as half a win.
 11
@@ -617,11 +618,12 @@ RealT abPFN-2.5
 T abPFN-2.6
 Xiaomi-T abLDM
 T abPFN-3
-Autogluon 1.6 (EX, 4h)
+AutoGluon 1.6 (EX, 4h)
 EXAONE T abular
 Mitra-v2 T abFM
 AutoGluon 1.6 (NC, 4h)
 Causilo T abFM+ LimiX-2
+800
 1000
 1200
 1400
@@ -632,25 +634,25 @@ Elo
 Default T uned T uned + Ensembled System / Portfolio
 Figure 4:Performance on the TabArena benchmark.Baseline results are reported under the default,
 tuned, and tuned-plus-ensembled configurations. LimiX-2 with default configuration achieves an Elo
-score of 1935, outperforming all compared foundation models, including TabFM, TabPFN-3, and EXAONE
+score of 1963, outperforming all compared foundation models, including TabFM, TabPFN-3, and EXAONE
 Tabular. LimiX-2 also surpasses AutoGluon under its noncommercial 4h configuration.
 The aggregated win count instead assigns one unit of credit per split to the best-performing method,
 shares it equally among tied winners, averages within each dataset, and sums across datasets. Elo point
 estimates are rounded to integers in the tables. Elo differences and relative comparisons are computed
 from the unrounded results.
 Classification performance.Table 3 reports results on the 38 classification datasets. LimiX-2 ranks first
-across all four predictive metrics reported in the table. It attains an Elo of 1917, an improvability of 4.3%,
-an average rank of 6.0, an aggregated win count of 10.6, and an average pairwise win rate of 94.5%. These
+across all four predictive metrics reported in the table. It attains an Elo of 1928, an improvability of 4.7%,
+an average rank of 5.7, an aggregated win count of 12.8, and an average pairwise win rate of 94.8%. These
 results indicate strong aggregate performance across the classification tasks.
 Regression performance.Table 4 reports results on the 13 regression datasets. LimiX-2 again ranks
-first across all four predictive metrics reported in the table, achieving an Elo of 2206, an improvability of
-0.6%, an average rank of 3.8, an aggregated win count of 8.3, and an average pairwise win rate of 96.9%.
-TabFM+ is the Elo runner-up at 2063, followed by AutoGluon 1.6 (noncommercial, 4h) at 2060. These
+first across all four predictive metrics reported in the table, achieving an Elo of 2297, an improvability of
+0.3%, an average rank of 2.7, an aggregated win count of 8.9, and an average pairwise win rate of 98.1%.
+TabFM+ is the Elo runner-up at 2064, followed by AutoGluon 1.6 (noncommercial, 4h) at 2060. These
 results indicate strong performance on the regression subset.
 Table 2:Performance on the TabArena benchmark.Models are ranked by Elo, improvability, average
 rank, and aggregated win count are also reported. LimiX-2 ranks first on all four metrics, with an Elo of
-1935 (117.4 points above TabFM+ before rounding). Compared with TabFM+, its improvability is 3.3%
-versus 6.2%, its average rank is 5.5 versus 9.0, and its aggregated win count is 18.9 versus 5.3.
+1963 (146.8 points above TabFM+ before rounding). Compared with TabFM+, its improvability is 3.6%
+versus 6.4%, its average rank is 5.0 versus 9.1, and its aggregated win count is 21.7 versus 5.1.
 Model Elo
 ↑
 Improv-
@@ -666,28 +668,28 @@ Avg. rank
 ↓
 #wins
 ↑
-LimiX-2 (D) 1935−77,+111 3.3% 5.5 18.9 TabM (D) 1283 −42,+43 18.9% 47.7 0.1
-TabFM+ 1818 −84,+109 6.2% 9.0 5.3 iLTM (T) 1280 −32,+35 19.0% 47.9 0.1
-Causilo (D) 1790 −57,+92 8.9% 10.1 1.7 BetaTabPFN (D) 1272 −57,+58 20.3% 48.8 0.0
-AutoGluon 1.6 (NC, 4h) 1789 −60,+99 8.6% 10.1 1.2 TabPFNv2 (T) 1272 −57,+57 20.0% 48.8 0.1
-TabFM (D) 1774 −98,+101 6.5% 10.7 5.9 SAP-RPT-OSS (D) 1268 −58,+57 20.2% 49.1 0.6
-Mitra-v2 (D) 1769 −74,+102 8.3% 10.9 3.2 TorchMLP (T+E) 1268 −45,+46 19.0% 49.1 0.0
-EXAONE Tabular (D) 1749 −55,+72 9.5% 11.8 2.9 EBM (T+E) 1253 −36,+36 20.5% 50.7 0.0
-AutoGluon 1.6 (EX, 4h) 1738 −54,+85 9.2% 12.3 1.2 TabPFNv2 (D) 1245 −63,+65 20.8% 51.5 0.3
-AutoGluon 1.5 (EX, 4h) 1648 −60,+69 10.2% 16.9 1.3 ModernNCA (D) 1238 −40,+37 21.0% 52.2 0.2
-TabPFN-3 (D) 1632 −49,+69 11.6% 17.9 0.4 EBM (T) 1220 −40,+44 21.1% 54.0 0.0
-Xiaomi-TabLDM (D) 1586 −59,+65 12.1% 20.8 0.5 RealMLP (D) 1217 −38,+32 20.4% 54.3 0.1
-TabPFN-2.6 (D) 1580 −43,+59 12.9% 21.2 0.1 XGBoost (D) 1205 −36,+34 20.6% 55.6 0.0
-RealTabPFN-2.5 (T+E) 1564 −48,+59 12.6% 22.3 0.1 ExtraTrees (T+E) 1201 −43,+46 21.5% 55.9 0.0
-TabICLv2 (D) 1563 −54,+62 12.4% 22.4 0.1 TorchMLP (T) 1200 −42,+41 20.7% 56.1 0.0
-RealTabPFN-2.5 (T) 1528 −44,+54 13.3% 25.0 0.1 FastaiMLP (T+E) 1192 −59,+55 21.4% 56.8 0.0
-RealTabPFN-2.5 (D) 1502 −40,+50 13.8% 27.1 0.0 EBM (D) 1192 −48,+46 22.0% 56.8 0.1
-AutoGluon 1.4 (best, 4h) 1479 −46,+44 14.8% 28.9 0.0 APLR (T+E) 1186 −57,+41 22.1% 57.4 0.0
-RealMLP (T+E) 1475 −42,+45 14.9% 29.3 0.2 LightGBM (D) 1180 −30,+32 21.1% 58.0 0.0
-TabDPT-Turbo (D) 1433 −47,+50 16.0% 33.0 0.2 ExtraTrees (T) 1177 −53,+43 22.3% 58.3 0.2
-TabDPT (T+E) 1431 −44,+56 15.8% 33.1 0.4 CTBoost (D) 1171 −66,+60 23.0% 58.9 0.1
-TabM (T+E) 1422 −37,+45 16.1% 34.0 0.0 RandomForest (T+E) 1169 −44,+53 22.5% 59.1 0.1
-LightGBM (T+E) 1406 −27,+30 17.0% 35.5 0.0 Nori-30M (D) 1156 −82,+73 24.8% 60.4 0.2
+LimiX-2 (D) 1963−83,+137 3.6% 5.0 21.7 TabM (D) 1282 −42,+43 19.1% 47.7 0.0
+TabFM+ 1816 −84,+111 6.4% 9.1 5.1 iLTM (T) 1280 −32,+35 19.2% 47.9 0.1
+Causilo (D) 1788 −56,+91 9.1% 10.1 1.3 BetaTabPFN (D) 1272 −57,+58 20.5% 48.8 0.0
+AutoGluon 1.6 (NC, 4h) 1787 −59,+101 8.8% 10.2 0.9 TabPFNv2 (T) 1272 −57,+58 20.2% 48.8 0.1
+TabFM (D) 1772 −96,+102 6.7% 10.7 5.0 SAP-RPT-OSS (D) 1268 −58,+57 20.4% 49.1 0.6
+Mitra-v2 (D) 1768 −74,+104 8.5% 10.9 3.0 TorchMLP (T+E) 1268 −45,+46 19.2% 49.1 0.0
+EXAONE Tabular (D) 1746 −54,+71 9.7% 11.9 1.5 EBM (T+E) 1253 −37,+37 20.7% 50.7 0.0
+AutoGluon 1.6 (EX, 4h) 1737 −53,+85 9.4% 12.3 0.8 TabPFNv2 (D) 1245 −63,+66 20.9% 51.5 0.3
+AutoGluon 1.5 (EX, 4h) 1647 −59,+68 10.4% 16.9 1.0 ModernNCA (D) 1238 −40,+38 21.2% 52.2 0.3
+TabPFN-3 (D) 1631 −49,+69 11.8% 17.9 0.4 EBM (T) 1220 −41,+45 21.3% 54.0 0.0
+Xiaomi-TabLDM (D) 1586 −59,+65 12.3% 20.8 0.6 RealMLP (D) 1217 −38,+32 20.6% 54.3 0.1
+TabPFN-2.6 (D) 1579 −42,+59 13.1% 21.2 0.1 XGBoost (D) 1205 −36,+34 20.8% 55.6 0.0
+RealTabPFN-2.5 (T+E) 1564 −47,+59 12.8% 22.3 0.2 ExtraTrees (T+E) 1201 −44,+46 21.7% 55.9 0.0
+TabICLv2 (D) 1563 −54,+62 12.6% 22.4 0.1 TorchMLP (T) 1200 −42,+41 20.9% 56.1 0.0
+RealTabPFN-2.5 (T) 1528 −44,+54 13.5% 25.0 0.1 FastaiMLP (T+E) 1192 −59,+54 21.6% 56.8 0.0
+RealTabPFN-2.5 (D) 1501 −40,+51 14.0% 27.1 0.1 EBM (D) 1192 −48,+46 22.2% 56.8 0.1
+AutoGluon 1.4 (best, 4h) 1479 −46,+44 15.0% 28.9 0.0 APLR (T+E) 1186 −56,+41 22.3% 57.4 0.0
+RealMLP (T+E) 1474 −41,+45 15.1% 29.3 0.1 LightGBM (D) 1180 −30,+32 21.3% 58.0 0.0
+TabDPT-Turbo (D) 1432 −47,+49 16.2% 33.0 0.2 ExtraTrees (T) 1177 −54,+43 22.5% 58.3 0.2
+TabDPT (T+E) 1431 −45,+56 16.0% 33.1 0.4 CTBoost (D) 1171 −65,+60 23.2% 58.9 0.1
+TabM (T+E) 1421 −37,+45 16.3% 34.0 0.0 RandomForest (T+E) 1169 −44,+52 22.7% 59.1 0.1
+LightGBM (T+E) 1405 −27,+30 17.2% 35.5 0.0 Nori-30M (D) 1156 −82,+73 25.0% 60.4 0.1
 Continued on next page
 12
 
@@ -707,36 +709,36 @@ Avg. rank
 ↓
 #wins
 ↑
-RealMLP (T) 1402 −46,+39 16.2% 35.8 0.0 Nori (D) 1145 −77,+70 25.0% 61.4 0.0
-CatBoost (T+E) 1396 −32,+37 16.6% 36.4 0.1 APLR (T) 1145 −56,+45 23.2% 61.4 0.0
-CatBoost (T) 1384 −33,+33 16.8% 37.5 0.0 FastaiMLP (T) 1137 −57,+53 22.8% 62.2 0.0
-TabDPT (T) 1380 −52,+53 16.9% 37.9 0.1 RandomForest (T) 1134 −45,+47 23.2% 62.5 0.2
-iLTM (T+E) 1379 −38,+39 17.2% 38.0 0.0 TabSTAR (T) 1088 −83,+75 27.1% 66.8 0.4
-TabM (T) 1371 −37,+43 16.9% 38.8 0.1 iLTM (D) 1088 −57,+47 24.7% 66.8 0.1
-ModernNCA (T+E) 1364 −52,+66 17.5% 39.5 0.1 TabSTAR (T+E) 1087 −83,+79 27.2% 66.8 0.5
-LightGBM (T) 1363 −27,+24 17.6% 39.6 0.0 PerpetualBooster (T+E) 1086 −45,+46 28.0% 66.9 0.0
-ChimeraBoost (T+E) 1360 −54,+45 17.9% 39.8 0.8 OrionMSP (D) 1086 −52,+53 25.3% 66.9 0.0
-CatBoost (D) 1357 −38,+38 17.4% 40.2 0.1 APLR (D) 1079 −80,+51 26.1% 67.5 0.0
-XGBoost (T+E) 1354 −31,+30 17.7% 40.5 0.0 TorchMLP (D) 1071 −49,+38 24.5% 68.2 0.0
-LimiX-16M (D) 1345 −57,+72 17.5% 41.4 0.3 PerpetualBooster (T) 1052 −46,+47 29.2% 69.9 0.0
-ModernNCA (T) 1336 −37,+36 17.9% 42.2 0.3 xRFM (D) 1039 −69,+55 28.0% 70.9 0.0
-ChimeraBoost (T) 1333 −51,+43 18.3% 42.5 0.3 TabFlex (D) 1010 −74,+65 29.2% 73.2 0.1
-TabSwift (D) 1332 −49,+59 18.0% 42.7 0.0 ExtraTrees (D) 1008 −61,+48 27.7% 73.4 0.0
-XGBoost (T) 1330 −31,+29 18.0% 42.8 0.0 FastaiMLP (D) 1005 −61,+60 27.3% 73.6 0.1
-xRFM (T+E) 1330 −44,+44 18.2% 42.9 0.1 RandomForest (D) 1000 −47,+43 27.8% 73.9 0.0
-TabPFNv2 (T+E) 1325 −66,+64 18.6% 43.3 0.0 KNN (T+E) 991 −81,+62 29.3% 74.6 0.1
-CTBoost (T+E) 1324 −43,+39 18.6% 43.5 0.0 TabSTAR (D) 989 −101,+89 31.9% 74.7 0.3
-Mitra (D) 1315 −64,+63 19.1% 44.4 0.1 Linear (T+E) 956 −103,+61 35.1% 77.1 0.0
-TabDPT (D) 1308 −53,+62 19.1% 45.1 0.1 PerpetualBooster (D) 934 −61,+41 33.1% 78.5 0.1
-TabICL (D) 1306 −57,+49 19.0% 45.3 0.0 Linear (T) 932 −110,+67 35.6% 78.6 0.0
-ChimeraBoost (D) 1299 −55,+42 19.1% 46.0 0.0 KNN (T) 887 −102,+61 34.1% 81.3 0.1
-CTBoost (T) 1294 −44,+37 19.1% 46.5 0.0 Linear (D) 858 −117,+68 38.1% 82.8 0.1
-xRFM (T) 1286 −43,+42 19.3% 47.3 0.1 KNN (D) 646 −100,+79 47.0% 90.2 0.0
-Table 3:Performance on classification tasks in the TabArena benchmark.Models are ranked by Elo,
+RealMLP (T) 1402 −47,+39 16.4% 35.8 0.1 APLR (T) 1145 −56,+46 23.4% 61.4 0.0
+CatBoost (T+E) 1395 −32,+36 16.8% 36.4 0.1 Nori (D) 1145 −77,+70 25.2% 61.4 0.0
+CatBoost (T) 1384 −32,+33 17.0% 37.5 0.0 FastaiMLP (T) 1137 −58,+53 23.0% 62.2 0.1
+TabDPT (T) 1380 −52,+53 17.1% 37.9 0.1 RandomForest (T) 1134 −46,+47 23.4% 62.5 0.2
+iLTM (T+E) 1379 −38,+38 17.4% 38.0 0.0 TabSTAR (T) 1088 −83,+75 27.3% 66.7 0.8
+TabM (T) 1371 −37,+43 17.1% 38.8 0.0 iLTM (D) 1088 −57,+47 24.9% 66.8 0.1
+ModernNCA (T+E) 1364 −52,+66 17.8% 39.5 0.1 TabSTAR (T+E) 1087 −84,+79 27.3% 66.8 0.9
+LightGBM (T) 1362 −27,+25 17.8% 39.6 0.0 PerpetualBooster (T+E) 1086 −45,+46 28.1% 66.9 0.0
+ChimeraBoost (T+E) 1360 −53,+44 18.1% 39.8 0.8 OrionMSP (D) 1086 −52,+54 25.5% 66.9 0.0
+CatBoost (D) 1357 −38,+39 17.6% 40.2 0.1 APLR (D) 1079 −80,+51 26.2% 67.6 0.0
+XGBoost (T+E) 1353 −30,+29 17.9% 40.5 0.0 TorchMLP (D) 1071 −48,+37 24.7% 68.2 0.1
+LimiX (D) 1344 −56,+72 17.7% 41.4 0.3 PerpetualBooster (T) 1052 −46,+47 29.4% 69.9 0.0
+ModernNCA (T) 1336 −37,+36 18.1% 42.2 0.3 xRFM (D) 1039 −69,+55 28.2% 70.9 0.0
+ChimeraBoost (T) 1333 −51,+43 18.5% 42.5 0.3 TabFlex (D) 1010 −74,+66 29.3% 73.2 0.1
+TabSwift (D) 1332 −49,+60 18.2% 42.7 0.0 ExtraTrees (D) 1008 −61,+48 27.9% 73.4 0.0
+XGBoost (T) 1330 −30,+28 18.2% 42.8 0.0 FastaiMLP (D) 1005 −61,+59 27.4% 73.6 0.1
+xRFM (T+E) 1330 −44,+44 18.4% 42.9 0.1 RandomForest (D) 1000 −47,+43 28.0% 73.9 0.0
+TabPFNv2 (T+E) 1325 −66,+63 18.8% 43.3 0.0 KNN (T+E) 991 −81,+62 29.5% 74.6 0.2
+CTBoost (T+E) 1324 −42,+39 18.8% 43.5 0.0 TabSTAR (D) 990 −101,+90 32.0% 74.7 0.4
+Mitra (D) 1315 −64,+62 19.2% 44.4 0.1 Linear (T+E) 956 −102,+61 35.2% 77.1 0.0
+TabDPT (D) 1308 −53,+62 19.3% 45.0 0.1 PerpetualBooster (D) 934 −61,+41 33.3% 78.5 0.1
+TabICL (D) 1306 −57,+49 19.2% 45.3 0.0 Linear (T) 932 −109,+67 35.7% 78.6 0.0
+ChimeraBoost (D) 1299 −55,+42 19.3% 46.0 0.0 KNN (T) 887 −101,+61 34.3% 81.3 0.1
+CTBoost (T) 1293 −44,+37 19.3% 46.6 0.0 Linear (D) 859 −118,+68 38.2% 82.8 0.1
+xRFM (T) 1286 −43,+42 19.5% 47.3 0.1 KNN (D) 642 −99,+85 47.1% 90.2 0.0
+Table 3:Performance on classification tasks on the TabArena benchmark.Models are ranked by Elo,
 improvability, average rank, and aggregated win count are also reported. LimiX-2 ranks first on all
-four metrics, with an Elo of 1917 (121.1 points above TabFM+ before rounding). Its improvability is
-4.3%, approximately 42.7% lower than that of TabFM+ (7.5%). Its average rank is 6.0 versus 9.9, and its
-aggregated win count is 10.6 versus 4.7.
+four metrics, with an Elo of 1928 (132.4 points above TabFM+ before rounding). Its improvability is
+4.7%, approximately 36.4% lower than that of TabFM+ (7.5%). Its average rank is 5.7 versus 9.9, and its
+aggregated win count is 12.8 versus 4.7.
 Model Elo
 ↑
 Improv-
@@ -752,34 +754,34 @@ Avg. rank
 ↓
 #wins
 ↑
-LimiX-2 (D) 1917−77,+127 4.3% 6.0 10.6 TabPFNv2 (T) 1304 −77,+69 22.9% 46.7 0.1
-TabFM+ 1796 −86,+121 7.5% 9.9 4.7 TabM (D) 1304 −43,+52 21.5% 46.7 0.1
-Causilo (D) 1768 −70,+90 11.0% 11.0 1.3 EBM (T+E) 1301 −36,+38 22.0% 47.1 0.0
-AutoGluon 1.6 (NC, 4h) 1761 −53,+88 10.5% 11.4 1.1 TorchMLP (T+E) 1297 −39,+41 21.2% 47.5 0.0
-TabFM (D) 1760 −114,+125 7.5% 11.4 5.6 SAP-RPT-OSS (D) 1291 −71,+53 22.8% 48.1 0.5
-Mitra-v2 (D) 1754 −85,+126 10.1% 11.6 2.9 iLTM (T) 1285 −38,+42 21.7% 48.7 0.1
-EXAONE Tabular (D) 1754 −57,+85 11.1% 11.6 2.8 TabPFNv2 (D) 1281 −82,+70 23.5% 49.1 0.3
-AutoGluon 1.6 (EX, 4h) 1711 −43,+62 11.2% 13.7 0.8 xRFM (T) 1280 −62,+56 22.4% 49.2 0.1
-AutoGluon 1.5 (EX, 4h) 1652 −71,+81 11.7% 17.0 1.0 EBM (T) 1268 −39,+43 22.6% 50.4 0.0
-TabPFN-3 (D) 1627 −65,+76 14.0% 18.6 0.4 TabDPT (D) 1263 −58,+62 23.0% 50.9 0.1
-Xiaomi-TabLDM (D) 1577 −56,+70 14.5% 22.0 0.5 FastaiMLP (T+E) 1250 −67,+59 22.9% 52.2 0.0
-TabPFN-2.6 (D) 1576 −55,+59 15.2% 22.1 0.1 EBM (D) 1246 −49,+42 23.6% 52.7 0.1
-TabICLv2 (D) 1569 −63,+70 14.5% 22.6 0.1 ModernNCA (D) 1244 −42,+41 23.9% 52.8 0.2
-RealTabPFN-2.5 (T+E) 1557 −66,+64 15.1% 23.5 0.1 APLR (T+E) 1239 −59,+45 23.7% 53.3 0.0
-RealTabPFN-2.5 (T) 1537 −58,+67 15.7% 25.0 0.1 CTBoost (D) 1233 −65,+60 24.0% 53.9 0.1
-RealTabPFN-2.5 (D) 1525 −52,+52 16.0% 25.9 0.0 RealMLP (D) 1232 −38,+38 23.1% 54.1 0.1
-AutoGluon 1.4 (best, 4h) 1481 −51,+64 17.0% 29.6 0.0 XGBoost (D) 1222 −46,+42 23.0% 55.0 0.0
-RealMLP (T+E) 1463 −38,+52 17.6% 31.2 0.1 TorchMLP (T) 1220 −38,+47 23.1% 55.2 0.0
-TabM (T+E) 1442 −42,+53 18.5% 33.1 0.0 ExtraTrees (T+E) 1206 −53,+56 23.9% 56.6 0.0
-TabDPT-Turbo (D) 1419 −56,+71 19.0% 35.4 0.1 APLR (T) 1195 −62,+50 24.9% 57.6 0.0
-LightGBM (T+E) 1412 −30,+46 19.2% 36.0 0.0 FastaiMLP (T) 1188 −68,+56 24.6% 58.3 0.0
-TabICL (D) 1406 −54,+49 19.5% 36.6 0.0 LightGBM (D) 1184 −42,+49 23.9% 58.7 0.0
-CatBoost (T+E) 1397 −44,+53 18.9% 37.4 0.1 ExtraTrees (T) 1180 −61,+61 24.8% 59.1 0.2
-LimiX-16M (D) 1396 −73,+83 19.3% 37.5 0.3 RandomForest (T+E) 1180 −66,+63 24.9% 59.1 0.1
-TabM (T) 1395 −42,+49 19.3% 37.6 0.0 iLTM (D) 1146 −56,+57 26.1% 62.2 0.1
-TabDPT (T+E) 1393 −48,+70 19.1% 37.8 0.1 RandomForest (T) 1146 −68,+68 25.7% 62.3 0.2
-RealMLP (T) 1393 −43,+51 19.0% 37.8 0.0 APLR (D) 1141 −67,+59 27.2% 62.7 0.0
-iLTM (T+E) 1388 −41,+45 19.3% 38.3 0.0 TabSTAR (T) 1135 −95,+74 27.9% 63.3 0.3
+LimiX-2 (D) 1928−97,+164 4.7% 5.7 12.8 TabPFNv2 (T) 1304 −77,+70 22.9% 46.7 0.1
+TabFM+ 1795 −86,+118 7.5% 9.9 4.7 TabM (D) 1304 −43,+53 21.5% 46.8 0.0
+Causilo (D) 1767 −71,+90 11.0% 11.1 1.0 EBM (T+E) 1301 −37,+39 22.0% 47.1 0.0
+AutoGluon 1.6 (NC, 4h) 1760 −54,+87 10.6% 11.4 0.8 TorchMLP (T+E) 1297 −39,+42 21.2% 47.5 0.0
+TabFM (D) 1759 −113,+123 7.5% 11.4 4.8 SAP-RPT-OSS (D) 1291 −70,+53 22.8% 48.1 0.5
+Mitra-v2 (D) 1754 −85,+125 10.2% 11.7 2.8 iLTM (T) 1285 −37,+42 21.8% 48.7 0.1
+EXAONE Tabular (D) 1752 −58,+82 11.2% 11.7 1.5 TabPFNv2 (D) 1281 −81,+71 23.4% 49.1 0.3
+AutoGluon 1.6 (EX, 4h) 1710 −43,+62 11.2% 13.8 0.6 xRFM (T) 1280 −61,+55 22.5% 49.2 0.1
+AutoGluon 1.5 (EX, 4h) 1652 −70,+81 11.7% 17.0 0.8 EBM (T) 1268 −39,+44 22.7% 50.4 0.0
+TabPFN-3 (D) 1627 −65,+76 14.0% 18.6 0.4 TabDPT (D) 1263 −58,+63 23.1% 50.9 0.1
+Xiaomi-TabLDM (D) 1577 −55,+70 14.6% 22.0 0.5 FastaiMLP (T+E) 1250 −66,+60 23.0% 52.2 0.0
+TabPFN-2.6 (D) 1576 −55,+60 15.3% 22.1 0.1 EBM (D) 1246 −49,+42 23.6% 52.7 0.1
+TabICLv2 (D) 1569 −63,+70 14.6% 22.6 0.1 ModernNCA (D) 1244 −42,+42 24.0% 52.8 0.3
+RealTabPFN-2.5 (T+E) 1557 −66,+65 15.1% 23.5 0.1 APLR (T+E) 1239 −58,+45 23.7% 53.3 0.0
+RealTabPFN-2.5 (T) 1537 −58,+67 15.7% 25.0 0.1 CTBoost (D) 1233 −65,+60 24.1% 53.9 0.1
+RealTabPFN-2.5 (D) 1526 −52,+52 16.0% 25.9 0.1 RealMLP (D) 1232 −37,+39 23.2% 54.1 0.1
+AutoGluon 1.4 (best, 4h) 1481 −50,+64 17.1% 29.6 0.0 XGBoost (D) 1222 −45,+41 23.0% 55.0 0.0
+RealMLP (T+E) 1463 −37,+52 17.7% 31.2 0.1 TorchMLP (T) 1220 −38,+46 23.2% 55.2 0.0
+TabM (T+E) 1442 −42,+53 18.6% 33.1 0.0 ExtraTrees (T+E) 1206 −53,+56 23.9% 56.6 0.0
+TabDPT-Turbo (D) 1419 −56,+72 19.0% 35.4 0.1 APLR (T) 1195 −61,+49 24.9% 57.6 0.0
+LightGBM (T+E) 1412 −29,+46 19.3% 36.0 0.0 FastaiMLP (T) 1188 −68,+56 24.7% 58.3 0.1
+TabICL (D) 1406 −53,+49 19.5% 36.6 0.0 LightGBM (D) 1184 −42,+49 23.9% 58.7 0.0
+CatBoost (T+E) 1397 −43,+51 19.0% 37.4 0.1 ExtraTrees (T) 1180 −62,+61 24.9% 59.1 0.2
+LimiX (D) 1396 −73,+83 19.3% 37.6 0.3 RandomForest (T+E) 1180 −66,+63 25.0% 59.2 0.1
+TabM (T) 1395 −42,+48 19.4% 37.6 0.0 iLTM (D) 1147 −56,+57 26.2% 62.2 0.1
+TabDPT (T+E) 1393 −48,+70 19.2% 37.8 0.1 RandomForest (T) 1146 −68,+68 25.7% 62.3 0.2
+RealMLP (T) 1393 −43,+50 19.0% 37.8 0.1 APLR (D) 1141 −67,+59 27.3% 62.7 0.0
+iLTM (T+E) 1388 −40,+44 19.4% 38.3 0.0 TabSTAR (T) 1135 −96,+75 27.9% 63.3 0.7
 Continued on next page
 13
 
@@ -799,30 +801,30 @@ Avg. rank
 ↓
 #wins
 ↑
-CatBoost (T) 1388 −41,+48 19.1% 38.3 0.0 TabSTAR (T+E) 1131 −93,+73 27.9% 63.7 0.4
-CatBoost (D) 1374 −44,+45 19.5% 39.7 0.1 OrionMSP (D) 1117 −66,+61 28.0% 64.9 0.0
-LightGBM (T) 1372 −31,+36 19.9% 39.9 0.0 TorchMLP (D) 1087 −54,+44 27.1% 67.5 0.0
-CTBoost (T+E) 1371 −56,+51 20.1% 39.9 0.0 PerpetualBooster (T+E) 1066 −62,+56 32.4% 69.2 0.0
-ChimeraBoost (T+E) 1370 −56,+52 20.2% 40.0 0.0 FastaiMLP (D) 1044 −73,+69 29.2% 70.9 0.1
-XGBoost (T+E) 1361 −46,+43 20.0% 40.9 0.0 Linear (T+E) 1038 −89,+87 33.9% 71.4 0.0
-BetaTabPFN (D) 1360 −47,+48 21.3% 41.0 0.0 TabSTAR (D) 1034 −117,+85 33.3% 71.7 0.2
-Mitra (D) 1352 −79,+76 21.5% 41.9 0.1 PerpetualBooster (T) 1032 −58,+55 33.8% 71.8 0.0
-TabPFNv2 (T+E) 1352 −72,+85 21.3% 41.9 0.0 KNN (T+E) 1025 −89,+74 31.7% 72.4 0.1
-ModernNCA (T) 1349 −37,+53 20.3% 42.1 0.3 TabFlex (D) 1014 −103,+82 33.1% 73.1 0.1
-ModernNCA (T+E) 1347 −70,+73 20.4% 42.4 0.0 Linear (T) 1012 −94,+87 34.5% 73.3 0.0
-ChimeraBoost (T) 1344 −53,+53 20.7% 42.7 0.0 xRFM (D) 1009 −86,+68 32.3% 73.5 0.0
-CTBoost (T) 1341 −52,+47 20.7% 43.0 0.0 RandomForest (D) 1000 −66,+59 31.3% 74.1 0.0
-TabDPT (T) 1339 −50,+60 20.4% 43.2 0.1 ExtraTrees (D) 992 −71,+73 31.3% 74.6 0.0
-TabSwift (D) 1337 −57,+54 21.0% 43.3 0.0 Linear (D) 937 −108,+84 37.2% 78.1 0.1
-XGBoost (T) 1336 −38,+39 20.4% 43.4 0.0 PerpetualBooster (D) 928 −79,+58 37.8% 78.6 0.1
-xRFM (T+E) 1316 −48,+51 21.2% 45.5 0.1 KNN (T) 913 −115,+84 37.3% 79.5 0.1
-ChimeraBoost (D) 1315 −65,+52 21.5% 45.6 0.0 KNN (D) 582 −106,+110 52.3% 89.7 0.0
-Table 4:Performance on regression tasks in the TabArena benchmark.Models are ranked by Elo,
+CatBoost (T) 1388 −40,+48 19.2% 38.3 0.0 TabSTAR (T+E) 1131 −94,+74 28.0% 63.6 0.7
+CatBoost (D) 1374 −44,+45 19.6% 39.7 0.1 OrionMSP (D) 1117 −66,+62 28.0% 64.9 0.0
+LightGBM (T) 1372 −31,+37 20.0% 39.9 0.0 TorchMLP (D) 1087 −54,+45 27.2% 67.4 0.1
+CTBoost (T+E) 1371 −55,+51 20.2% 40.0 0.0 PerpetualBooster (T+E) 1066 −61,+56 32.5% 69.2 0.0
+ChimeraBoost (T+E) 1371 −55,+52 20.3% 40.0 0.0 FastaiMLP (D) 1044 −73,+70 29.3% 70.9 0.1
+XGBoost (T+E) 1362 −45,+44 20.1% 40.9 0.0 Linear (T+E) 1038 −88,+88 34.0% 71.4 0.0
+BetaTabPFN (D) 1360 −48,+47 21.4% 41.0 0.0 TabSTAR (D) 1034 −118,+85 33.3% 71.7 0.3
+Mitra (D) 1352 −80,+76 21.5% 41.9 0.1 PerpetualBooster (T) 1032 −58,+55 33.9% 71.8 0.0
+TabPFNv2 (T+E) 1352 −73,+85 21.3% 41.9 0.0 KNN (T+E) 1025 −89,+74 31.7% 72.4 0.2
+ModernNCA (T) 1350 −38,+53 20.3% 42.1 0.3 TabFlex (D) 1014 −102,+82 33.2% 73.1 0.1
+ModernNCA (T+E) 1347 −69,+73 20.5% 42.4 0.0 Linear (T) 1012 −94,+88 34.6% 73.3 0.0
+ChimeraBoost (T) 1344 −53,+52 20.7% 42.7 0.0 xRFM (D) 1009 −86,+68 32.4% 73.5 0.0
+CTBoost (T) 1341 −52,+47 20.7% 43.0 0.0 RandomForest (D) 1000 −65,+59 31.4% 74.1 0.0
+TabDPT (T) 1339 −51,+60 20.5% 43.2 0.1 ExtraTrees (D) 992 −71,+73 31.4% 74.6 0.0
+TabSwift (D) 1338 −57,+55 21.1% 43.3 0.0 Linear (D) 937 −107,+84 37.2% 78.1 0.1
+XGBoost (T) 1337 −38,+38 20.5% 43.4 0.0 PerpetualBooster (D) 928 −79,+59 37.9% 78.6 0.1
+xRFM (T+E) 1316 −47,+51 21.3% 45.5 0.1 KNN (T) 913 −116,+85 37.4% 79.5 0.1
+ChimeraBoost (D) 1315 −66,+53 21.6% 45.6 0.0 KNN (D) 580 −118,+108 52.3% 89.7 0.0
+Table 4:Performance on regression tasks on the TabArena benchmark.Models are ranked by Elo,
 improvability, average rank, and aggregated win count are also reported. LimiX-2 ranks first on all
-four metrics, with an Elo of 2206, exceeding TabFM+ and AutoGluon 1.6 (noncommercial, 4h) by 143.2
-and 146.3 points, respectively, before rounding. Compared with those two methods, respectively, its
-improvability is 0.6% versus 2.6% and 3.1%, its average rank is 3.8 versus 6.4 and 6.5, and its aggregated
-win count is 8.3 versus 0.5 and 0.1.
+four metrics, with an Elo of 2297, exceeding TabFM+ and AutoGluon 1.6 (noncommercial, 4h) by 233.7
+and 237.6 points, respectively, before rounding. Compared with those two methods, respectively, its
+improvability is 0.3% versus 3.4% and 3.8%, its average rank is 2.7 versus 6.5 and 6.5, and its aggregated
+win count is 8.9 versus 0.4 and 0.1.
 Model Elo
 ↑
 Improv-
@@ -838,40 +840,40 @@ Avg. rank
 ↓
 #wins
 ↑
-LimiX-2 (D) 2206−188,+318 0.6% 3.8 8.3 TabM (D) 1274 −94,+114 11.3% 48.7 0.0
-TabFM+ 2063 −139,+212 2.6% 6.4 0.5 ModernNCA (D) 1268 −73,+81 12.5% 49.2 0.0
-AutoGluon 1.6 (NC, 4h) 2060 −141,+193 3.1% 6.5 0.1 Mitra (D) 1264 −112,+127 12.1% 49.5 0.0
-Causilo (D) 2027 −131,+237 2.9% 7.3 0.3 SAP-RPT-OSS (D) 1260 −147,+158 12.6% 49.8 0.1
-AutoGluon 1.6 (EX, 4h) 2002 −105,+165 3.5% 7.9 0.4 LimiX-16M (D) 1247 −156,+177 12.2% 50.8 0.0
-TabFM (D) 1976 −96,+176 3.7% 8.6 0.4 TabPFNv2 (T) 1233 −129,+146 11.6% 51.9 0.0
-Mitra-v2 (D) 1974 −124,+225 3.0% 8.7 0.3 CTBoost (T+E) 1230 −118,+81 14.4% 52.2 0.0
-EXAONE Tabular (D) 1870 −90,+134 4.8% 12.1 0.1 TorchMLP (T+E) 1230 −107,+103 12.8% 52.2 0.0
-TabPFN-3 (D) 1782 −124,+209 4.5% 15.7 0.0 ExtraTrees (T+E) 1221 −101,+109 14.7% 52.9 0.0
-AutoGluon 1.5 (EX, 4h) 1765 −77,+129 6.0% 16.5 0.2 RealMLP (D) 1218 −87,+100 12.4% 53.1 0.0
-Xiaomi-TabLDM (D) 1759 −172,+239 4.9% 16.7 0.0 LightGBM (D) 1203 −40,+30 13.2% 54.2 0.0
-Nori-30M (D) 1750 −81,+125 5.5% 17.1 0.2 ExtraTrees (T) 1200 −102,+103 14.9% 54.5 0.0
-TabPFN-2.6 (D) 1719 −47,+92 6.0% 18.6 0.0 CTBoost (T) 1191 −120,+87 14.7% 55.2 0.0
-RealTabPFN-2.5 (T+E) 1719 −87,+117 5.5% 18.7 0.0 TabPFNv2 (D) 1184 −145,+126 13.0% 55.7 0.0
-TabDPT (T+E) 1708 −85,+155 6.3% 19.2 0.3 XGBoost (D) 1182 −86,+87 13.8% 55.9 0.0
-Nori (D) 1668 −78,+127 6.5% 21.4 0.0 TorchMLP (T) 1178 −106,+87 13.5% 56.2 0.0
-TabICLv2 (D) 1668 −137,+225 6.0% 21.4 0.0 PerpetualBooster (T+E) 1174 −94,+62 14.9% 56.5 0.0
-TabDPT (T) 1657 −65,+123 6.7% 22.0 0.0 RandomForest (T+E) 1150 −78,+69 15.6% 58.3 0.0
-RealMLP (T+E) 1633 −59,+104 7.0% 23.3 0.0 xRFM (D) 1145 −112,+113 15.5% 58.7 0.0
-RealTabPFN-2.5 (T) 1616 −98,+132 6.2% 24.3 0.0 EBM (T+E) 1145 −171,+126 16.1% 58.7 0.0
-TabDPT-Turbo (D) 1594 −93,+188 7.2% 25.7 0.1 PerpetualBooster (T) 1122 −95,+50 15.9% 60.4 0.0
-AutoGluon 1.4 (best, 4h) 1581 −80,+93 8.4% 26.5 0.0 RandomForest (T) 1114 −91,+70 16.1% 60.9 0.0
-TabDPT (D) 1575 −67,+139 7.6% 26.9 0.0 EBM (T) 1103 −168,+125 16.7% 61.7 0.0
-RealMLP (T) 1537 −66,+97 8.0% 29.3 0.0 ExtraTrees (D) 1056 −118,+88 17.2% 64.9 0.0
-RealTabPFN-2.5 (D) 1529 −100,+125 7.6% 29.8 0.0 EBM (D) 1044 −163,+116 17.5% 65.7 0.0
-ModernNCA (T+E) 1524 −117,+127 9.2% 30.1 0.0 APLR (T+E) 1029 −117,+99 17.6% 66.6 0.0
-CatBoost (T+E) 1479 −57,+89 9.9% 33.2 0.0 TorchMLP (D) 1027 −133,+82 16.8% 66.8 0.0
-LightGBM (T+E) 1472 −71,+76 10.3% 33.7 0.0 FastaiMLP (T+E) 1024 −117,+101 17.0% 67.0 0.0
-CatBoost (T) 1456 −61,+91 10.0% 34.8 0.0 RandomForest (D) 1000 −78,+47 17.6% 68.5 0.0
-xRFM (T+E) 1456 −100,+105 9.4% 34.8 0.0 APLR (T) 988 −137,+100 18.4% 69.2 0.0
-TabM (T+E) 1441 −76,+109 8.9% 35.9 0.0 FastaiMLP (T) 980 −118,+104 17.5% 69.7 0.0
-iLTM (T+E) 1428 −50,+67 11.2% 36.8 0.0 CTBoost (D) 974 −156,+104 20.0% 70.0 0.0
-LightGBM (T) 1410 −73,+79 10.8% 38.2 0.0 TabSTAR (T+E) 956 −308,+230 24.9% 71.1 0.1
-ChimeraBoost (T+E) 1408 −107,+108 11.1% 38.4 0.8 TabSTAR (T) 943 −316,+231 25.1% 71.9 0.1
+LimiX-2 (D) 2297−176,+322 0.3% 2.7 8.9 TabM (D) 1274 −94,+114 11.9% 48.7 0.0
+TabFM+ 2064 −137,+211 3.4% 6.5 0.4 ModernNCA (D) 1267 −73,+82 13.1% 49.2 0.0
+AutoGluon 1.6 (NC, 4h) 2060 −140,+189 3.8% 6.5 0.1 Mitra (D) 1263 −110,+126 12.7% 49.5 0.0
+Causilo (D) 2028 −131,+233 3.6% 7.3 0.3 SAP-RPT-OSS (D) 1260 −146,+158 13.2% 49.8 0.1
+AutoGluon 1.6 (EX, 4h) 2003 −104,+165 4.2% 7.9 0.2 LimiX (D) 1247 −158,+177 12.8% 50.8 0.0
+TabFM (D) 1978 −95,+172 4.4% 8.6 0.3 TabPFNv2 (T) 1232 −131,+146 12.3% 51.9 0.0
+Mitra-v2 (D) 1976 −123,+221 3.7% 8.7 0.3 TorchMLP (T+E) 1229 −108,+102 13.4% 52.2 0.0
+EXAONE Tabular (D) 1869 −91,+133 5.5% 12.2 0.1 CTBoost (T+E) 1229 −117,+82 14.9% 52.2 0.0
+TabPFN-3 (D) 1782 −125,+209 5.2% 15.7 0.0 ExtraTrees (T+E) 1220 −103,+109 15.2% 52.9 0.0
+AutoGluon 1.5 (EX, 4h) 1764 −77,+128 6.6% 16.5 0.2 RealMLP (D) 1218 −88,+100 13.0% 53.1 0.0
+Xiaomi-TabLDM (D) 1759 −174,+237 5.6% 16.7 0.0 LightGBM (D) 1202 −40,+30 13.7% 54.2 0.0
+Nori-30M (D) 1749 −80,+122 6.2% 17.2 0.1 ExtraTrees (T) 1199 −102,+103 15.4% 54.5 0.0
+TabPFN-2.6 (D) 1719 −47,+91 6.7% 18.7 0.0 CTBoost (T) 1190 −120,+87 15.3% 55.2 0.0
+RealTabPFN-2.5 (T+E) 1718 −85,+116 6.2% 18.7 0.0 TabPFNv2 (D) 1183 −145,+126 13.6% 55.7 0.0
+TabDPT (T+E) 1708 −86,+153 6.9% 19.2 0.3 XGBoost (D) 1180 −88,+88 14.4% 55.9 0.0
+Nori (D) 1667 −78,+125 7.2% 21.4 0.0 TorchMLP (T) 1177 −106,+87 14.1% 56.2 0.0
+TabICLv2 (D) 1667 −137,+224 6.7% 21.4 0.0 PerpetualBooster (T+E) 1172 −95,+62 15.4% 56.5 0.0
+TabDPT (T) 1656 −66,+125 7.3% 22.0 0.0 RandomForest (T+E) 1149 −79,+70 16.2% 58.3 0.0
+RealMLP (T+E) 1633 −59,+104 7.7% 23.3 0.0 xRFM (D) 1144 −112,+114 16.0% 58.7 0.0
+RealTabPFN-2.5 (T) 1616 −98,+134 6.9% 24.3 0.1 EBM (T+E) 1143 −170,+127 16.6% 58.7 0.0
+TabDPT-Turbo (D) 1593 −92,+188 7.8% 25.7 0.1 PerpetualBooster (T) 1120 −95,+52 16.4% 60.4 0.0
+AutoGluon 1.4 (best, 4h) 1580 −80,+95 9.0% 26.5 0.0 RandomForest (T) 1113 −90,+71 16.6% 60.9 0.0
+TabDPT (D) 1574 −66,+140 8.2% 26.9 0.0 EBM (T) 1102 −166,+125 17.2% 61.7 0.0
+RealMLP (T) 1537 −65,+96 8.6% 29.3 0.0 ExtraTrees (D) 1055 −118,+88 17.8% 64.9 0.0
+RealTabPFN-2.5 (D) 1529 −98,+125 8.2% 29.8 0.0 EBM (D) 1043 −162,+115 18.0% 65.7 0.0
+ModernNCA (T+E) 1525 −117,+126 9.8% 30.1 0.0 APLR (T+E) 1029 −115,+98 18.1% 66.6 0.0
+CatBoost (T+E) 1480 −59,+90 10.5% 33.2 0.0 TorchMLP (D) 1027 −132,+80 17.4% 66.8 0.0
+LightGBM (T+E) 1473 −72,+77 10.9% 33.7 0.0 FastaiMLP (T+E) 1024 −116,+100 17.6% 67.0 0.0
+xRFM (T+E) 1457 −102,+105 10.0% 34.8 0.0 RandomForest (D) 1000 −78,+46 18.1% 68.5 0.0
+CatBoost (T) 1457 −62,+92 10.6% 34.8 0.0 APLR (T) 988 −136,+99 18.9% 69.2 0.0
+TabM (T+E) 1441 −78,+111 9.5% 35.9 0.0 FastaiMLP (T) 980 −117,+103 18.0% 69.7 0.0
+iLTM (T+E) 1429 −52,+66 11.8% 36.8 0.0 CTBoost (D) 974 −157,+103 20.5% 70.0 0.0
+LightGBM (T) 1410 −73,+79 11.4% 38.2 0.0 TabSTAR (T+E) 955 −308,+228 25.4% 71.2 0.1
+ChimeraBoost (T+E) 1408 −108,+109 11.7% 38.4 0.8 TabSTAR (T) 942 −314,+229 25.5% 71.9 0.1
 Continued on next page
 14
 
@@ -891,40 +893,40 @@ Avg. rank
 ↓
 #wins
 ↑
-XGBoost (T+E) 1401 −39,+52 10.8% 38.9 0.0 PerpetualBooster (D) 938 −120,+82 19.3% 72.1 0.0
-TabSwift (D) 1392 −108,+144 9.2% 39.6 0.0 KNN (T+E) 888 −172,+147 22.5% 74.7 0.0
-XGBoost (T) 1381 −47,+62 10.9% 40.5 0.0 iLTM (D) 874 −108,+68 20.5% 75.5 0.0
-CatBoost (D) 1377 −85,+85 11.4% 40.8 0.0 FastaiMLP (D) 868 −157,+103 21.5% 75.8 0.0
-xRFM (T) 1375 −85,+77 10.0% 40.9 0.0 APLR (D) 845 −211,+118 22.8% 76.8 0.0
-ChimeraBoost (T) 1374 −108,+103 11.5% 41.0 0.2 TabSTAR (D) 834 −364,+254 27.9% 77.3 0.1
-TabM (T) 1370 −89,+102 9.7% 41.3 0.0 KNN (T) 798 −186,+142 24.8% 78.8 0.0
-ModernNCA (T) 1365 −89,+102 11.1% 41.7 0.0 KNN (D) 696 −250,+171 31.6% 82.2 0.0
-iLTM (T) 1326 −59,+71 11.1% 44.7 0.0 Linear (T+E) 479 −370,+129 38.5% 86.7 0.0
-ChimeraBoost (D) 1317 −108,+109 12.2% 45.4 0.0 Linear (T) 447 −424,+149 38.7% 87.2 0.0
-TabPFNv2 (T+E) 1316 −119,+161 10.6% 45.5 0.0 Linear (D) 289 −391,+150 41.0% 88.9 0.0
-LimiX-2 (D)
-T abFM+T abFM (D)
+XGBoost (T+E) 1401 −40,+54 11.4% 38.9 0.0 PerpetualBooster (D) 938 −120,+84 19.8% 72.1 0.0
+TabSwift (D) 1392 −109,+144 9.9% 39.6 0.0 KNN (T+E) 888 −172,+147 22.9% 74.7 0.0
+XGBoost (T) 1380 −48,+63 11.5% 40.5 0.0 iLTM (D) 873 −109,+68 21.0% 75.5 0.0
+CatBoost (D) 1376 −86,+86 12.0% 40.8 0.0 FastaiMLP (D) 867 −156,+103 22.0% 75.8 0.0
+xRFM (T) 1375 −86,+79 10.7% 40.9 0.0 APLR (D) 845 −210,+118 23.2% 76.8 0.0
+ChimeraBoost (T) 1374 −107,+104 12.0% 41.0 0.2 TabSTAR (D) 833 −361,+254 28.4% 77.3 0.1
+TabM (T) 1369 −89,+102 10.4% 41.3 0.0 KNN (T) 797 −186,+142 25.2% 78.8 0.0
+ModernNCA (T) 1364 −89,+102 11.7% 41.7 0.0 KNN (D) 695 −248,+172 32.0% 82.2 0.0
+iLTM (T) 1325 −59,+72 11.7% 44.7 0.0 Linear (T+E) 479 −379,+128 38.8% 86.7 0.0
+ChimeraBoost (D) 1316 −108,+112 12.8% 45.4 0.0 Linear (T) 446 −479,+149 38.9% 87.2 0.0
+TabPFNv2 (T+E) 1315 −119,+162 11.2% 45.5 0.0 Linear (D) 271 −439,+152 41.2% 88.9 0.0
+LimiX-2 (default)
+T abFM+
+T abFM (default)
 AutoGluon 1.6 (NC, 4h)
-Causilo (D)Mitra-v2 (D)
-EXAONE T abular (D)Autogluon 1.6 (EX, 4h)
-T abPFN-3 (D)
-Xiaomi-T abLDM (D)
-T abICLv2 (D)T abPFN-2.6 (D)
-RealT abPFN-2.5 (T+E)
+Mitra-v2 (default)Causilo (default)
+EXAONE-T abular (default)AutoGluon 1.6 (EX, 4h)
+T abPFN-3 (default)
+Xiaomi-T abLDM (default)
+T abICLv2 (default)T abPFN-2.6 (default)RealT abPFN-2.5 (T+E)
 RealMLP (T+E)T abDPT (T+E)LightGBM (T+E)CatBoost (T+E)ModernNCA (T+E)XGBoost (T+E)
 Model B: Loser
-LimiX-2 (D)
+LimiX-2 (default)
 T abFM+
-T abFM (D)
+T abFM (default)
 AutoGluon 1.6 (NC, 4h)
-Causilo (D)
-Mitra-v2 (D)
-EXAONE T abular (D)
-Autogluon 1.6 (EX, 4h)
-T abPFN-3 (D)
-Xiaomi-T abLDM (D)
-T abICLv2 (D)
-T abPFN-2.6 (D)
+Mitra-v2 (default)
+Causilo (default)
+EXAONE-T abular (default)
+AutoGluon 1.6 (EX, 4h)
+T abPFN-3 (default)
+Xiaomi-T abLDM (default)
+T abICLv2 (default)
+T abPFN-2.6 (default)
 RealT abPFN-2.5 (T+E)
 RealMLP (T+E)
 T abDPT (T+E)
@@ -933,25 +935,25 @@ CatBoost (T+E)
 ModernNCA (T+E)
 XGBoost (T+E)
 Model A: Winner
-65 68 78 79 81 79 81 90 91 91 93 93 97 95 97 97 98 98
-35 60 63 64 62 71 66 82 86 85 88 87 90 90 93 92 94 95
-32 40 58 62 59 68 63 79 80 84 83 83 87 88 91 90 91 93
-22 37 42 49 44 59 71 76 76 80 84 83 89 91 96 94 93 96
-21 36 38 51 47 55 61 79 80 85 85 83 91 93 94 91 94 95
-19 38 41 56 53 61 60 76 77 78 85 83 89 88 94 91 94 94
-21 29 32 41 45 39 50 62 70 71 83 80 89 81 93 94 94 96
-19 34 37 29 39 40 50 65 71 75 78 75 87 89 93 91 91 94
-10 18 21 24 21 24 38 35 59 60 63 65 76 75 81 82 85 85
-9 14 20 24 20 23 30 29 41 56 56 59 72 77 77 78 80 80
-9 15 16 20 15 22 29 25 40 44 53 55 70 74 77 77 79 79
+69 71 83 85 85 88 84 92 91 92 93 94 97 96 98 99 98 99
+31 60 63 62 64 71 66 82 86 85 88 87 90 90 93 92 94 95
+29 40 58 59 62 68 63 79 80 84 83 83 87 88 91 90 91 93
+17 37 42 44 49 59 71 76 76 80 84 83 89 91 96 94 93 96
+15 38 41 56 53 61 60 76 77 78 85 83 89 88 94 91 94 94
+15 36 38 51 47 55 61 79 80 85 85 83 91 93 94 91 94 95
+12 29 32 41 39 45 50 62 70 71 83 80 89 81 93 94 94 96
+16 34 37 29 40 39 50 65 71 75 78 75 87 89 93 91 91 94
+8 18 21 24 24 21 38 35 59 60 63 65 76 75 81 82 85 85
+9 14 20 24 23 20 30 29 41 56 56 59 72 77 77 78 80 80
+8 15 16 20 22 15 29 25 40 44 53 55 70 74 77 77 79 79
 7 12 17 16 15 15 17 22 37 44 47 50 72 69 79 80 82 83
-7 13 17 17 17 17 20 25 35 41 45 50 69 66 77 77 75 81
-3 10 13 11 9 11 11 13 24 28 30 28 31 50 68 68 64 77
-5 10 12 9 7 12 19 11 25 23 26 31 34 50 59 59 59 61
-3 7 9 4 6 6 7 7 19 23 23 21 23 32 41 51 50 71
-3 8 10 6 9 9 6 9 18 22 23 20 23 32 41 49 53 63
+6 13 17 17 17 17 20 25 35 41 45 50 69 66 77 77 75 81
+3 10 13 11 11 9 11 13 24 28 30 28 31 50 68 68 64 77
+4 10 12 9 12 7 19 11 25 23 26 31 34 50 59 59 59 61
+2 7 9 4 6 6 7 7 19 23 23 21 23 32 41 51 50 71
+1 8 10 6 9 9 6 9 18 22 23 20 23 32 41 49 53 63
 2 6 9 7 6 6 6 9 15 20 21 18 25 36 41 50 47 57
-2 5 7 4 5 6 4 6 15 20 21 17 19 23 39 29 37 43
+1 5 7 4 6 5 4 6 15 20 21 17 19 23 39 29 37 43
 0%
 20%
 40%
@@ -964,73 +966,73 @@ i against method j, computed within each dataset and then averaged equally acros
 counted as half a win. All off-diagonal entries in the row corresponding to LimiX-2 exceed 60%.
 Pairwise comparisons.Figure 5 reports pairwise win rates for the displayed methods and configura-
 tions. Each entry (i, j) is computed by first calculating the split-level win rate of method i against method
-j within each dataset, with ties counted as half a win, and then averaging equally across datasets. All off-
-diagonal entries in the row corresponding to LimiX-2 exceed 60%, indicating that LimiX-2 holds a majority
-win rate against every displayed competitor. In particular, its win rates against TabFM+, TabFM, Auto-
-Gluon 1.6 (noncommercial, 4h), and EXAONE Tabular are 65.2%, 67.7%, 78.3%, and 79.0%, respectively.
-It also achieves 79.3% against Causilo (Nums AI Inc., 2026) and 81.3% against Mitra-v2. Its win rates
-exceed 90% against the remaining displayed tabular foundation models, including Xiaomi-TabLDM, and
-reach at least 95% against the displayed tuned-and-ensembled tree-based and neural-network baselines.
+j within each dataset, with ties counted as half a win, and then averaging equally across datasets. All
+off-diagonal entries in the row corresponding to LimiX-2 exceed 60%, indicating that LimiX-2 holds
+a majority win rate against every displayed competitor. In particular, its win rates against TabFM+,
+TabFM, AutoGluon 1.6 (noncommercial, 4h), and EXAONE Tabular are 68.6%, 71.4%, 83.3%, and 88.1%,
+respectively. It also achieves 84.6% against Causilo (Nums AI Inc., 2026) and 84.6% against Mitra-v2. Its
+win rates exceed 90% against the remaining displayed tabular foundation models, and reach at least 95%
+against the displayed tuned-and-ensembled tree-based and neural-network baselines.
 5.3 Results on TALENT
 Overall performance.Table 5 reports performance on the TALENT benchmark. LimiX-2 achieves the
-highest Elo across all five evaluation categories, together with the lowest overall improvability and the
-largest aggregated win count among the compared methods. Its overall Elo reaches 1506, exceeding
-TabFM and AutoGluon 1.6 (EX, 4h) by 35 and 68 points, respectively. The improvability decreases to
-6.75%, compared with 9.17% for TabFM, corresponding to a 26.4% relative reduction. LimiX-2 also
-records an aggregated win count of 84.3, versus 50.1 for TabFM, approximately 1.7 × as many wins.
-Consistent with these aggregate results, Figure 6 shows that LimiX-2 attains the lowest average rank in
+highest overall Elo, together with the lowest overall improvability and the largest aggregated win count
+among the compared methods. Its overall Elo reaches 1510, exceeding TabFM and AutoGluon 1.6 (EX,
+4h) by 39 and 72 points, respectively. The improvability decreases to 6.75%, compared with 9.39% for
+TabFM, corresponding to a 28.1% relative reduction. LimiX-2 also records an aggregated win count of
+89.5, versus 46.6 for TabFM, approximately 1.9× as many wins. Consistent with these aggregate results,
+Figure 6 shows that LimiX-2 attains the lowest average rank in binary classification and regression,
+and remains competitive on multiclass classification. Together, these results demonstrate that its strong
 15
 
 Table 5:Performance on the TALENT benchmark.Models are ranked by overall Elo score. We also
 report Elo scores for classification and regression tasks, with classification further split into binary and
 multiclass settings. Red boldface highlights the best result in each metric. LimiX-2 achieves the highest
-Elo across all five evaluation categories, attaining an overall Elo of 1506 and exceeding the runner-up,
-TabFM, by 35 points. Its classification and regression Elo scores reach 1475 and 1584, surpassing TabFM
-by 26 and 55 points, respectively. LimiX-2 also leads in both binary and multiclass classification, with Elo
-scores of 1455 and 1520, respectively, demonstrating consistent model performance across task types.
+overall Elo of 1510 and exceeds the runner-up, TabFM, by 39 points. Its classification and regression
+Elo scores reach 1466 and 1621, surpassing TabFM by 18 and 90 points, respectively, before rounding.
+LimiX-2 also leads in binary classification with an Elo of 1444, while TabFM attains the highest multiclass
+Elo of 1518.
 Model
 Elo (↑) Improv-
 ability #wins
 Overall Classifi-
 cation Regression Binary Multiclass (↓) (↑)
-LimiX-2 1506−32,+37 1475−35,+38 1584−71,+92 1455−43,+51 1520−51,+63 6.75% 84.3
-TabFM 1471 −28,+30 1449−34,+36 1529−53,+60 1418−38,+46 1517−64,+78 9.17% 50.1
-AutoGluon 1.6 (EX, 4h) 1438−27,+30 1379−32,+33 1581−53,+65 1340−38,+40 1465−43,+53 11.21% 48.0
-EXAONE Tabular 1393 −22,+23 1358−26,+25 1477−36,+44 1370−31,+37 1342−37,+41 14.74% 12.9
-TabPFN-3 1363 −22,+26 1331−26,+27 1441−48,+55 1333−31,+36 1331−42,+49 15.98% 15.7
-TabICLv2 1344 −22,+23 1338−27,+28 1365−33,+39 1338−35,+39 1343−41,+51 15.63% 10.2
-Xiaomi-TabLDM 1341 −20,+21 1303−22,+24 1431−37,+44 1305−28,+30 1301−34,+40 16.48% 7.4
-TabDPT 1272 −25,+24 1279−28,+31 1262−42,+46 1312−35,+34 1224−51,+52 19.47% 11.2
-Mitra-v2 1269 −22,+24 1263−28,+30 1287−44,+46 1267−31,+34 1258−48,+51 17.72% 7.4
-LimiX-16M 1227 −21,+21 1210−23,+23 1268−42,+43 1217−26,+28 1198−39,+39 20.52% 6.1
-CatBoost 1094 −22,+23 1094−27,+26 1094−44,+37 1107−32,+32 1073−51,+46 26.84% 4.9
-TabR 1075 −24,+24 1078−29,+29 1071−39,+36 1077−35,+31 1080−52,+50 26.25% 4.1
-RealMLP 1069 −23,+22 1046−27,+26 1115−42,+39 1023−34,+30 1087−46,+43 26.62% 4.5
-ModernNCA 1055 −26,+24 1053−29,+27 1058−51,+48 1062−39,+33 1039−49,+44 26.65% 5.4
-FT-Transformer 1032 −25,+25 1024−31,+28 1048−45,+42 1027−39,+36 1018−56,+46 29.27% 4.1
-RandomForest 1000 −30,+28 1000−37,+35 1000−53,+48 1000−49,+43 1000−68,+59 30.06% 3.8
-XGBoost 999 −26,+24 1007−27,+27 980−58,+49 999−32,+29 1022−53,+44 29.37% 2.3
-LightGBM 973 −30,+29 978−38,+35 964−58,+48 977−45,+41 979−62,+59 29.80% 2.6
-TabM 953 −32,+29 977−36,+33 899−61,+53 967−47,+43 996−56,+49 32.37% 3.0
-binary classification, multiclass classification, and regression. Together, these results demonstrate that its
-strong relative performance extends beyond TabArena to the TALENT benchmark.
-Classification performance.Table 5 shows that LimiX-2 achieves an Elo rating of 1475 on classification
-tasks, surpassing TabFM by 26 points. This advantage holds in both binary and multiclass classification,
-with Elo scores of 1455 and 1520, compared with 1418 and 1517 for TabFM, respectively. Figure 6 provides
-a complementary dataset-level comparison based on accuracy, where LimiX-2 achieves the lowest average
-ranks of 4.62 and 3.91 on binary and multiclass classification, respectively. The agreement between Elo
-and average-rank evaluations demonstrates consistently strong classification performance across the two
-task settings.
-Regression performance.On regression, LimiX-2 attains the highest Elo of 1584, slightly ahead of
-AutoGluon 1.6 (EX, 4h) at 1581 and exceeding TabFM and EXAONE Tabular by 55 and 107 points,
-respectively, as shown in Table 5. Figure 6 provides a complementary comparison based on RMSE, where
-LimiX-2 again achieves the lowest average rank, at 3.88. The consistent advantage under both Elo and
+LimiX-2 1510−33,+36 1466−33,+37 1621−73,+92 1444−43,+52 1517−44,+58 6.75% 89.5
+TabFM 1471 −28,+29 1449−33,+36 1531−53,+59 1417−37,+46 1518−64,+76 9.39% 46.6
+AutoGluon 1.6 (EX, 4h) 1438−26,+29 1380−32,+32 1583−53,+65 1339−37,+39 1468−43,+53 11.51% 47.8
+EXAONE Tabular 1393 −21,+23 1357−25,+25 1479−35,+44 1369−30,+36 1341−36,+39 15.00% 12.3
+TabPFN-3 1364 −22,+25 1331−26,+27 1442−48,+55 1333−31,+35 1332−41,+49 15.89% 15.1
+TabICLv2 1346 −22,+23 1340−26,+28 1366−33,+39 1339−34,+39 1346−42,+52 15.74% 11.3
+Xiaomi-TabLDM 1341 −19,+21 1303−21,+23 1433−36,+44 1306−28,+30 1302−34,+39 16.68% 6.7
+TabDPT 1272 −25,+24 1280−28,+30 1262−42,+46 1312−34,+34 1226−51,+52 19.55% 11.1
+Mitra-v2 1269 −21,+23 1264−27,+30 1287−44,+46 1268−30,+34 1259−47,+51 17.72% 7.5
+LimiX-16M 1228 −20,+20 1210−23,+23 1269−41,+43 1217−26,+28 1199−39,+40 20.35% 6.4
+CatBoost 1094 −22,+22 1095−26,+26 1094−44,+37 1107−32,+31 1073−50,+46 26.86% 4.3
+TabR 1076 −23,+24 1079−29,+28 1072−39,+35 1079−34,+31 1080−51,+49 26.31% 4.0
+RealMLP 1069 −22,+21 1047−26,+26 1116−41,+38 1023−33,+29 1088−45,+43 26.70% 3.9
+ModernNCA 1055 −26,+25 1054−28,+27 1058−51,+47 1063−39,+33 1040−49,+43 26.69% 5.6
+FT-Transformer 1032 −25,+24 1024−30,+27 1047−44,+41 1028−39,+36 1018−54,+45 29.39% 4.1
+RandomForest 1000 −29,+28 1000−37,+34 1000−53,+47 1000−48,+42 1000−67,+59 30.08% 3.8
+XGBoost 999 −25,+24 1008−26,+26 980−58,+49 1000−31,+29 1022−53,+43 29.41% 2.2
+LightGBM 974 −29,+28 978−37,+34 964−58,+48 977−44,+40 979−61,+59 29.82% 2.7
+TabM 954 −32,+28 978−35,+32 900−61,+54 967−47,+42 996−56,+49 32.40% 2.9
+relative performance extends beyond TabArena to the TALENT benchmark.
+Classification performance.Table 5 shows that LimiX-2 achieves an Elo rating of 1466 on classification
+tasks, surpassing TabFM by 18 points before rounding. This advantage holds in binary classification, with
+an Elo score of 1444 compared with 1417 for TabFM, while TabFM attains a higher multiclass Elo of 1518
+versus 1517 for LimiX-2. Figure 6 provides a complementary dataset-level comparison based on accuracy,
+where LimiX-2 achieves the lowest average rank of 4.79 on binary classification and an average rank of
+3.96 on multiclass classification, close to TabFM at 3.95. The agreement between Elo and average-rank
+evaluations demonstrates strong classification performance across the two task settings.
+Regression performance.On regression, LimiX-2 attains the highest Elo of 1621, ahead of AutoGluon
+1.6 (EX, 4h) at 1583 and exceeding TabFM and EXAONE Tabular by 90 and 142 points, respectively, before
+rounding, as shown in Table 5. Figure 6 provides a complementary comparison based on RMSE, where
+LimiX-2 again achieves the lowest average rank, at 3.48. The consistent advantage under both Elo and
 dataset-level average rank further supports the strong regression performance of LimiX-2.
 Pairwise comparisons.Figure 7 reports pairwise win rates across evaluation tasks. Each entry (i, j)
-denotes the percentage of tasks on which method i outperforms method j. LimiX-2 wins 57% of tasks
-against TabFM, 62% against AutoGluon 1.6 (EX, 4h), and 75% against EXAONE Tabular. Against the
-remaining tabular foundation models, its win rates range from 74% to 85%, while they reach 89–96%
-against the remaining baselines. Overall, LimiX-2 achieves a win rate above 50% against every competing
+denotes the percentage of tasks on which method i outperforms method j. LimiX-2 wins 60% of tasks
+against TabFM, 62% against AutoGluon 1.6 (EX, 4h), and 78% against EXAONE Tabular. Against the
+remaining tabular foundation models, its win rates range from 74% to 83%, while they reach 90–95%
+against the remaining baselines. Overall, LimiX-2 achieves a win rate above 60% against every competing
 method, showing that its leading aggregate performance is supported by broad pairwise advantages
 rather than gains concentrated on a small subset of datasets.
 Meta-feature subgroups.Figure 8 examines how model rankings vary with dataset size and dimension-
@@ -1061,21 +1063,21 @@ XGBoost
 RandomForest
 LightGBM
 T abM
-4.62
+4.79
 Binary classification
 5 10 15
-3.91
+3.96
 Multiclass classification
 5 10 15
-3.88
+3.48
 Regression
 Figure 6:Average-rank comparison on the TALENT benchmark across binary classification, multiclass
 classification, and regression tasks.Each bar represents a method’s mean rank over datasets in the
 corresponding task, using accuracy for classification and RMSE for regression. Error bars denote 95%
-bootstrap CIs from 1000 dataset resamples. For consistency with Table 5, methods are displayed in the
-same order across all panels. LimiX-2 is highlighted in pink, while baseline models are shown in dark
-blue. LimiX-2 achieves the lowest average rank in all three task categories, with ranks of 4.62, 3.91, and
-3.88 for binary classification, multiclass classification, and regression, respectively.
+bootstrap CIs from 1000 dataset resamples. Methods are displayed in the same order across all panels.
+LimiX-2 is highlighted in pink, while baseline models are shown in dark blue. LimiX-2 achieves the
+lowest average rank in binary classification and regression, with ranks of 4.79 and 3.48, respectively, and
+an average rank of 3.96 on multiclass classification.
 LimiX-2T abFM
 AutoGluon
 EXAONE T abular
@@ -1108,25 +1110,25 @@ XGBoost
 LightGBM
 T abM
 Model A: Winner
-57 62 75 74 75 78 78 83 85 89 92 93 93 92 93 94 93 96
-43 56 66 68 71 70 77 79 82 90 92 93 91 92 92 93 94 95
+60 62 78 76 74 78 78 83 83 90 91 94 92 93 93 94 94 95
+40 56 66 68 71 70 77 79 82 90 92 93 91 92 92 93 94 95
 38 44 59 62 71 71 73 73 76 87 91 93 92 91 89 94 92 92
-25 34 41 51 60 59 67 71 80 90 90 92 90 91 91 94 93 95
-26 32 38 49 55 58 64 65 70 84 86 90 90 89 87 91 92 91
-25 29 29 40 45 49 65 63 71 84 87 90 88 88 89 89 90 90
+22 34 41 51 60 59 67 71 80 90 90 92 90 91 91 94 93 95
+24 32 38 49 55 58 64 65 70 83 86 90 90 89 87 91 92 91
+26 29 29 40 45 49 65 62 71 84 87 90 88 88 89 89 90 90
 22 30 29 41 42 51 61 64 71 85 88 90 88 90 88 89 92 91
 22 23 27 33 36 35 39 51 61 76 79 82 81 85 81 84 84 89
-17 21 27 29 35 37 36 49 63 78 79 82 79 83 82 83 88 89
-15 18 24 20 30 29 29 39 37 74 75 78 75 79 81 83 85 87
-11 10 13 10 16 16 15 24 22 26 57 57 59 63 70 74 62 75
-8 8 9 10 14 13 12 21 21 25 43 52 56 58 62 64 66 66
-7 7 7 8 10 10 10 18 18 22 43 48 54 60 58 59 62 67
-7 9 8 10 10 12 12 19 21 25 41 44 46 51 59 61 66 63
-8 8 9 9 11 12 10 15 17 21 37 42 40 49 53 53 55 67
-7 8 11 9 13 11 12 19 18 19 30 38 42 41 47 50 54 62
+17 21 27 29 35 38 36 49 63 78 79 82 79 83 82 83 88 89
+17 18 24 20 30 29 29 39 37 73 75 78 75 79 81 83 85 87
+10 10 13 10 17 16 15 24 22 27 57 57 59 63 70 74 62 76
+9 8 9 10 14 13 12 21 21 25 43 52 56 58 62 64 66 66
+6 7 7 8 10 10 10 18 18 22 43 48 54 60 58 59 62 67
+8 9 8 10 10 12 12 19 21 25 41 44 46 51 59 61 66 63
+7 8 9 9 11 12 10 15 17 21 37 42 40 49 53 53 55 67
+7 8 11 9 13 11 12 19 18 19 30 38 42 41 47 50 54 63
 6 7 6 6 9 11 11 16 17 17 26 36 41 39 47 50 47 62
-7 6 8 7 8 10 8 16 12 15 38 34 38 34 45 46 53 53
-4 5 8 5 9 10 9 11 11 13 25 34 33 37 33 38 38 47
+6 6 8 7 8 10 8 16 12 15 38 34 38 34 45 46 53 53
+5 5 8 5 9 10 9 11 11 13 24 34 33 37 33 37 38 47
 0%
 20%
 40%
@@ -1136,8 +1138,8 @@ Model A: Winner
 Win Rate
 Figure 7:Pairwise win rates on the TALENT benchmark.Entry (i, j) is the percentage of evaluation
 tasks on which method i beats method j. Cells range from purple (row loses) to white (tie) to green
-(row wins). LimiX-2 achieves a win rate above 50% against every competing method, ranging from 57%
-against TabFM to 96% against TabM.
+(row wins). LimiX-2 achieves a win rate above 60% against every competing method, ranging from 60%
+against TabFM to 95% against TabM.
 17
 
 LimiX-2
@@ -1186,42 +1188,42 @@ fits over 300 bootstrap rounds, with 10th–90th percentile bands (Qu et al., 20
 among the lowest fitted ranks across most sample-size and feature-count ranges, with particularly strong
 performance on medium-to-large datasets. These results show that its strong aggregate performance
 remains robust across datasets with varying scales and dimensionalities.
-Table 6:Performance on the BCCO benchmark.LimiX-2 ranks first overall, with an Elo of 1432 (56 / 63
-/ 202 above AutoGluon 1.6 (EX, 4h), TabFM, and LimiX-16M). Its lead holds on classification (1321) and
-regression (1859), and on binary (1284) tasks. AutoGluon 1.6 (EX, 4h) leads on multiclass (1443).
+Table 6:Performance on the BCCO benchmark.LimiX-2 ranks first across all five Elo categories, with an
+overall Elo of 1439 (64 / 71 / 209 above AutoGluon 1.6 (EX, 4h), TabFM, and LimiX-16M). Its classification,
+regression, binary, and multiclass Elo scores are 1320, 1902, 1269, and 1447, respectively. On multiclass
+tasks, it exceeds AutoGluon 1.6 (EX, 4h) by 2 points.
 Model
 Elo (↑) Improv-
 ability #wins
 Overall Classifi-
 cation Regression Binary Multiclass (↓) (↑)
-LimiX-2 1432−38,+45 1321−35,+42 1859−112,+158 1284−44,+51 1414−67,+87 6.97% 50.4
-AutoGluon 1.6 (EX, 4h) 1376−37,+39 1269−37,+42 1782−71,+101 1199−44,+47 1443−56,+76 9.77% 24.5
-TabFM 1369 −37,+40 1260−40,+43 1785−75,+101 1213−44,+51 1374−74,+93 12.24% 16.7
-EXAONE Tabular 1345 −29,+32 1255−32,+36 1689−40,+54 1224−43,+46 1333−60,+73 13.40% 7.8
-TabPFN-3 1295 −26,+29 1188−29,+30 1691−67,+84 1153−38,+40 1275−44,+48 14.92% 5.7
-Xiaomi-TabLDM 1277 −27,+29 1176−29,+29 1646−60,+72 1136−36,+35 1273−50,+57 15.58% 3.5
-TabICLv2 1275 −25,+27 1205−30,+34 1542−49,+64 1161−34,+35 1313−64,+73 15.67% 3.3
-Mitra-v2 1239 −31,+32 1169−36,+38 1502−70,+83 1129−41,+43 1266−73,+82 16.86% 3.0
-TabDPT 1238 −28,+28 1197−34,+38 1410−60,+70 1151−42,+47 1308−53,+53 16.96% 8.4
-LimiX-16M 1230 −24,+26 1195−30,+31 1385−61,+63 1173−37,+37 1252−57,+66 16.94% 6.1
-CatBoost 1140 −28,+25 1101−30,+31 1287−67,+56 1096−35,+37 1118−66,+58 21.64% 4.6
-TabR 1045 −30,+29 1001−38,+34 1194−70,+59 976−41,+41 1061−76,+75 23.52% 2.6
-RealMLP 1044 −29,+27 973−32,+31 1269−70,+68 943−41,+40 1042−61,+56 24.58% 3.8
-FT-Transformer 1020 −32,+30 973−40,+34 1176−76,+64 942−46,+41 1043−81,+64 25.89% 2.1
-ModernNCA 1019 −30,+28 986−34,+33 1133−74,+62 952−45,+41 1064−62,+53 25.14% 2.0
-RandomForest 1000 −41,+36 1000−44,+39 1000−102,+74 1000−51,+50 1000−86,+72 26.75% 2.3
-XGBoost 997 −36,+32 994−33,+31 1008−120,+88 981−41,+38 1024−64,+53 26.35% 3.0
-LightGBM 969 −44,+40 953−51,+50 1023−93,+67 958−63,+63 936−87,+72 27.73% 3.7
-TabM 957 −41,+38 950−47,+42 978−98,+73 953−53,+47 941−93,+77 29.45% 2.6
+LimiX-2 1439−43,+49 1320−39,+48 1902−115,+174 1269−49,+57 1447−72,+95 6.79% 51.2
+AutoGluon 1.6 (EX, 4h) 1375−36,+38 1269−36,+41 1781−70,+102 1199−43,+46 1445−56,+76 9.88% 23.6
+TabFM 1368 −36,+38 1259−39,+42 1786−75,+101 1212−42,+51 1376−73,+93 12.22% 15.3
+EXAONE Tabular 1343 −28,+31 1253−31,+35 1689−40,+53 1221−42,+45 1334−59,+72 13.24% 7.8
+TabPFN-3 1295 −26,+29 1189−27,+29 1692−66,+82 1154−37,+39 1275−44,+49 14.40% 5.9
+Xiaomi-TabLDM 1276 −25,+28 1176−28,+28 1646−59,+72 1135−35,+35 1275−50,+56 15.63% 3.4
+TabICLv2 1273 −25,+27 1204−29,+33 1542−49,+64 1160−34,+35 1313−64,+72 15.70% 3.2
+Mitra-v2 1238 −30,+31 1168−35,+37 1501−71,+84 1127−40,+43 1267−73,+82 16.87% 2.9
+TabDPT 1236 −28,+28 1195−34,+37 1410−60,+69 1149−41,+46 1308−52,+54 16.98% 8.4
+LimiX-16M 1230 −24,+26 1194−30,+31 1385−61,+63 1172−36,+35 1253−56,+66 16.32% 6.3
+CatBoost 1139 −27,+24 1100−30,+30 1286−64,+54 1095−35,+35 1118−66,+57 21.72% 4.6
+TabR 1046 −30,+29 1002−38,+34 1194−72,+60 976−41,+40 1062−76,+73 23.39% 2.9
+RealMLP 1044 −29,+27 973−32,+30 1268−69,+68 943−41,+39 1043−62,+56 24.66% 3.2
+FT-Transformer 1021 −32,+30 973−40,+33 1176−76,+64 942−47,+41 1044−81,+65 25.71% 2.0
+ModernNCA 1020 −30,+27 986−34,+32 1132−73,+60 952−45,+41 1065−61,+52 25.16% 2.0
+RandomForest 1000 −40,+36 1000−43,+39 1000−101,+72 1000−51,+49 1000−86,+71 26.72% 2.6
+XGBoost 997 −35,+31 994−33,+30 1007−119,+87 981−40,+38 1024−64,+53 26.35% 3.5
+LightGBM 968 −43,+39 952−51,+51 1023−92,+66 957−64,+63 938−87,+74 27.78% 4.1
+TabM 958 −42,+37 951−47,+41 979−98,+76 954−54,+47 943−93,+78 29.27% 3.1
 5.4 Results on BCCO
 Overall performance.Table 6 reports performance on the BCCO benchmark. LimiX-2 achieves the
-highest overall Elo, along with the lowest overall improvability and the largest aggregated win count
-among the compared methods. Its overall Elo reaches 1432, exceeding AutoGluon 1.6 (EX, 4h), TabFM,
-and LimiX-16M by 56, 63, and 202 points, respectively. The improvability decreases to 6.97%, compared
-with 12.24% for TabFM, corresponding to a 43.1% relative reduction. In addition, LimiX-2 records an
-aggregated win count of 50.4, versus 16.7 for TabFM, approximately 3.0× as many wins. These results
-demonstrate the leading predictive performance of LimiX-2 across the heterogeneous tasks within the
-BCCO benchmark.
+highest overall Elo, along with the lowest overall improvability and the largest aggregated win count.
+Its overall Elo reaches 1439, exceeding AutoGluon 1.6 (EX, 4h), TabFM, and LimiX-16M by 64, 71,
+and 209 points, respectively. The improvability decreases to 6.79%, compared with 12.22% for TabFM,
+corresponding to a 44.4% relative reduction. In addition, LimiX-2 records an aggregated win count of
+51.2, versus 15.3 for TabFM, approximately 3.3× as many wins. These results demonstrate the leading
+predictive performance of LimiX-2 across the heterogeneous tasks within the BCCO benchmark.
 18
 
 5 10 15
@@ -1244,46 +1246,47 @@ XGBoost
 RandomForest
 LightGBM
 T abM
-5.45
+5.70
 Binary classification
 5 10 15
-5.17
+4.67
 Multiclass classification
 5 10 15
-3.10
+2.74
 Regression
 Figure 9:Average-rank comparison on the BCCO benchmark across binary classification, multiclass
 classification, and regression tasks.Each bar represents a method’s mean rank over datasets in the
 corresponding task, using accuracy for classification and RMSE for regression. Error bars denote 95%
-bootstrap CIs from 1000 dataset resamples. For consistency with Table 6, methods are shown in the same
-order across all panels. LimiX-2 is highlighted in pink, and baseline models are shown in dark blue.
-LimiX-2 achieves a low average rank in all three task categories, with ranks of 5.45, 5.17, and 3.10 for
-binary classification, multiclass classification, and regression, respectively.
-Classification performance.Table 6 reports a classification Elo of 1321 for LimiX-2, exceeding Au-
-toGluon 1.6 (EX, 4h) by 52 points and TabFM by 61 points. It also achieves the highest Elo in binary
-classification, reaching 1284. On multiclass classification, LimiX-2 remains highly competitive with an Elo
-of 1414, 40 points above TabFM and within 29 points of the best result. Figure 9 provides complementary
-comparisons based on accuracy across 71 binary and 35 multiclass classification datasets. On binary
-classification, LimiX-2 achieves the best average rank of 5.45, followed by EXAONE Tabular at 6.69 and
-TabFM at 6.93. On multiclass classification, LimiX-2 attains a competitive average rank of 5.17, ahead of
-TabFM at 5.93 and within 0.49 of the best result. The agreement between Elo and accuracy-based rankings
-demonstrates the classification strength of LimiX-2 across both binary and multiclass prediction tasks.
-Regression performance.On regression, LimiX-2 attains an Elo of 1859, exceeding TabFM by 74 points
-and TabPFN-3 by 168 points, as shown in Table 6. Figure 9 compares RMSE-based average ranks across
-50 regression datasets. LimiX-2 achieves the lowest average rank of 3.10, followed by TabFM at 3.93
-and AutoGluon 1.6 (EX, 4h) at 3.97, while TabPFN-3 and EXAONE Tabular attain 5.16 and 5.20. It also
+bootstrap CIs from 1000 dataset resamples. Methods are shown in the same order across all panels.
+LimiX-2 is highlighted in pink, and baseline models are shown in dark blue. LimiX-2 achieves the
+lowest average rank in all three task categories, with ranks of 5.70, 4.67, and 2.74 for binary classification,
+multiclass classification, and regression, respectively.
+Classification performance.Table 6 reports a classification Elo of 1320 for LimiX-2, exceeding Au-
+toGluon 1.6 (EX, 4h) by 51 points and TabFM by 61 points. It also achieves the highest Elo in binary
+classification, reaching 1269. On multiclass classification, LimiX-2 achieves the highest Elo of 1447,
+exceeding TabFM by 71 points and AutoGluon 1.6 (EX, 4h) by 2 points before rounding. Figure 9 provides
+complementary comparisons based on accuracy across 71 binary and 35 multiclass classification datasets.
+On binary classification, LimiX-2 achieves the best average rank of 5.70, followed by EXAONE Tabular
+at 6.72 and TabFM at 6.92. On multiclass classification, LimiX-2 also achieves the best average rank of
+4.67, followed by AutoGluon 1.6 (EX, 4h) at 4.71 and TabFM at 5.94. The agreement between Elo and
+accuracy-based rankings demonstrates the classification strength of LimiX-2 across both binary and
+multiclass prediction tasks.
+Regression performance.On regression, LimiX-2 attains an Elo of 1902, exceeding TabFM by 116 points
+and TabPFN-3 by 210 points, as shown in Table 6. Figure 9 compares RMSE-based average ranks across
+50 regression datasets. LimiX-2 achieves the lowest average rank of 2.74, followed by TabFM at 3.98
+and AutoGluon 1.6 (EX, 4h) at 4.03, while TabPFN-3 and EXAONE Tabular attain 5.20 and 5.24. It also
 improves substantially over LimiX-16M, whose average rank is 9.96. The leading position of LimiX-
 2 under both Elo and RMSE-based rankings reinforces the strong regression performance established
 on TabArena and TALENT, demonstrating its effectiveness across the regression tasks in the BCCO
 benchmark.
 Pairwise comparisons.Figure 10 reports pairwise win rates across evaluation tasks. Each entry (i, j)
 denotes the percentage of tasks on which method i outperforms method j. For LimiX-2, the off-diagonal
-values span 62% to 94%, showing that it defeats every baseline in the majority of tasks. Specifically,
-LimiX-2 wins 65% of tasks against TabFM and 67% against EXAONE Tabular. Against the other tabular
-foundation models, its win rates fall between 73% and 79%. For tree-based and neural baselines, the win
-rates are even higher, ranging from 81% to 94%. These pairwise results align with the overall Elo and
-average-rank findings, confirming that LimiX-2 maintains a consistent predictive advantage across the
-various model families.
+values span 63% to 93%, showing that it defeats every baseline in the majority of tasks. Specifically,
+LimiX-2 wins 63% of tasks against AutoGluon 1.6 (EX, 4h), 66% against TabFM, and 71% against EXAONE
+Tabular. Against the other tabular foundation models, its win rates fall between 73% and 80%. For tree-
+based and neural baselines, the win rates are even higher, ranging from 83% to 93%. These pairwise results
+align with the overall Elo and average-rank findings, confirming that LimiX-2 maintains a consistent
+predictive advantage across the various model families.
 19
 
 LimiX-2AutoGluon
@@ -1317,25 +1320,25 @@ XGBoost
 LightGBM
 T abM
 Model A: Winner
-62 65 67 74 75 73 73 79 79 81 93 91 94 89 94 92 92 93
-38 51 57 66 74 72 71 70 71 81 87 93 86 88 92 92 92 88
-35 49 58 68 67 71 70 72 72 78 86 89 85 87 90 91 87 89
-33 43 42 57 63 63 67 67 71 80 87 87 89 87 89 90 91 89
-26 34 32 43 57 57 59 62 59 74 85 88 88 82 87 88 86 90
-25 26 33 37 43 49 62 55 60 74 81 88 84 84 88 88 86 88
-27 28 29 37 43 51 56 55 58 74 82 86 85 81 87 85 87 84
-27 29 30 33 41 38 44 47 56 70 79 79 85 83 83 84 83 86
-21 30 28 33 38 45 45 53 53 67 76 83 79 79 82 82 84 83
-21 29 28 29 41 40 42 44 47 72 77 78 83 82 83 84 85 86
-19 19 22 20 26 26 26 30 33 28 70 69 75 79 71 87 76 78
-7 13 14 13 15 19 18 21 24 23 30 51 54 54 58 56 59 64
-9 7 11 13 12 12 14 21 17 22 31 49 55 54 53 52 60 66
-6 14 15 11 12 16 15 15 21 17 25 46 45 51 55 53 53 68
-11 12 13 13 18 16 19 17 21 18 21 46 46 49 47 52 58 59
-6 8 10 11 13 12 13 17 18 17 29 42 47 45 53 56 60 60
-8 8 9 10 12 12 15 16 18 16 13 44 48 47 48 44 54 58
-8 8 13 9 14 14 13 17 16 15 24 41 40 47 42 40 46 52
-7 12 11 11 10 12 16 14 17 14 22 36 34 32 41 40 42 48
+63 66 71 73 76 78 75 80 80 83 92 90 90 88 92 93 92 90
+37 51 57 66 74 72 71 70 71 81 87 93 86 88 92 92 92 87
+34 49 58 68 67 71 70 72 72 78 86 89 86 87 91 91 88 88
+29 43 42 57 63 63 67 67 71 80 87 87 90 87 89 90 91 89
+27 34 32 43 57 57 59 62 59 74 85 88 88 81 87 88 86 90
+24 26 33 37 43 49 62 55 60 74 81 88 84 84 88 88 86 88
+22 28 29 37 43 51 56 55 58 74 82 86 85 81 87 85 87 84
+25 29 30 33 41 38 44 47 56 70 79 79 85 83 84 84 83 85
+20 30 28 33 38 45 45 53 53 67 77 83 79 78 83 82 84 83
+20 29 28 29 41 40 42 44 47 72 77 78 83 82 83 84 85 86
+17 19 22 20 26 26 26 30 33 28 71 69 74 79 71 87 76 78
+8 13 14 13 15 19 18 21 23 23 29 52 54 54 58 54 59 64
+10 7 11 13 12 12 14 21 17 22 31 48 55 55 53 52 60 67
+10 14 14 10 12 16 15 15 21 17 26 46 45 52 54 53 53 68
+12 12 13 13 19 16 19 17 22 18 21 46 45 48 48 52 58 59
+8 8 9 11 13 12 13 16 17 17 29 42 47 46 52 56 60 60
+7 8 9 10 12 12 15 16 18 16 13 46 48 47 48 44 54 58
+8 8 12 9 14 14 13 17 16 15 24 41 40 47 42 40 46 52
+10 13 12 11 10 12 16 15 17 14 22 36 33 32 41 40 42 48
 0%
 20%
 40%
@@ -1345,9 +1348,9 @@ Model A: Winner
 Win Rate
 Figure 10:Pairwise win rates on the BCCO benchmark.Entry (i, j) is the percentage of evaluation
 tasks on which method i beats method j. Cells range from purple (row loses) to white (tie) to green (row
-wins). LimiX-2 wins the majority of tasks against every compared method, achieving win rates of 65%
-against TabFM and 67% against EXAONE Tabular. Its win rates reach 73–79% against the remaining
-tabular foundation models, including 79% against LimiX-16M, and 81–94% against tree-based and neural-
+wins). LimiX-2 wins the majority of tasks against every compared method, achieving win rates of 66%
+against TabFM and 71% against EXAONE Tabular. Its win rates reach 73–80% against the remaining
+tabular foundation models, including 80% against LimiX-16M, and 83–93% against tree-based and neural-
 network baselines, demonstrating broad predictive advantages across the benchmark.
 LimiX-2
 Mitra-v2
@@ -1504,7 +1507,7 @@ its model sizes remain far below those of modern large language models, keeping 
 experiments computationally manageable. This setting allows us to focus on model capacity as the
 primary scaling variable and ask a targeted question:under a fixed data-generation, optimization, and
 inference recipe, how does downstream performance scale with the number of trainable parameters?
-We evaluate LimiX-2 configurations ranging from 12.5M to 406.2M parameters and extrapolate the fitted
+We evaluate LimiX-2 configurations ranging from 12.5M to 406.22M parameters and extrapolate the fitted
 scaling trend toward the billion-parameter regime.
 6.1 Experimental Setup and Scaling Model
 For each evaluation series, let Ni denote the number of parameters in millions and Ei the observed Elo
@@ -1515,7 +1518,7 @@ Ei =α+βlog 2
 
 +ε i. (1)
 Here, α denotes the fitted Elo at 100M parameters, while β measures the expected Elo improvement from
-each doubling of model size.Both coefficients are estimated by ordinary least squares over the six model
+each doubling of model size. Both coefficients are estimated by ordinary least squares over the six model
 sizes for each evaluation series:
 bβ= ∑i(xi − ¯x)(Ei − ¯E)
 ∑i(xi − ¯x)2 , bα= ¯E− bβ ¯x,x i =log 2
@@ -1525,45 +1528,94 @@ bβ= ∑i(xi − ¯x)(Ei − ¯E)
 . (2)
 22
 
+We add LimiX-2 variants (12.5M–400M) to the comparison pool and recompute Elo for all benchmarks.
 Baselines are shown only for reference and are not included in the scaling-law fit. We report R2 and
 residual RMSE to characterize the goodness of fit.
 Table 8: Log-linear scaling fits. α is the fitted Elo at 100M parameters, and β is the Elo gained per
 parameter doubling.
-Evaluation taskα βR 2 RMSE
-TabArena 1863.88 34.68 0.9808 8.31
-TALENT classification 1427.25 22.16 0.9792 5.53
-TALENT regression 1545.12 18.26 0.9680 5.69
-BCCO classification 1295.86 11.24 0.9617 3.84
-BCCO regression 1795.89 30.06 0.9702 9.03
+Benchmark Taskα βR 2 RMSE
+TabArena Overall 1950.46 45.73 0.9570 16.60
+TALENT Classification 1434.61 26.37 0.9530 10.04
+TALENT Regression 1618.26 19.07 0.8848 11.79
+BCCO Classification 1304.28 16.76 0.9038 9.37
+BCCO Regression 1869.14 35.19 0.9128 18.64
 6.2 Scaling Results
-Across all five evaluation series, downstream performance follows a clear log-linear trend with model
-size. The fitted models achieve R2 values between 0.9617 and 0.9808, with residual RMSE ranging from
-3.84 to 9.03 Elo (Table 8). The consistently positive slopes indicate robust gains from increasing model
-capacity, while their different magnitudes reveal substantial task-dependent variation in the returns to
-scaling.
-Figure 12: Parameter scaling on TabArena. The solid line connects the observed LimiX-2 scale points,
+As shown in Figure 12, Figure 13, and Figure 14, downstream performance follows a clear log-linear trend
+with model size across all five evaluation series. The fitted models achieve R2 values between 0.8848 and
+0.9570, with residual RMSE ranging from 9.37 to 18.64 Elo (Table 8). The consistently positive slopes
+indicate robust gains from increasing model capacity, while their different magnitudes reveal substantial
+task-dependent variation in the returns to scaling.
+10M 20M 50M 100M 200M 400M 1B 2B
+Model parameters (log scale)
+1500
+1600
+1700
+1800
+1900
+2000
+2100
+2200Elo (higher is better)
+Overall
+Figure 12: Parameter scaling on the TabArena. The solid line connects the observed LimiX-2 scale points,
 while the dashed line shows the log-linear OLS fit extrapolated to 2B parameters.
-On TabArena, Elo increases from 1766 at 12.5M parameters to 1935 at 406.2M, yielding a gain of 169 Elo
-over a roughly 32.5× increase in model size. The fitted slope reaches 34.68 Elo per parameter doubling,
-the steepest among the five evaluation series. On TALENT, classification and regression improve by
-approximately 109 and 89 Elo, respectively, over the same range. The trend generalizes to the disjoint
-BCCO benchmark collection, where classification gains 56 Elo and regression gains 147 Elo. Notably,
-BCCO regression exhibits the second-largest scaling coefficient, at 30.06 Elo per doubling.
+On TabArena, Elo increases from 1823.47 at 12.5M parameters to 2069.00 at 406.22M, a gain of 245.53 Elo
+over a 32.5× increase in model size. The fitted slope is 45.73 Elo per parameter doubling, the steepest
+among the five evaluation series (Table 8). On TALENT, classification improves from 1344.73 to 1479.83
+(gain 135.10) and regression from 1546.28 to 1663.00 (gain 116.72). The trend generalizes to the disjoint
+BCCO benchmark collection, where classification improves from 1239.48 to 1328.80 (gain 89.32) and
+regression from 1736.19 to 1923.85 (gain 187.66). BCCO regression exhibits the second-largest scaling
+coefficient, at 35.19 Elo per doubling.
 Within the measured parameter range, LimiX-2 also compares favorably with existing structured-data
 foundation models at comparable model scales. These comparisons provide evidence of strong empirical
 parameter efficiency under the reported evaluation protocols, although differences in architectures,
 pretraining distributions, and training compute preclude attributing the gaps solely to model design.
-The extrapolated 2B results should be interpreted as forecasts rather than measured performance: larger
-models may enter different optimization or data regimes, and Elo scores also depend on the benchmark
-comparison pool. Nevertheless, the consistency of the scaling trends across three benchmark suites and
-both classification and regression supports a clear conclusion:model capacity is a robust and predictable
+The consistency of the scaling trends across three benchmark suites and both classification and regression
+supports a clear conclusion:model capacity is a robust and predictable scaling axis for LimiX-2 within
 23
 
-Figure 13: Parameter scaling on TALENT classification and regression.
-Figure 14: Parameter scaling on BCCO classification and regression.
-scaling axis for LimiX-2 within the regime studied. We observe no clear evidence of performance
-saturation up to 406.2M parameters, providing strong empirical motivation for extending LimiX-2 into
-the billion-parameter regime.
+10M 20M 50M 100M 200M 400M 1B 2B
+Model parameters (log scale)
+1200
+1250
+1300
+1350
+1400
+1450
+1500
+1550Elo (higher is better)
+Classification
+10M 20M 50M 100M 200M 400M 1B 2B
+Model parameters (log scale)
+1200
+1300
+1400
+1500
+1600
+1700Elo (higher is better)
+Regression
+Figure 13: Parameter scaling on the TALENT classification and regression.
+10M 20M 50M 100M 200M 400M 1B 2B
+Model parameters (log scale)
+1150
+1200
+1250
+1300
+1350
+1400Elo (higher is better)
+Classification
+10M 20M 50M 100M 200M 400M 1B 2B
+Model parameters (log scale)
+1400
+1500
+1600
+1700
+1800
+1900
+2000Elo (higher is better)
+Regression
+Figure 14: Parameter scaling on the BCCO classification and regression.
+the regime studied. We observe no clear evidence of performance saturation up to 406.22M parameters,
+providing strong empirical motivation for extending LimiX-2 into the billion-parameter regime.
 7 Conclusions
 In this report, we have advocated the development of Large Data Models (LDMs) and identified a
 key limitation of the prevailing Prior-Fitted Network (PFN) paradigm, which is the confinement to
@@ -1575,7 +1627,7 @@ instantiated this paradigm with LimiX-2, a transformer-based tabular foundation 
 representations, pretrained exclusively on synthetic data from an SCM-based generation engine. Without
 any task-specific training, LimiX-2 performs classification, regression, missing-value imputation, and
 causal inference in a single forward pass. The evaluation results on TabArena, TALENT, and BCCO reveal
-that Limix-2 outperform a wide range of tabular foundation models and dataset-specific models, and
+that LimiX-2 outperforms a wide range of tabular foundation models and dataset-specific models, and
 justify the superiority of CMNs.
 24
 
@@ -1646,8 +1698,6 @@ David Ha and J ¨urgen Schmidhuber. World models.arXiv preprint arXiv:1803.10122
 
 David E. Heckerman, Eric J. Horvitz, and Bharat N. Nathwani. Toward normative expert systems: Part i.
 the pathfinder project.Methods of Information in Medicine, 31(2):90–105, 1992.
-Dan Hendrycks and Kevin Gimpel. Gaussian error linear units (GELUs).arXiv preprint arXiv:1606.08415,
-2016. URLhttps://arxiv.org/abs/1606.08415.
 Noah Hollmann, Samuel M ¨uller, Katharina Eggensperger, and Frank Hutter. Tabpfn: A transformer
 that solves small tabular classification problems in a second. InThe Eleventh International Conference on
 Learning Representations, 2022.
@@ -1693,11 +1743,11 @@ Ken M. Nakanishi. Scalable-Softmax is superior for attention.arXiv preprint arXi
 10.48550/arXiv.2501.19399. URLhttps://arxiv.org/abs/2501.19399.
 Nums AI Inc. Causilo: A pretrained tabular foundation model for classification and regression. https:
 //github.com/nums-ai/causilo, 2026. GitHub repository.
-27
-
 Long Ouyang, Jeffrey Wu, Xu Jiang, Diogo Almeida, Carroll Wainwright, Pamela Mishkin, Chong Zhang,
 Sandhini Agarwal, Katarina Slama, Alex Ray, et al. Training language models to follow instructions
 with human feedback.Advances in neural information processing systems, 35:27730–27744, 2022.
+27
+
 Judea Pearl, Madelyn Glymour, and Nicholas P Jewell.Causal inference in statistics: A primer. John Wiley
 & Sons, 2016.
 Judea Pearl et al. Causality: models, reasoning, and inference.Econometric Theory, 19(675-685):46, 2003.
@@ -1744,13 +1794,13 @@ Chun Yuan, and Peng Cui. Limix-2m: Mitigating low-rank collapse and attention bo
 foundation models.arXiv preprint arXiv:2606.04485, 2026b.
 Han-Jia Ye, Si-Yang Liu, Hao-Run Cai, Qi-Le Zhou, and De-Chuan Zhan. A closer look at deep learning
 on tabular data.arXiv preprint arXiv:2407.00956, 2024. URLhttps://arxiv.org/abs/2407.00956v1.
-28
-
 Han-Jia Ye, Huai-Hong Yin, De-Chuan Zhan, and Wei-Lun Chao. Revisiting nearest neighbor for tabular
 data: A deep tabular baseline two decades later. InThe Thirteenth International Conference on Learning
 Representations, 2025.
 Yue Yu, Jie Chen, Tian Gao, and Mo Yu. DAG-GNN: DAG structure learning with graph neural networks.
 InProceedings of the 36th International Conference on Machine Learning, pp. 7154–7163, 2019.
+28
+
 Biao Zhang and Rico Sennrich. Root mean square layer normalization. InAdvances in Neural Information
 Processing Systems, 2019. URLhttps://arxiv.org/abs/1910.07467.
 Xiyuan Zhang, Danielle Maddix Robinson, Junming Yin, Nick Erickson, Abdul Fatir Ansari, Boran Han,

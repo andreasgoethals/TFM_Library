@@ -4,6 +4,13 @@ Human-readable log of library updates, **newest first**. Consuming projects
 pin a commit of this repo — read this to decide whether to update your pin.
 One line per change; one dated section per day.
 
+## 2026-11-20
+
+- Added Hog et al. on choosing synthetic table sizes and testing scaling prescriptions on held-out datasets.
+- Filed the November revisions of LimiX-2 and *TabPFN: One Model to Rule Them All?*. Updated the benchmark scores, capacity sweep and real-data predictive-interval results.
+
+- Refreshed the NVIDIA Kumo, TabPFN and TabPFN client implementation snapshots.
+
 ## 2026-11-18
 
 - Refreshed the registered implementations and external sources. Tracked changes include LimiX, TabDPT, TabICL, TabPFN, its client and extensions, and the official TabPFN documentation.

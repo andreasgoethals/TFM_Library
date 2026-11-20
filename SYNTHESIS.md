@@ -2,7 +2,7 @@
 
 A labelled table normally starts a training run. In a tabular foundation model, it can instead be part of the input: show a pretrained network some labelled rows and a new row, and it returns a prediction. The weights can stay fixed because the network has already practiced the task of learning from examples across many tables. What it practices matters. A model trained on smooth relationships may excel at interpolation and still miss a threshold, a time trend or a dependency tucked away in another table.
 
-This synthesis follows that idea across 76 papers. The historical table records when each version was filed. The thematic sections trace which methods later authors actually reused and which comparisons changed the interpretation of an earlier result. Numbers are attributed to the studies that measured them. Developer reports and independent evaluations are identified where that distinction affects a comparison. [Per-paper evidence and limitations](SUMMARIES.md)
+This synthesis follows that idea across 77 papers. The historical table records when each version was filed. The thematic sections trace which methods later authors actually reused and which comparisons changed the interpretation of an earlier result. Numbers are attributed to the studies that measured them. Developer reports and independent evaluations are identified where that distinction affects a comparison. [Per-paper evidence and limitations](SUMMARIES.md)
 
 **Contents**
 
@@ -60,7 +60,6 @@ The trunk runs from PFN theory (2021) through TabPFN v1 (2023) and v2 (2025) to 
 | 2025-10 | Zhang 2025 (Mitra) | Principled mixing of SCM and tree priors; ships in AutoGluon | TabPFN v2; TabICL priors |
 | 2025-10 | Wu 2025 (APT) | Adversarial generators adapt the prior during pretraining | TabPFN v1 prior |
 | 2025-11 | Robertson 2025 (Do-PFN) | Observational context to interventional prediction without a causal graph | SCM prior |
-| 2025-11 | Zhang 2025 (*TabPFN: One Model to Rule Them All?*) | Statistics-audience account of v2 as approximate Bayesian inference | TabPFN v2 |
 | 2025-11 | Bouadi 2025 (Orion-MSP) | Multi-scale sparse attention and memory between the three ICL stages | TabICL design |
 | 2025-11 | Zheng 2025 (*From Tables to Signals*) | Context kernel; spectral adaptivity widens with context size | Nagler 2023 |
 | 2025-11 | Zhang 2025 (LimiX) | Masked context-conditional pretraining for prediction, imputation and generation | SCM priors |
@@ -90,7 +89,6 @@ The trunk runs from PFN theory (2021) through TabPFN v1 (2023) and v2 (2025) to 
 | 2026-09 | Qu 2026 (TabICLv2) | Open model: new SCM prior, QASSMax, Muon; million-row scale | TabICL |
 | 2026-09 | Tao 2026 (Mitra-v2) | Same backbone, everything else changed; non-attribution declared; Apache-2.0 | Mitra |
 | 2026-09 | Xiaomi Team 2026 (Xiaomi-TabLDM) | First sparse MoE in a TFM; regression-first evaluation | TabICLv2 |
-| 2026-09 | Zhang 2026 (LimiX-2) | Persistent cells with target prediction plus masked-feature reconstruction | LimiX |
 | 2026-09 | Cho 2026 (Causilo) | Cell refinement across features and context before compression | TabICLv2 |
 | 2026-09 | Wang 2026 (LimiX-2M) | Localised scalar embeddings and sample-first attention in a small TFM | LimiX |
 | 2026-09 | Kong 2026 (TabFM) | Google's 408.7M row-compression model: Fourier cell embeddings, deep ICL predictor; frozen-weight ensembling and LLM program search | TabICL; TabICLv2; TabPFN-3 |
@@ -112,6 +110,9 @@ The trunk runs from PFN theory (2021) through TabPFN v1 (2023) and v2 (2025) to 
 | 2026-11 | Klötergens 2026 (*Do Tabular Foundation Models Agree with Themselves?*, v2; first released August) | Label-free marginalisation and factorisation consistency tests; each violation lower-bounds the distance to the data-generating distribution | Bayesian PPD reading |
 | 2026-11 | Hoo 2026 ([Weights & Caches](SUMMARIES.md#weights-caches-llms)) | Programmed weights and cache edits probe prediction mechanisms | nanoTabPFN and TabPFN-3.5 |
 | 2026-11 | Qu 2026 ([NVIDIA Kumo Tabular](SUMMARIES.md#nvidia-kumo-tabular)) | Three sizes compare speed and accuracy on eight suites | TabICLv2 reimplementation |
+| 2026-11 | Hog et al. ([Towards Reliable Scaling Laws](SUMMARIES.md#towards-reliable-scaling)) | Synthetic table size changes the best use of compute. Fits on few benchmarks overstate transfer. | nanoTabPFN, TabICL prior and TabArena |
+| 2026-11 | Zhang 2026 (LimiX-2, v2) | Persistent cells with target prediction plus masked-feature reconstruction | LimiX |
+| 2026-11 | Zhang 2025 (*TabPFN: One Model to Rule Them All?*, v3) | Statistical case studies and a calibration check on five real regression datasets | TabPFN v2 |
 
 ## Lineage diagram
 
@@ -144,7 +145,7 @@ The guarantee concerns an expectation under the task generator. A lower expected
 
 Most of the original design survives. A transformer without positional encodings is permutation-equivariant over rows. Training rows attend to each other while test rows attend only to training rows, so test predictions are conditionally independent. A bucketed "Riemann" output distribution handles regression and is the ancestor of the bar-distribution heads in TabPFN v2 and its successors. On 21 small OpenML binary tasks, the 2021 PFN reported the best mean ROC-AUC rank against tuned XGBoost and CatBoost and an ECE of 0.025 against XGBoost's 0.066 — at proof-of-concept scale (about 100 rows, at most 60 features, balanced binary targets). Calibration falls out of the objective rather than being added afterwards; later measurement qualifies how far that holds (see [Evaluation and reliability](#evaluation-and-reliability)).
 
-Müller 2025 (*The Future of Bayesian Prediction Is Prior-Fitted*) argues that PFNs are the future of Bayesian prediction while naming failure modes: nobody can state ex ante which datasets a prior covers; the original architecture cannot count duplicated evidence, a departure from Bayesian updating; and as n grows the prior's influence shrinks so tree-like inductive biases may win. Zhang 2025 (*TabPFN: One Model to Rule Them All?*) gives a statistics-audience account of TabPFN v2 as approximate Bayesian inference and reports strong out-of-the-box results in semi-supervised estimation, heterogeneous treatment effects and covariate shift, together with v2's limits (an MSE plateau around 10k rows, about 500 features, at most 10 native classes).
+Müller 2025 (*The Future of Bayesian Prediction Is Prior-Fitted*) argues that PFNs are the future of Bayesian prediction while naming failure modes: nobody can state ex ante which datasets a prior covers; the original architecture cannot count duplicated evidence, a departure from Bayesian updating; and as n grows the prior's influence shrinks so tree-like inductive biases may win. Zhang 2025 (*TabPFN: One Model to Rule Them All?*) gives a statistics-audience account of TabPFN v2 as approximate Bayesian inference and reports strong out-of-the-box results in semi-supervised estimation, heterogeneous treatment effects and covariate shift, together with v2's limits (an MSE plateau around 10k rows, about 500 features, at most 10 native classes). Its revised calibration study finds average coverage of 95.2% for nominal 95% predictive intervals across five regression datasets. Individual datasets range from 93.9% to 96.8%, so the average conceals undercoverage on two. [Zhang et al., Appendix D](SUMMARIES.md#one-model-to-rule)
 
 ### Three accounts that converge on locality
 
@@ -230,7 +231,9 @@ Before 2025, prior design was folklore: mix in tree generators for diversity. de
 
 Bouadi 2026 ([O'Prior](SUMMARIES.md#oprior)) supplies the first controlled study: architecture, optimiser, compute and evaluation fixed, only the synthetic task distribution varied, using nanoTabPFN with 40,000 datasets per condition. The same architecture reaches 0.576 TabArena ROC-AUC under the TabPFN v1 prior and improves monotonically as priors improve. **Structural mechanism diversity** is the strongest driver of transfer, with observational realism (marginal morphing, missingness mechanisms, target reshaping) and shift-aware stress adding complementary gains. The study is classification-only and small-scale. Wu 2025 ([APT](SUMMARIES.md#apt)) makes the prior **adaptive**: 12.5% of generators shift toward what the model currently handles badly, producing more diverse data — the same diversity O'Prior identifies, manufactured dynamically. On 35 small OpenML-CC18 datasets, without the filters TabPFN v1's headline used, it ranks 3.86 against tuned CatBoost's 4.03 at a fraction of the time, though it compares only with v1 and reports no calibration.
 
-The frontier priors moved the same way. TabICLv2's new SCM family (non-tree DAGs, eight function types, filtering of datasets an ExtraTrees model cannot beat) is its largest ablated gain. TabPFN-3 adds temporal, spatial, many-class and OOD components; TabPFN-3.5 retunes for high-cardinality, wide and grouped data; Mitra-v2's Hybrid SCM puts heterogeneous mechanisms within one task. Only O'Prior and TabICLv2 isolate the prior's contribution; the others change it alongside everything else.
+The size of each synthetic table also matters. Hog et al. vary row and feature limits alongside network size in more than 6,000 nanoTabPFN training runs. Larger compute budgets favour larger training tables, but synthetic validation loss and real classification metrics point to different allocations of parameters and data. Even a smooth curve on real datasets can mislead. On their 21-dataset pool, choosing configurations on just a few tasks systematically overstates performance on the next one. This qualifies the LimiX-2 capacity result. Measuring what larger networks gain under a fixed recipe answers only part of the question of how to spend more compute. [Hog et al.](SUMMARIES.md#towards-reliable-scaling)
+
+The frontier priors moved the same way. TabICLv2's new SCM family (non-tree DAGs, eight function types, filtering of datasets an ExtraTrees model cannot beat) is its largest ablated gain. TabPFN-3 adds temporal, spatial, many-class and OOD components; TabPFN-3.5 retunes for high-cardinality, wide and grouped data; Mitra-v2's Hybrid SCM puts heterogeneous mechanisms within one task. Of those comparisons, O'Prior and TabICLv2 isolate changes to the prior.
 
 ### Real data: continued pretraining, real-only pretraining and the asymmetry
 
