@@ -1,0 +1,2235 @@
+Robustness from the Prior
+Robustness from the Prior:
+Regression in Context from Contaminated Tables
+Lei Li
+LunarAI LLC, Newark, DE, USA
+Correspondence to:lei.li@lunarai.llc
+Abstract
+Tabular foundation models predict a new row
+from the rows of a table that they read as con-
+text. They are trained on synthetic tables with-
+out recording errors. We show that when a real
+table does contain errors, a predictor that is con-
+sistent for the distribution of the rows learns
+the distribution of the recorded outcomes, er-
+rors included. Its excess error then tends to a
+constant that is quadratic in the share of bad
+rows and linear in their size, and more rows
+do not remove it. With 4,000 context rows, the
+excess error of the released TabPFN-3.5 is 2%
+to 24% above this limit. We then put the errors
+into the prior: training continues on synthetic
+tables whose context rows are contaminated
+while the query targets stay clean. We prove
+that the target of this training weighs the clean
+and the contaminated reading of a context by
+their posterior probabilities, and that it pays
+on clean tasks only where errors are both hard
+to detect and consequential. For every filter
+followed by any predictor, some weight gives
+a target at least as good on clean and on con-
+taminated tasks from the prior, whereas a filter
+with a fixed cutoff has a cost on clean tables
+that never vanishes. We chose the recipe on 13
+regression tables and tested it on 25 others. On
+these new tables, 72 minutes of further train-
+ing on one GPU cut the error of TabPFN-3.5
+by 54% when a fifth of the context outcomes
+are off by 8 standard deviations, at a cost of
+1.4% on clean tables (at most 10% on any one),
+and over fifteen combinations of error share
+and size its worst loss against residual filters
+is 7.8%, against 9.6% to 23.1% for each fixed
+filter and 11.4% for an adaptive cutoff. On the
+first tables the cost on clean tables falls to 0.6%
+with 4,000 rows. The same training protects
+TabICLv2 and a diffusion model trained from
+Preprint, December 2026.
+scratch. For TabICLv2 a first recipe cost 6.7%
+on the new clean tables; a revised recipe, tested
+on 12 further tables, costs 0.3% there and cuts
+the error under the same errors by 55%.
+1 Introduction
+TabPFN (Hollmann et al., 2023, 2025) and TabICL (Qu
+et al., 2025, 2026) predict a new row of a table from its
+other rows without fitting any parameters. They are trained
+once, on millions of synthetic prediction tasks, and at test
+time they read the rows of a new table as context. Models
+of this kind now lead the TabArena benchmark (Erickson
+et al., 2025; J¨ager et al., 2026). The accepted explanation is
+Bayesian: training on tasks drawn from a prior makes the
+network approximate the posterior predictive distribution
+under that prior (M¨uller et al., 2022; Nagler, 2023).
+The priors in use describe clean data, in which every row of
+the context is a sample from the task at hand. Real tables are
+not like that. An outcome is typed with a misplaced decimal
+point, recorded in the wrong unit, or copied from the wrong
+patient.
+What does a model with a clean prior do with such a table?
+If it is consistent, it learns the errors: it reproduces, with
+enough rows, the conditional distribution of the rows it is
+given. When a share ε of the outcomes are wrong, that dis-
+tribution is the contaminated distribution of Huber (1964), a
+mixture of the clean distribution and that of the errors. The
+predictive distribution acquires satellites where the errors
+are, and its intervals widen until they cover them. Its regret
+in continuous ranked probability score on clean outcomes
+tends to ε2R
+(H−F) 2, where F and H are the distribution
+functions of a clean and of an erroneous outcome, a limit
+with no free parameter. The released TabPFN-3.5 and TabI-
+CLv2 approach it from above as the context grows from 64
+to 4,000 rows (Figure 1). On synthetic tables the predictive
+distribution of TabPFN-3.5 converges to the contaminated
+one; that of TabICLv2 is still on its way at 4,000 rows. More
+data does not help, because the model does with the data
+exactly what it was trained to do.
+The usual remedy is to filter the table before predicting. A
+1
+arXiv:2612.12150v1  [cs.LG]  7 Dec 2026
+
+Robustness from the Prior
+filter needs a cutoff, and the right cutoff depends on the
+size of the errors, which is unknown. A strict cutoff also
+removes clean rows from the tails, and we show that the
+resulting loss on clean tables does not shrink as the table
+grows.
+We study the other remedy, which is to put the errors into the
+prior. Training tasks are clean with probability 1−ρ . Oth-
+erwise the context rows pass through an error layer while
+the query targets stay clean, because the aim is to predict
+what a correctly recorded outcome would be. Nothing else
+changes, and for released models this is a short continu-
+ation of pretraining. The principle has precedents. Noisy
+examples in training protect transformers that learn linear re-
+gression in context (Cheng et al., 2024; Anwar et al., 2025).
+Contaminated observations in training give amortized pos-
+terior estimators for cognitive models a bounded influence
+function (Wu et al., 2024). For tabular foundation models
+three things were missing: an account of what the released
+models do under contamination, a theory of what the modi-
+fied prior buys and costs, and a comparison at current scale
+with the filters a practitioner would use.
+On the side of theory, Proposition 2 gives the limit of a
+predictor with a clean prior. Proposition 1 shows that the
+target of training under contamination weighs the two read-
+ings of a context by their posterior probabilities. Theorem 1
+gives its cost on clean tables as the product of two factors,
+how much the model doubts a clean table and how differ-
+ently it would predict if the table were contaminated, and
+Corollary 1 bounds that cost by log{1/(1−ρ)} and by the
+error probabilities of any test of clean against contaminated
+contexts. By Theorem 2, for every filter followed by any
+predictor some member of the trained family is at least as
+good on clean and on contaminated tasks from the prior at
+once. By Proposition 3, a filter with a fixed cutoff pays on
+clean tables at every context size.
+On the side of evidence, we apply the recipe to three ar-
+chitectures. The released weights of TabPFN-3.5 and TabI-
+CLv2 are trained further for 72 and 18 minutes on one
+GPU, and a diffusion model is trained from scratch with
+and without errors in its prior. We chose the recipe on
+the 13 regression tables of TabArena and tested it on 25
+held out tables of OpenML-CTR23, against criteria fixed
+in advance. On the new tables, with 256 context rows and
+a fifth of the outcomes off by 8 standard deviations, the
+trained TabPFN-3.5 has 0.460 times the error of the released
+one, lower on every table, and costs 1.4% on clean tables.
+Against the best of three filters chosen with knowledge of
+the errors, the trained model loses at most 7.8% on the new
+tables over fifteen combinations of share and size, each fixed
+filter loses 9.6% to 23.1% in its worst combination, and the
+adaptive cutoff of Gervini and Yohai (2002) 11.4%. Errors
+of unit and of decimal point, unseen in training, are handled;
+errors in the covariates, which were in the training prior, are
+not. For TabICLv2 a first recipe failed on the new clean
+tables; with its outcome scaling corrected it costs 0.3% on
+12 further held out tables.
+Section 2 places the work in the literature. Section 3 sets
+up tasks and contamination and states the theory. Section 4
+describes the training recipe and the three models. Section 5
+reports the experiments, and Section 6 discusses what they
+do and do not show. The appendix holds the proofs, numeri-
+cal checks of the theorems, experimental details and further
+tables.
+2 Related Work
+Tabular foundation models and their priors.M ¨uller et al.
+(2022) showed that transformers trained on tasks from a
+prior approximate the posterior predictive distribution. Na-
+gler (2023) and Wakayama and Suzuki (2026) give statisti-
+cal and generalization theory for this view, and Zhang et al.
+(2025) explain TabPFN in these terms for statisticians. The
+prior of TabPFN has changed with each version, from the
+second (Hollmann et al., 2025) through versions 2.5, 3 and
+3.5 (Grinsztajn et al., 2025, 2026; J ¨ager et al., 2026), and
+TabICLv2 brings a generator of its own (Qu et al., 2026). De-
+sired properties are obtained by changing the prior, adding
+temporal drift (Helli et al., 2024) or steering the generator
+toward tables on which the model is weak (Peroni et al.,
+2025), and continued pretraining of released weights does
+this cheaply (Garg et al., 2025; Kolberg et al., 2025). Clos-
+est to our subject, the prior of TabFM (Kong et al., 2026)
+randomizes label noise and missing entries together with the
+shape of the table. Its report does not say whether the noise
+reaches the query targets, and it does not test contaminated
+contexts.
+Contaminated contexts.Studies of released tabular models
+under label noise concern classification with flipped labels,
+and they conclude that the models are robust (Hu and Ghe-
+lichi, 2026; Qu et al., 2026). For regression with gross
+errors we find the opposite, and explain it. For transform-
+ers trained on linear regression tasks, Cheng et al. (2024)
+report that noise in the training prompts improves robust-
+ness to noisy demonstrations. Anwar et al. (2025) find that
+adversarial training protects against prompts built to hijack
+the prediction. Cao et al. (2026) study heavy tailed noise
+and Ma et al. (2025) shifts of the task distribution, ques-
+tions that differ from errors inside the context. Wu et al.
+(2024) add a contamination distribution to the simulator
+of an amortized posterior estimator and measure influence
+functions and breakdown points. Anomaly detection in con-
+text (Marszałek et al., 2026; Wei and Armanfard, 2026) and
+learned cleaning (Berti-Equille, 2026) address the bad rows
+themselves.
+2
+
+Robustness from the Prior
+Robust statistics.The gross error model is due to Huber
+(1964) and the influence function to Hampel (1974); Hampel
+et al. (1986) treat both together with the breakdown point.
+In practice, filters flag rows or single cells and pass the rest
+to a standard method, and Rousseeuw and Van den Bossche
+(2018) and Raymaekers and Rousseeuw (2026) develop the
+cellwise case. The Bayesian treatment of outliers has two
+classical forms. One models the outliers explicitly as a
+mixture (Box and Tiao, 1968). The other relies on heavy
+tails, under which the posterior ignores an observation that
+conflicts with the rest. Dawid (1973) and O’Hagan (1979)
+gave conditions for this, West (1984) applied them to linear
+regression, and Desgagn´e (2015) extended them to location
+and scale. Training under contamination is the first form,
+amortized.
+The gap.None of the work above describes what a tabular
+foundation model converges to when its context is contam-
+inated. None gives the cost and the optimality of a con-
+taminated prior for prediction in context, or compares such
+training with filters on real tables with 64 to 4,000 context
+rows.
+3 Setting and Theory
+3.1 Tasks, Contamination and the Training Target
+A task is indexed by a parameterθ with a prior density. Den-
+sities are taken with respect to dominating measures, which
+for θ may also count discrete choices such as a causal graph.
+Given θ, clean rows (Xi, Yi), with covariates Xi ∈R p and
+outcomes Yi ∈R q, are independent with a common distri-
+bution. Our experiments have q= 1 except in Section 5.6.
+A clean context of size k is Dk ={(X i, Yi)}i≤k, and the
+query (X ∗, Y ∗) is one more independent row. In a contami-
+nated task the predictor sees eDk ∼K γ(· |D k) in place of
+Dk. Here Kγ is a Markov kernel whose nuisance parameter
+γ has its own prior. The kernel is arbitrary: errors in out-
+comes or in covariates, of any size and rate. The query is
+never contaminated.
+Training tasks are clean with probability 1−ρ and contam-
+inated with probability ρ. Let C= ( eDk, X∗) be what the
+predictor sees, with eDk =D k in a clean task. Write m0
+and m1 for the densities of C in clean and in contaminated
+tasks, and q0(· |C) and q1(· |C) for the corresponding
+conditional distributions of Y ∗. The posterior probability
+that the context is clean is
+π0(C) = (1−ρ)m 0(C)
+(1−ρ)m 0(C) +ρ m 1(C) .
+Proposition 1(Training target).Let S be a scoring rule
+that is strictly proper on a class of distributions containing
+qρ(· |C) for almost every C, and let the expected score
+of qρ be finite. Among predictors with values in that class,
+the expected score under the training prior is minimized,
+uniquely up to null sets, by
+qρ(· |C) =π 0(C)q 0(· |C) +{1−π 0(C)}q 1(· |C).
+The target is a Bayesian model average: it predicts as if
+the context were clean with weight π0(C), the posterior
+probability of a clean context given the context itself, and as
+if it were contaminated otherwise. The network computes
+no posterior, and robustness enters only through ρ and Kγ.
+The three training losses used in this paper have this mini-
+mizer. They are the logarithmic score on a binned outcome
+(TabPFN-3.5), the pinball loss on a grid of quantiles, whose
+minimizer is the set of quantiles of qρ (TabICLv2), and de-
+noising score matching (the diffusion model; Appendix A).
+A trained network approximates qρ. The results below con-
+cern qρ and its counterpart q0 for a clean prior, as in Nagler
+(2023), and Section 5 examines how far the networks follow
+them.
+3.2 A Clean Prior Learns the Contaminated
+Distribution
+Take first a predictor trained on clean tasks only. Suppose
+that each context row is recorded correctly with probability
+1−ε and otherwise has its outcome replaced by an erroneous
+value, independently across rows. Let q= 1 , let F(t|x) =
+P(Y≤t|X=x) be the conditional distribution function
+of a clean outcome and H(t|x) that of an erroneous one.
+The rows of the context are then independent draws from a
+distribution with conditional distribution function
+G(t|x) = (1−ε)F(t|x) +ε H(t|x),
+the contaminated distribution (Huber, 1964). Nothing in the
+rows distinguishes it from a clean distribution with several
+modes. Under regularity conditions, a posterior predictive
+distribution is consistent for the distribution of the rows
+when it lies in the support of the prior (Schwartz, 1965), and
+otherwise concentrates on the member of the support closest
+to it in relative entropy (Kleijn and van der Vaart, 2006).
+The priors of TabPFN and TabICL mix many generators of
+structural causal models (Hollmann et al., 2025; Qu et al.,
+2026), so we take as hypothesis that the predictive distribu-
+tion function Qk(· |x) computed from k rows converges to
+the conditional distribution function of those rows. A distri-
+bution function Q with finite mean is scored at an outcomey
+by the continuous ranked probability score CRPS(Q, y) =R
+{Q(t)−1(y≤t)} 2 dt=E|W−y| − 1
+2 E|W−W ′|, with
+W , W ′ independent draws from Q (Gneiting and Raftery,
+2007).
+Proposition 2(A clean prior learns the contaminated distri-
+bution).Fix x, let F(· |x) and H(· |x) have finite means,
+and suppose that
+R
+{Qk(t|x)−G(t|x)} 2 dt→0 in
+3
+
+Robustness from the Prior
+probability as k→ ∞ . Let Y and Y ′ be independent with
+distribution function F(· |x) and independent of the con-
+text. Then the regret on clean outcomes, E[CRPS{Qk(· |
+x), Y} −CRPS{F(· |x), Y} |Q k], converges in probabil-
+ity to
+ε2
+Z
+{H(t|x)−F(t|x)} 2 dt.
+If an erroneous outcome is a clean one moved by +δ or
+−δ with equal probabilities, the limit is ε2{E|Y−Y ′ +
+δ| − 1
+4 E|Y−Y ′ + 2δ| − 3
+4 E|Y−Y ′|}; if it is always
+moved by +δ, it is ε2{E|Y−Y ′ +δ| −E|Y−Y ′|}. When δ
+exceeds the range ofF(· |x) these equal ε2{δ/2−3c(x)/2}
+and ε2{δ−2c(x)} , with c(x) = 1
+2 E|Y−Y ′| the expected
+score of F(· |x) itself, and in the first case, for continuous
+F(· |x) , the central interval of G(· |x) with nominal level
+1−α contains a clean outcome with probabilitymin{1,(1−
+α)/(1−ε)}.
+The proposition has three consequences. The damage is
+quadratic in the share of bad rows and linear in their size, so
+a few gross errors cost as much as many moderate ones. It
+does not depend on k: more rows bring the predictor closer
+to the contaminated distribution, not to the clean one. And
+it has no constant to fit: given the share and the size of
+the errors and the clean score, the limit is a number, which
+Section 5.2 compares with the released models.
+Errors with random signs keep the mean of F(· |x) and in-
+flate the variance; intervals of nominal level90% then cover
+clean outcomes almost always once ε reaches 10%. Gross
+errors in one direction move the median to the quantile of
+F(· |x) at level 1/{2(1−ε)} . Appendix B treats a para-
+metric clean prior, which fares worse, and the logarithmic
+score.
+3.3 The Price of Robustness on Clean Tables
+Now let the prior contain the errors. A distribution with a
+tenth of its mass in two distant satellites then has a small
+posterior probability π0 of being clean, and the target fol-
+lows q1, whose aim is the clean outcome. The question is
+what this costs when the table is in fact clean. A scoring
+rule S, smaller being better, is proper when its divergence
+dS(P, Q) =E{S(Q, Y)−S(P, Y)} , Y∼P , is nonnega-
+tive. The price of robustness at context sizek is the expected
+divergence on clean tasks, Rk(S) =E m0 dS(q0, qρ), where
+Em0 is the expectation over clean tasks and here and be-
+low qj stands for qj(· |C) : the excess score of qρ over q0
+when the context is clean, the premium of Anscombe (1960)
+for protection against errors. For the logarithmic score dS
+is the relative entropy. For the energy score ES(Q, y) =
+E∥W−y∥ − 1
+2 E∥W−W ′∥, with W and W ′ independent
+with distribution Q, which for one outcome is the CRPS,
+dS is half the energy distance D2 (Sz´ekely and Rizzo, 2013;
+Gneiting and Raftery, 2007). Put a=ρ/(1−ρ) , and write
+TVfor total variation.
+Theorem 1(Price of robustness).Let 0< ρ <1 , and let
+q0 and q1 have densities with respect to a common measure
+and, for the energy score, finite first moments, form0 almost
+everyC. Then, withπ 0 =π 0(C),
+Rk(ES) = 1
+2 Em0
+
+(1−π 0)2 D2(q0, q1)
+	
+,
+Rk(log)≤E m0 min
+
+−logπ 0,(1−π 0)KL(q0 ∥q 1)
+	
+,
+andR k(log)≥2E m0 {(1−π 0)2 TV2(q0, q1)}.
+The price is the expected product of two factors: the doubt
+{1−π 0(C)}2, the squared posterior probability that a clean
+context is contaminated, and a discrepancy between q0 and
+q1, the change in the prediction if it were. For the energy
+score this is an identity, and for the logarithmic score it holds
+from both sides, so a price is paid only where contamination
+is both hard to detect and consequential. Corollary 1 in
+Appendix A bounds the doubt by how well clean contexts
+can be told from contaminated ones. For every k and every
+kernel, Rk(log)≤log{1/(1−ρ)} , the bound of a Bayesian
+mixture with the clean model at prior weight 1−ρ (Cesa-
+Bianchi and Lugosi, 2006, Chapter 9), which cannot be
+improved for errors that look like a different clean task,
+such as a systematic shift (Remark 1). And if a test of clean
+against contaminated contexts has error probabilitiesαk and
+βk, then Rk(log)≤2{2a(α k +β k)}1/2: the price vanishes
+as fast as the errors become detectable, exponentially in k
+for gross errors in a location model (Example 1).
+3.4 Filters
+Consider one outcome whose clean conditional distribution
+function F(· |x) is continuous, with a location µ(x) such
+as the conditional mean. A residual filter with cutoff b
+keeps a row (x, y) when |y−µ(x)| ≤b . Let p(x) =
+P{|Y−µ(x)| ≤b|X=x} be the probability that a clean
+row at x is kept and eF(· |x) the conditional distribution
+function of a kept outcome. We grant the filter knowledge
+ofµ, the case most favorable to it.
+Proposition 3(A hard filter has a price that does not vanish).
+Suppose that the predictor fitted to the kept rows converges
+at x to eF(· |x) and that p(x)<1 . Then on clean data, in
+the limit, every prediction set of nominal level 1−α inside
+the kept range has coverage (1−α)p(x) , the regret in
+continuous ranked probability score is
+R
+{eF(t|x)−F(t|
+x)}2 dt >0 , and the regret in logarithmic score is infinite.
+None of these depends on the context size.
+The price of a hard filter is a bias of the clean predictive
+distribution, its truncation, which more rows cannot remove;
+the price of Theorem 1 vanishes with k when errors are
+4
+
+Robustness from the Prior
+detectable. The loss sits where the clean distribution has
+mass in the tails, that is, in skewed outcomes and in regions
+of high variance. The proposition makes a prediction that
+needs no knowledge of µ: on clean data, the coverage of a
+filtered predictor equals the coverage without the filter times
+the share of rows kept. For a filter on the outcome in front of
+the second version of TabPFN, the predicted coverages on
+the 13 tables at 64 and 256 rows are 0.852 and 0.859, and the
+observed ones 0.853 and 0.862 (Table 5). The opposite error
+is as costly: a cutoff above the size of the errors lets them
+pass, and the predictor learns the contaminated distribution
+of what passed. Where the cutoff should sit depends on the
+table.
+A filter and a model trained under contamination can be
+compared on two numbers: the expected energy score on
+clean tasks, r0, and on contaminated tasks, r1. Any filter
+followed by any predictor is one predictorQ.
+Theorem 2(Complete class).Let q0 and q1 have finite first
+moments for almost every C, let m0 and m1 be mutually
+absolutely continuous, and let Em0 D2(q0, q1)<∞ . For
+every predictor Q with finite risks there is a weight ρ∗ ∈
+[0,1]such thatr 0(qρ∗)≤r 0(Q)andr 1(qρ∗)≤r 1(Q).
+The weight ρ does for the trained model what the cutoff
+does for a filter, moving it along a tradeoff between clean
+and contaminated risk, but the curve traced by ρ is the
+frontier of what any procedure can achieve (Theorem 3).
+The statement concerns the kinds of error in the training
+prior, and the target qρ: a filter in front of a network that
+approximates its target well can still beat a network that
+approximatesq ρ poorly.
+Moderate errors.With of the order of
+√
+k bad rows, their
+bias is comparable to the sampling error (Rieder, 1994;
+Bickel, 1984). Every asymptotically linear estimator of a
+parametric model, a filter with a fixed cutoff included, buys
+less bias with clean variance at a fixed rate, and the trained
+target attains the best achievable risks (Theorems 4 and 6).
+4 Training with Errors in the Context
+The error layer.Training tables are synthetic, with one
+outcome, at most 16 covariates, 64 query rows and a context
+of 16 to 512 rows. With probability ρ the context passes
+through one of three kinds of error, chosen with equal prob-
+abilities. Row errors move the outcome in 2% to 40% of the
+rows by 3 to 20 robust standard deviations. In half of the
+tables all of them go in one direction, and otherwise their
+signs are random. Scattered errors move each outcome inde-
+pendently, with a probability drawn between 2% and 15%,
+by 3 to 12 robust standard deviations with a random sign.
+Covariate errors set one or two covariates in 2% to 15% of
+the rows to their mean plus or minus 4 to 8 standard devia-
+tions, or flip them when they are binary. Shares and sizes
+are drawn anew for each table, so the network is never told
+how many errors there are or how large. The clean tables
+come in equal parts from our own generator of structural
+causal models and from that released with TabICLv2.
+Three models.For TabPFN-3.5 (J ¨ager et al., 2026) we
+continue the pretraining of the released weights for 1,000
+steps of 8 tables with the loss of the original training and
+ρ= 0.7 . This takes 72 minutes on one GPU. For TabICLv2
+(Qu et al., 2026) we do the same for 4,000 steps of 32 tables
+with ρ= 0.35 , in 18 minutes. In 30% of its clean training
+tables the outcome is first given a heavy or skewed tail by
+a monotone transform, so that a long tail is not by itself
+read as a sign of errors. The outcome is scaled by the mean
+and standard deviation of the context, as in the released
+package. The third model is a diffusion model with 14.6
+million parameters, of the general kind of Kim et al. (2026).
+It reads a table cell by cell and samples the outcomes of a
+query row. We train it from scratch twice for 60,000 steps
+with the same settings, once with ρ= 0.4 and once with
+ρ= 0 . The pair isolates the effect of the prior from that of
+further training. Appendix F gives the details.
+5 Experiments
+5.1 Setup
+Tables and protocol.The development tables are the 13
+regression tasks of TabArena (Erickson et al., 2025), each
+with its first official split. The confirmation tables are the 25
+tasks of OpenML-CTR23 (Fischer et al., 2023) that remain
+when the ten sharing their source data with a TabArena
+table are removed (Table 10, which also describes their
+split). A third set of 12 tables from Grinsztajn et al. (2022)
+enters only at the end (Table 9). Contexts of 64 and 256
+rows are drawn five times from the training part, and on the
+development tables contexts of 1,000 and 4,000 rows are
+drawn three times. Every method sees the same contexts
+and is scored on the same test rows, at most 500 for each
+table. Tables with more than 16 covariates keep the 16 that
+are most correlated with the outcome in the training part.
+Errors are put into the context only. In the main conditions,
+10% or 20% of the context outcomes are moved by a fixed
+number of standard deviations of the clean outcome, with
+random signs unless stated otherwise. Gross errors have size
+8. These errors are of the kind the models were trained on,
+with sizes and shares inside the training ranges; Section 5.6
+adds kinds that were not.
+Baselines.Besides the released models, the baseline is a
+residual filter in front of TabPFN-3.5. Residuals are com-
+puted out of fold with the same model in five folds. Rows
+whose residual lies more than c robust standard deviations
+from the median are dropped, and the model predicts from
+the rest. We use c= 3.5 , 5 and 8, and the adaptive cutoff
+5
+
+Robustness from the Prior
+Figure 1.What errors in the context do to a model, before and after training with errors. (a) Excess error under 20% gross errors over
+the limit of Proposition 2, on the 7 tables with at least 4,000 rows. (b) Interquartile range of the predictive distribution relative to clean
+contexts; 256 rows, errors of 16 standard deviations, random signs; thin line: contaminated distribution of a normal outcome. (c) Shift of
+the predictive median at the covariates of a single row whose outcome is raised; 256 rows, median over tables.
+of Gervini and Yohai (2002), which compares the tail of the
+residuals with the normal one.
+Scores.Outcomes are scaled by the standard deviation of
+the training part and scored by the continuous ranked proba-
+bility score. For a pair of methods we report the geometric
+mean over tables of the ratio of mean scores, the number
+of tables won, and the p value of a signed rank test on the
+logarithms.
+Protocol.The criteria of success for each stage were fixed
+before its results (Appendix G). The recipe for TabICLv2
+was revised after the confirmation tables, on both sets, and
+tested on the last tables, which confirm TabPFN-3.5 a second
+time.
+5.2 Released Models Follow the Contaminated
+Distribution
+Proposition 2 predicts the excess error of a consistent pre-
+dictor from the share and the size of the errors and from its
+score on clean contexts. Figure 1(a) divides the observed
+excess, the mean score with errors minus the mean score on
+clean contexts, by this prediction. For TabPFN-3.5 under
+20% gross errors the ratio is 1.95, 1.31, 1.13 and 1.02 at
+64, 256, 1,000 and 4,000 rows. Over four combinations of
+share and size, the ratios at 4,000 rows lie between 1.02
+and 1.24 for TabPFN-3.5 and between 1.14 and 1.42 for
+TabICLv2 (Table 3). In score, both models approach the
+contaminated distribution from above. Agreement in score
+does not show convergence of the distribution; on synthetic
+tables with known F ,
+R
+(Qk −G) 2 falls at 4,000 rows to
+0.095 and 0.037 of
+R
+(F−G) 2 for TabPFN-3.5 and to 0.276
+and 0.188 for TabICLv2 (Table 4).
+The other panels look at the predictive distribution itself.
+With random signs, the released models widen their in-
+terquartile range by factors of 1.43 and 3.1 (TabPFN-3.5)
+and 1.92 and 4.3 (TabICLv2) when 10% and 20% of 256
+rows are wrong. This is more than the contaminated distribu-
+tion itself. At 4,000 rows, the intervals of TabPFN-3.5 with
+nominal level 90% cover 0.977 and 0.996 of the clean test
+outcomes, where the proposition gives one. After a single
+bad row, TabICLv2 ignores a gross error, while TabPFN-3.5
+follows it at that row’s covariates (8.70 standard deviations
+for an error of 48).
+The models trained with errors stay at a fraction of the limit,
+0.07 and 0.04 of it for TabPFN-3.5 at 256 and 4,000 rows.
+Their interquartile range grows by factors of 1.15 and 1.23
+at 20% bad rows, less than the contaminated distribution
+itself. The diffusion model trained with errors keeps its
+range up to 20% bad rows, the largest share in its training
+prior (factor 1.17). Beyond it the range gives way (2.6 at
+30%).
+5.3 Main Results
+Table 1 gives the main comparison. At 256 rows the score of
+the released TabPFN-3.5 rises by 29% and 96% when 10%
+and 20% of the outcomes are off by 8 standard deviations,
+and that of TabICLv2 by 38% and 109%. After training with
+errors the increases are 3% and 6% for TabPFN-3.5 and 8%
+and 13% for TabICLv2. Against its released version, the
+trained TabPFN-3.5 is 18% and 45% better under the two
+conditions, on 13 of 13 tables each, and the pattern at 64
+rows is the same (coverage in Table 19).
+Training has a cost on clean tables. At 256 rows the trained
+6
+
+Robustness from the Prior
+Table 1.Error index on the 13 TabArena regression tables (released TabICLv2 on clean contexts = 100, lower is better). Columns 10%
+and 20%: share of context outcomes moved by 8 standard deviations; last two columns: 10% moved by 3 standard deviations, with
+random signs and all in one direction.
+256 context rows 64 context rows
+Clean10% 20% 10%at 3 one way Clean10% 20% 10%at 3 one way
+TabICLv2 100.0 138.3 209.1 116.4 121.9 100.0 188.4 286.6 127.7 131.0
+trained without errors 101.1 134.2 202.3 116.6 121.7 97.6 138.1 212.8 115.2 117.1
+trained with errors 101.1 108.8 114.4 107.5 107.8 97.7 105.5 115.5 106.8 107.3
+TabPFN-3.5 96.6 124.4 189.5 110.4 116.5 98.0 125.2 192.0 112.6 114.8
+filter at 3.5 102.4 101.4 102.5 104.8 103.2 106.4 103.4 106.0 106.9 106.9
+filter at 5 100.3 99.7 101.4 102.2 103.2 104.1 101.9 119.8 109.3 109.5
+filter at 8 99.5 100.1 114.2 104.0 107.4 100.4 108.2 164.8 110.0 112.5
+trained with errors 98.9 101.8 104.5 101.9 102.5 99.3 103.1 109.0 107.5 106.4
+Figure 2.Error relative to the best of four choices made with
+knowledge of the errors (TabPFN-3.5 with no filter and with filters
+at 3.5, 5 and 8), when 20% of the context outcomes are off by the
+size on the horizontal axis.
+TabPFN-3.5 is 2.4% worse than the released one, on 11 of
+13 tables ( p= 0.005 ), and the trained TabICLv2 is 1.1%
+worse (p= 0.013 ). Per table, TabPFN-3.5 pays 0.7% at the
+median and 24% at worst, on diamonds, where the filters
+at 3.5 and 5 pay 45% and 40% (Table 20). At 64 rows the
+ratios to the released models are 1.014 ( p= 0.635 ) and
+0.977 (p= 0.010 ): the trained TabICLv2 is the better one
+there.
+Tables held out from every choice.On the 25 confirmation
+tables at 256 rows, the trained TabPFN-3.5 has 0.722 and
+0.460 times the error of the released model under 10% and
+20% gross errors, lower on every table, and costs 1.4% on
+clean tables (at most 10%), against 9.5% and 6.9% (at most
+91% and 80%) for the filters at 3.5 and 5. The first recipe
+for TabICLv2 cost 6.7% on clean tables, more than the 3%
+we had allowed, because a robust scaling made long tails
+look like gross errors; the scaling of the released package
+brings the cost over both sets from 5.1% to 2.0% (Table 12).
+On the 12 last tables the revised TabICLv2 costs 0.3% on
+clean tables and has 0.657 and 0.452 times the error of the
+released model under 10% and 20% gross errors, lower on
+12 of them; the trained TabPFN-3.5 reaches 0.633 and 0.398
+there, at a cost of 1.8%. Of the seven criteria fixed for the
+confirmation tables, six held, and all three of those for the
+last tables (Appendix G).
+The gain comes from the errors in the prior.Twins of the
+trained TabPFN-3.5 and TabICLv2 saw the same synthetic
+tables in the same order with the error layer switched off.
+Under 10% and 20% gross errors at 256 rows the twin of
+TabPFN-3.5 has 0.996 and 0.970 times the error of the re-
+leased model on the confirmation tables (1.030 and 1.034 on
+the development tables); on the development tables the twin
+of TabICLv2 has 0.970 and 0.968, against 0.787 and 0.547
+for its run with errors. The clean cost of the TabPFN-3.5
+twin, 1.1% and 0.4% on the two sets, is about half that of
+the trained model. The diffusion model was trained from
+scratch; its twin with errors in the prior has 21% lower error
+under 10% gross errors than the twin without, on 13 of 13
+tables, and the two are equal on clean tables (ratio 0.997,
+p= 0.685).
+Against filters.A residual filter in front of TabPFN-3.5 re-
+moves gross errors as well as training does. At 256 rows the
+filters at 3.5 and 5 are 1.9% and 3.1% ahead of the trained
+model under 20% gross errors (p= 0.040 and 0.005). They
+pay for it on clean tables, where they cost 6.0% and 3.8%
+against 2.4% for training. The lenient filter at 8 is 9% be-
+hind the trained model when a fifth of the rows are wrong.
+The adaptive cutoff removes gross errors as well but costs
+most on clean tables, 11.2% on the confirmation tables and
+10.1% at 4,000 rows, since its normal reference reads heavy
+residual tails as errors.
+7
+
+Robustness from the Prior
+5.4 Which Filter?
+The gross errors of Table 1 all have size 8, which flatters any
+filter whose cutoff lies below 8. We therefore varied the size
+from 2 to 20 standard deviations at shares of 10% and 20%.
+In each of the fifteen settings, we call the best of TabPFN-3.5
+with no filter and with the three filters the oracle: the choice
+one would make knowing the errors. Figure 2 and Table 14
+show the error of each fixed choice relative to the oracle.
+Every fixed choice loses somewhere. Without a filter the
+worst case is a factor of 3.40 at 256 rows. The filter at 3.5
+is safe against errors of every size and loses 6.2% on clean
+tables. Among the filters, the one at 8 costs least on clean
+tables, and it loses 20.1% when a fifth of the outcomes are
+off by 4 standard deviations, below its cutoff. The filter at
+5 is the best compromise at 256 rows, with a worst case
+of 5.3%, and 17.4% at 64 rows. The trained model has no
+cutoff. Its worst case is 4.8% at 256 rows and 10.0% at
+64 rows, level with the best fixed filter at each size. When
+a fifth of 64 rows are off by 2 to 4 standard deviations,
+it is ahead of every filter, in the moderate regime where
+Section 3 shows that a fixed cutoff cannot do well. On the
+confirmation tables at 256 rows the worst cases of no filter
+and of the filters at 3.5, 5 and 8 are 4.072, 1.096, 1.102
+and 1.231, that of the adaptive cutoff 1.114, and that of the
+trained model 1.078, the smallest of the six.
+5.5 Large Contexts
+The models were trained with contexts of at most 512 rows;
+Table 15 tests them at 1,000 and 4,000 rows on the tables
+that have that many. The released models are damaged as
+much as at 256 rows, and the gain from training carries
+over. The trained TabPFN-3.5 is at 0.794 and 0.530 of the
+released one at 1,000 rows and at 0.784 and 0.511 at 4,000
+rows, on every table. Its cost on clean tables falls to 0.9%
+and 0.6%, as Corollary 1 leads one to expect when errors
+become easier to tell from clean data. The cost of the filters
+stays where it was, at 4.6% and 7.2% at 4,000 rows, as
+Proposition 3 says.
+The trained TabICLv2 keeps its gain at these sizes, at 0.575
+of the released model under 20% gross errors. Its cost
+on clean tables, however, grows with the context, from
+1.2% at 256 rows to 1.9% at 4,000 on the same 7 tables
+(Table 16). The theory predicts the opposite for the target, so
+here the network does not follow its target; further training
+on contexts of up to 2,048 rows did not change this (run S2b
+in Table 12). TabPFN-3.5 does not show this.
+5.6 Other Settings, and Where Protection Ends
+Several outcomes.A model for one outcome predicts sev-
+eral by chaining (Spyromitros-Xioufis et al., 2016). Errors
+in single cells then enter every later link as errors in co-
+variates. On nine tables with 3 to 12 outcomes (Table 17),
+the chain of released TabPFN-3.5 models loses 23% and
+99% in energy score under errors in 10% of the rows and
+of the cells, and the chain of trained models 7% and 7%.
+It is level with the best cell filter under errors (ratios 0.980
+and 0.991) and 7% ahead of it on clean tables (8 of 9 tables,
+p= 0.020).
+Errors of other kinds.Four conditions were scored only
+after development: 5% of outcomes in the wrong unit (mul-
+tiplied or divided by 2.2), 3% with a misplaced decimal
+point, 10% of rows with a gross error in the main covariate,
+and 5% of covariate cells off by 6 standard deviations. Un-
+der the multiplicative errors, which were not in the training
+prior, the trained TabPFN-3.5 is at 0.990 and 0.960 of the
+released one at 256 rows ( p= 0.414 and 0.033), and the
+trained TabICLv2 at 0.964 and 0.880. Covariate errors were
+in the training prior, yet the model gained nothing against
+them. Its ratios are 1.025 and 1.027, equal to its cost on
+clean tables (Table 18).
+Where protection ends.When all errors go in one direction,
+the released models are biased, by 0.37 and 0.52 standard
+deviations when 30% of 256 rows are raised by 16. Training
+reduces the bias as far as its prior went. Two TabICLv2 runs
+differ only in their row errors: at most 20% of the rows with
+random signs in one, up to40% in the other, in one direction
+half of the time. Their biases at 40% bad rows are 1.24 and
+0.08. The breakdown point of a trained model is set by its
+prior.
+6 Discussion
+Gross errors in the context raise the error of the released
+models by 29% to 109% at 256 rows (Table 1), and a longer
+context makes them reproduce the errors more faithfully
+(Figure 1). Robustness has to be built into the training prior,
+as a model of how the recorded data differ from the data
+to be predicted. Once built in, TabPFN-3.5 learned it in 72
+minutes.
+A well chosen residual filter removes gross errors about as
+well as training, but its cutoff has to be chosen, its clean cost
+stays at 4.6% to 7.2% at 4,000 rows against 0.6%, a cutoff
+chosen from the data costs more, and it needs six forward
+passes. The theory gives each filter a weight whose target
+matches or beats it under the prior, and the networks reach
+parity with the best filter.
+Protection reaches roughly as far as the training prior, in the
+share of bad rows and in their kind. Multiplicative errors
+were covered by a prior that had none, and covariate errors
+were not covered by a prior that had them.
+8
+
+Robustness from the Prior
+Impact Statement
+This paper presents work whose goal is to advance the field
+of machine learning. A predictor that tolerates recording
+errors may be applied to data from medicine and other fields
+where tables are small and errors are common. The same
+tolerance could hide problems of data quality that ought
+to be corrected at the source. A model of this kind should
+accompany the inspection of the data, not replace it.
+AI Disclosure Statement
+Generative AI was used substantively in this work. A large
+language model assistant (Claude, Anthropic) was used to
+develop the theoretical results and to draft their proofs, and
+to design the experiments. It wrote the code for the train-
+ing, the synthetic prior, the baselines and the evaluation,
+ran and analyzed the experiments, searched the literature,
+and drafted and edited the manuscript. Verification so far
+consists of four checks. The closed forms of the theoretical
+results were checked by numerical integration and simula-
+tion, as reported in the appendix. The criteria of success for
+each experiment were written down before its results were
+seen. Every number in the text and tables is generated from
+the result files by a script. Every reference was checked
+against its arXiv or publisher record for authors, title and
+venue.
+References
+F. J. Anscombe. Rejection of outliers.Technometrics, 2(2):
+123–147, 1960.
+Usman Anwar, Johannes von Oswald, Louis Kirsch, David
+Krueger, and Spencer Frei. Understanding in-context
+learning of linear models in transformers through an ad-
+versarial lens.Transactions on Machine Learning Re-
+search, 2025.
+Laure Berti-Equille. Model-aware data cleaning for tabular
+foundation models.arXiv preprint arXiv:2604.25154,
+2026.
+Peter J. Bickel. Parametric robustness: small biases can
+be worthwhile.The Annals of Statistics, 12(3):864–879,
+1984.
+St´ephane Bonhomme and Martin Weidner. Minimizing
+sensitivity to model misspecification.Quantitative Eco-
+nomics, 13(3):907–954, 2022.
+George E. P. Box and George C. Tiao. A Bayesian approach
+to some outlier problems.Biometrika, 55(1):119–129,
+1968.
+Hoang T. H. Cao, Hai D. V . Trinh, Tho Quan, and Lan V .
+Truong. Transformers learn robust in-context regres-
+sion under distributional uncertainty.arXiv preprint
+arXiv:2603.18564, 2026.
+Nicol`o Cesa-Bianchi and G´abor Lugosi.Prediction, Learn-
+ing, and Games. Cambridge University Press, Cambridge,
+2006.
+Chen Cheng, Xinzhi Yu, Haodong Wen, Jingsong Sun,
+Guanzhang Yue, Yihao Zhang, and Zeming Wei. Ex-
+ploring the robustness of in-context learning with noisy
+labels.arXiv preprint arXiv:2404.18191, 2024.
+A. Philip Dawid. Posterior expectations for large observa-
+tions.Biometrika, 60(3):664–667, 1973.
+Alain Desgagn´e. Robustness to outliers in location-scale
+parameter model using log-regularly varying distributions.
+The Annals of Statistics, 43(4):1568–1595, 2015.
+David L. Donoho, Richard C. Liu, and Brenda MacGibbon.
+Minimax risk over hyperrectangles, and implications.The
+Annals of Statistics, 18(3):1416–1437, 1990.
+Nick Erickson, Lennart Purucker, Andrej Tschalzev, David
+Holzm¨uller, Prateek Desai, David Salinas, and Frank
+Hutter. TabArena: A living benchmark for machine learn-
+ing on tabular data. InAdvances in Neural Information
+Processing Systems 38, Datasets and Benchmarks Track,
+2025.
+Sebastian Felix Fischer, Liana Harutyunyan, Matthias
+Feurer, and Bernd Bischl. OpenML-CTR23 – a curated
+tabular regression benchmarking suite. InAutoML Con-
+ference 2023 (Workshop Track), 2023.
+Anurag Garg, Muhammad Ali, Noah Hollmann, Lennart
+Purucker, Samuel M ¨uller, and Frank Hutter. Real-
+TabPFN: Improving tabular foundation models via con-
+tinued pre-training with real-world data.arXiv preprint
+arXiv:2507.03971, 2025.
+Daniel Gervini and V ´ıctor J. Yohai. A class of robust
+and fully efficient regression estimators.The Annals
+of Statistics, 30(2):583–616, 2002. doi: 10.1214/aos/
+1021379866.
+Tilmann Gneiting and Adrian E. Raftery. Strictly proper
+scoring rules, prediction, and estimation.Journal of
+the American Statistical Association, 102(477):359–378,
+2007.
+L´eo Grinsztajn, Edouard Oyallon, and Ga ¨el Varoquaux.
+Why do tree-based models still outperform deep learning
+on typical tabular data? InAdvances in Neural Infor-
+mation Processing Systems 35, Track on Datasets and
+Benchmarks, 2022.
+9
+
+Robustness from the Prior
+L´eo Grinsztajn, Klemens Fl ¨oge, Oscar Key, Felix Birkel,
+Philipp Jund, et al. TabPFN-3: Technical report.arXiv
+preprint arXiv:2605.13986, 2026.
+L´eo Grinsztajn et al. TabPFN-2.5: Advancing the state
+of the art in tabular foundation models.arXiv preprint
+arXiv:2511.08667, 2025.
+Frank R. Hampel. The influence curve and its role in robust
+estimation.Journal of the American Statistical Associa-
+tion, 69(346):383–393, 1974.
+Frank R. Hampel, Elvezio M. Ronchetti, Peter J. Rousseeuw,
+and Werner A. Stahel.Robust Statistics: The Approach
+Based on Influence Functions. Wiley, New York, 1986.
+Kai Helli, David Schnurr, Noah Hollmann, Samuel M¨uller,
+and Frank Hutter. Drift-resilient TabPFN: In-context
+learning temporal distribution shifts on tabular data. In
+Advances in Neural Information Processing Systems 37,
+2024.
+Nils Lid Hjort. The exact amount of t-ness that the normal
+model can tolerate.Journal of the American Statistical
+Association, 89(426):665–675, 1994.
+Noah Hollmann, Samuel M¨uller, Katharina Eggensperger,
+and Frank Hutter. TabPFN: A transformer that solves
+small tabular classification problems in a second. In
+International Conference on Learning Representations,
+2023.
+Noah Hollmann, Samuel M¨uller, Lennart Purucker, Arjun
+Krishnakumar, Max K ¨orfer, Shi Bin Hoo, Robin Tibor
+Schirrmeister, and Frank Hutter. Accurate predictions on
+small data with a tabular foundation model.Nature, 637:
+319–326, 2025.
+James Hu and Mahdi Ghelichi. Noise immunity in in-
+context tabular learning: An empirical robustness anal-
+ysis of TabPFN’s attention mechanisms.arXiv preprint
+arXiv:2604.04868, 2026.
+Peter J. Huber. Robust estimation of a location parame-
+ter.The Annals of Mathematical Statistics, 35(1):73–101,
+1964.
+Benjamin J ¨ager, Nick Erickson, L ´eo Grinsztajn, et al.
+TabPFN-3.5: Technical report.arXiv preprint
+arXiv:2609.17895, 2026.
+Tero Karras, Miika Aittala, Timo Aila, and Samuli Laine.
+Elucidating the design space of diffusion-based genera-
+tive models. InAdvances in Neural Information Process-
+ing Systems 35, 2022.
+Jayoung Kim, Sanghyun Hong, and Noseong Park. TabMo-
+saic: Unified in-context diffusion for tabular generative
+tasks.arXiv preprint arXiv:2610.15699, 2026.
+Bas J. K. Kleijn and Aad W. van der Vaart. Misspecification
+in infinite-dimensional Bayesian statistics.The Annals of
+Statistics, 34(2):837–877, 2006.
+Christopher Kolberg, Jules Kreuer, Jonas Huurdeman, Sofi-
+ane Ouaari, Katharina Eggensperger, and Nico Pfeifer.
+TabPFN-Wide: Continued pre-training for extreme fea-
+ture counts.arXiv preprint arXiv:2510.06162, 2025.
+Weihao Kong, Erez Louidor Ilan, Shuxin Nie, Taman
+Narayan, Rajat Sen, Yichen Zhou, Deqing Fu, Samet
+Oymak, and Abhimanyu Das. TabFM: A zero-shot
+foundation model for tabular data.arXiv preprint
+arXiv:2609.37959, 2026.
+Tianyi Ma, Tengyao Wang, and Richard J. Samworth. Opti-
+mal in-context adaptivity and distributional robustness of
+Transformers.arXiv preprint arXiv:2510.23254, 2025.
+Patryk Marszałek, Tomasz Ku´smierczyk, and Marek ´Smieja.
+TACTIC for navigating the unknown: Tabular anomaly
+detection via in-context inference.arXiv preprint
+arXiv:2603.14171, 2026.
+Samuel M¨uller, Noah Hollmann, Sebastian Pineda Arango,
+Josif Grabocka, and Frank Hutter. Transformers can
+do Bayesian inference. InInternational Conference on
+Learning Representations, 2022.
+Thomas Nagler. Statistical foundations of prior-data fitted
+networks. InProceedings of the 40th International Con-
+ference on Machine Learning, volume 202 ofProceed-
+ings of Machine Learning Research, pages 25660–25676,
+2023.
+Anthony O’Hagan. On outlier rejection phenomena in Bayes
+inference.Journal of the Royal Statistical Society, Series
+B, 41(3):358–367, 1979.
+Matthew Peroni, Franck Le, and Vadim Sheinin. Robust tab-
+ular foundation models.arXiv preprint arXiv:2512.03307,
+2025.
+Jingang Qu, David Holzm¨uller, Ga¨el Varoquaux, and Marine
+Le Morvan. TabICL: A tabular foundation model for in-
+context learning on large data. InProceedings of the 42nd
+International Conference on Machine Learning, volume
+267 ofProceedings of Machine Learning Research, pages
+50817–50847, 2025.
+Jingang Qu, David Holzm¨uller, Ga¨el Varoquaux, and Ma-
+rine Le Morvan. TabICLv2: A better, faster, scalable, and
+open tabular foundation model. InProceedings of the
+43rd International Conference on Machine Learning, vol-
+ume 306 ofProceedings of Machine Learning Research,
+2026.
+10
+
+Robustness from the Prior
+Jakob Raymaekers and Peter J. Rousseeuw. Challenges of
+cellwise outliers.Econometrics and Statistics, 38:6–25,
+2026.
+Helmut Rieder.Robust Asymptotic Statistics. Springer, New
+York, 1994.
+Peter J. Rousseeuw and Wannes Van den Bossche. Detect-
+ing deviating data cells.Technometrics, 60(2):135–145,
+2018.
+Lorraine Schwartz. On Bayes procedures.Zeitschrift f ¨ur
+Wahrscheinlichkeitstheorie und Verwandte Gebiete, 4(1):
+10–26, 1965.
+Dino Sejdinovic, Bharath Sriperumbudur, Arthur Gretton,
+and Kenji Fukumizu. Equivalence of distance-based and
+RKHS-based statistics in hypothesis testing.The Annals
+of Statistics, 41(5):2263–2291, 2013.
+Eleftherios Spyromitros-Xioufis, Grigorios Tsoumakas,
+William Groves, and Ioannis Vlahavas. Multi-target re-
+gression via input space expansion: treating targets as
+inputs.Machine Learning, 104(1):55–98, 2016.
+G´abor J. Sz´ekely and Maria L. Rizzo. Energy statistics: A
+class of statistics based on distances.Journal of Statistical
+Planning and Inference, 143(8):1249–1272, 2013.
+Alexandre B. Tsybakov.Introduction to Nonparametric
+Estimation. Springer, New York, 2009.
+Aad W. van der Vaart.Asymptotic Statistics. Cambridge
+University Press, 1998.
+Pascal Vincent. A connection between score matching
+and denoising autoencoders.Neural Computation, 23
+(7):1661–1674, 2011.
+Tomoya Wakayama and Taiji Suzuki. In-context learning
+is provably Bayesian inference: A generalization theory
+for meta-learning. InProceedings of the 43rd Interna-
+tional Conference on Machine Learning, volume 306
+ofProceedings of Machine Learning Research, pages
+124318–124351, 2026.
+Jack Yi Wei and Narges Armanfard. ICLAD: In-context
+learning for unified tabular anomaly detection across su-
+pervision regimes.arXiv preprint arXiv:2603.19497,
+2026.
+Mike West. Outlier models and prior distributions in
+Bayesian linear regression.Journal of the Royal Sta-
+tistical Society, Series B, 46(3):431–439, 1984.
+Yufei Wu, Stefan T. Radev, and Francis Tuerlinckx.
+Testing and improving the robustness of amortized
+Bayesian inference for cognitive models.arXiv preprint
+arXiv:2412.20586, 2024.
+Qiong Zhang, Yan Shuo Tan, Qinglong Tian, and Pengfei
+Li. TabPFN: One model to rule them all?arXiv preprint
+arXiv:2505.20003, 2025.
+11
+
+Robustness from the Prior
+A The Training Target and the Price of Robustness
+This appendix proves the results of Section 3 and states the further results to which that section refers. Under the training
+prior the context C has density mρ = (1−ρ)m 0 +ρ m 1, and we write a=ρ/(1−ρ) and L(C) =m 1(C)/m0(C), so
+thatπ 0(C) = 1/{1 +aL(C)}.
+Lemma 1.For almost everyCunderm ρ,q ρ(y|C) =π 0(C)q 0(y|C) +{1−π 0(C)}q 1(y|C).
+Proof.m ρ(C)q ρ(y|C) = (1−ρ)m 0(C)q 0(y|C) +ρ m 1(C)q 1(y|C); divide bym ρ(C).
+Proof of Proposition 1. Conditionally on C, the query outcome Y ∗ has density qρ(· |C) under the training prior, and the
+scoring rule is strictly proper, so qρ minimizes the expected score, uniquely up to null sets. Lemma 1 gives the form of
+qρ.
+The three training losses of Section 4 fit the proposition as follows. The negative logarithm of the predicted probability of
+the bin that contains the outcome is the logarithmic score of the binned distribution, and its minimizer is qρ binned. The
+pinball loss at level u is minimized by the quantile of qρ at level u, and twice its average over a fine grid of levels is the
+continuous ranked probability score up to discretization. For a conditional diffusion model, the minimizer of the denoising
+objective at each noise level is the score of qρ(· |C) convolved with the noise kernel, by the identity of Vincent (2011)
+applied conditionally onC. The reverse process therefore samples fromq ρ(· |C).
+Proof of Theorem 1. Fix C with m0(C)>0 and write qj for qj(· |C) and π0 for π0(C), so that π0 >0 . By Lemma 1,
+qρ −q 0 = (1−π 0)(q1 −q 0).
+Energy score.For Y∼P , expanding the definition gives dES(P, Q) =E{ES(Q, Y)−ES(P, Y)}= 1
+2 D2(P, Q) when
+P and Q have finite first moments. The energy distance is a quadratic form in the signed measure P−Q , D2(P, Q) =
+−
+RR
+∥u−v∥d(P−Q)(u)d(P−Q)(v) , so D2(q0, qρ) = (1−π 0)2D2(q0, q1). Taking the expectation under m0 gives
+the identity.
+Logarithmic score.Here dS(q0, qρ) = KL(q 0 ∥q ρ). Since qρ ≥π 0q0, log(q0/qρ)≤ −logπ 0 wherever q0 >0 ,
+and integrating against q0 gives KL(q0∥qρ)≤ −logπ 0 <∞ . Convexity of Q7→KL(P∥Q) gives KL(q0∥qρ)≤
+π0KL(q0∥q0) + (1−π 0)KL(q0∥q1) = (1−π 0)KL(q0∥q1). For the lower bound, the inequality of Pinsker gives
+KL(q0∥qρ)≥2TV 2(q0, qρ), and TV(q0, qρ) = (1−π 0)TV(q0, q1) by the first display. Taking expectations under
+m0 completes the proof.
+LetA k =
+R √m0m1 be the Hellinger affinity between the two distributions of the context.
+Corollary 1(Uniform and detection bounds).Under the conditions of Theorem 1, for everykand every kernelK γ:
+(i)R k(log)≤log{1/(1−ρ)};
+(ii)R k(log)≤2 √a Ak, andR k(ES)≤ 1
+2 B√a Ak ifD 2(q0, q1)≤B;
+(iii) if a test of clean against contaminated contexts based on C has error probabilities αk and βk, then Ak ≤ {2(α k +
+βk)}1/2, soR k(log)≤2{2a(α k +β k)}1/2.
+Proof of Corollary 1. Note that −logπ 0 = log(1 +aL) and 1−π 0 =aL/(1 +aL) , with L=m 1/m0. (i) By Theorem 1,
+Rk(log)≤E m0 log(1 +aL) . By Jensen’s inequality and Em0 L=
+R
+{m0>0} m1 ≤1 , this is at most log(1 +a) =
+log{1/(1−ρ)} . (ii) Since log(1 +u)≤2 √u for u≥0 and Em0
+√
+L=A k, Rk(log)≤2 √a Ak. For the energy
+score, (1−π 0)2 ≤min(1, aL)≤
+√
+aL, so Rk(ES)≤ 1
+2 B√aE m0
+√
+L= 1
+2 B√a Ak. (iii) Le Cam’s inequality gives
+Ak ≤ {1−TV 2(m0, m1)}1/2 ≤ {2(1−TV(m 0, m1))}1/2, and 1−TV(m 0, m1) is the smallest value of αk +β k over
+all tests (Tsybakov, 2009, Section 2.4). Substituting in (ii) gives the bound.
+12
+
+Robustness from the Prior
+The bound −logπ 0(C) in Theorem 1 is the regret of a Bayesian mixture against one of its components under the logarithmic
+score, here the clean component with prior weight 1−ρ (Cesa-Bianchi and Lugosi, 2006, Chapter 9); what Theorem 1 adds
+is that the weight is the posterior one, π0(C), which tends to one when the contamination can be detected, and the matching
+lower bound.
+Example1 (Gross errors in a location model: exponentially small price).Let Yi =θ+U i with any prior on θ. In clean tasks
+the Ui are independent with distribution G0; in contaminated tasks they are independent with distribution (1−ε)G 0 +εG 1,
+where ε may be random with ε≥ε min >0 . The differences Vj =Y 2j −Y 2j−1, j= 1, . . . ,⌊k/2⌋ , are independent and
+free of θ. Suppose a set B has P(Vj ∈B) =p 0 in clean tasks and at least p1 > p 0 in contaminated tasks; for G1 with
+heavier tails than G0, B={v:|v|> c} works. The test that rejects the hypothesis of a clean context when the share of
+j with Vj ∈B exceeds (p0 +p 1)/2 has, by Hoeffding’s inequality,αk +β k ≤2 exp{−⌊k/2⌋∆ 2/2} with ∆ =p 1 −p 0.
+Corollary 1(iii) gives
+Rk(log)≤4 √aexp
+
+−⌊k/2⌋∆ 2/4
+	
+.
+Remark1 (The constant in Corollary 1(i) cannot be improved).Let Yi |θ∼N(θ,1) with θ∼N(0, v) , and let contaminated
+tasks shift every context outcome by δ. Clean and contaminated contexts are Gaussian with the same covariance and
+means 0 and δ1, so Ak = exp[−δ2/{8(v+ 1/k)}] , which tends to 1 as v→ ∞ : under a diffuse prior the context cannot
+reveal the shift, and π0 ≈1−ρ . The two predictive distributions are normal with equal variance and means δvk/(1 +vk)
+apart. Letting δ→ ∞ with v/δ2 → ∞ , qρ becomes a mixture of two separated normals with weights 1−ρ and ρ, and
+KL(q0∥qρ)→log{1/(1−ρ)}. Systematic errors that look like a different clean task are the costly case.
+Table 2 evaluates Theorem 1 and Corollary 1 by simulation in the normal location model with ρ= 0.4 , with 3000 clean
+tasks per row and posterior quantities obtained by numerical integration. With gross errors, where each context outcome
+is replaced by a draw from N(θ,8 2) with probability 0.1, the price is below 0.1% of the clean score for k≥2 . With an
+undetectable shift (δ= 3 , v= 400 ) it is 30% to 53% and does not decay. The simulated price agrees with the identity of
+Theorem 1 within simulation error.
+Table 2.Price of robustness in the normal location model, ρ= 0.4 ; the bound of Corollary 1(i) is 0.511. Standard errors of the price in
+logarithmic score are at most0.002(gross) and0.009(shift).
+Contaminationk R k(log)E m0 (−logπ 0)R k(CRPS), simulated Theorem 1 % of clean score
+Gross 1 0.0104 0.496 0.0085 0.0065 1.14
+4 0.0001 0.417−0.00020.0008−0.04
+16 0.0008 0.213 0.0004 0.0001 0.07
+64 0.0000 0.014 0.0000 0.0000 0.00
+Shift 1 0.255 0.509 0.240 0.242 30.5
+4 0.347 0.508 0.291 0.282 46.3
+16 0.362 0.510 0.288 0.297 49.3
+64 0.372 0.510 0.297 0.301 52.3
+B A Clean Prior and the Contaminated Distribution
+Proof of Proposition 2. For a distribution functionQ with finite mean and a real numbery, CRPS(Q, y) =
+R
+{Q(t)−1(y≤
+t)}2 dt. If Y has distribution function F , then E{Q(t)−1(Y≤t)} 2 ={Q(t)−F(t)} 2 +F(t){1−F(t)} for every t, so
+that
+E{CRPS(Q, Y)−CRPS(F, Y)}=
+Z
+{Q(t)−F(t)} 2 dt
+(Gneiting and Raftery, 2007). Fix x and write F , H, G and Qk for F(· |x) , H(· |x) , G(· |x) and Qk(· |x) . Since
+Y is independent of the context, the display applies conditionally on Qk. Write ∥ · ∥ for the norm of square integrable
+functions of t. Since G−F=ε(H−F) , and |H−F| ≤1 is integrable when both distributions have finite means,
+∥G−F∥=ε∥H−F∥<∞ . By the triangle inequality
+ ∥Qk −F∥ − ∥G−F∥
+ ≤ ∥Q k −G∥ , which tends to zero in
+probability. This is the first statement.
+For the explicit forms let Y , Y ′ and Y ′′ have distribution function F , let V and V ′ have distribution function H, and let all
+13
+
+Robustness from the Prior
+five be independent. The energy distance identity (Sz´ekely and Rizzo, 2013) gives
+Z
+{H(t)−F(t)} 2 dt=E|Y−V| − 1
+2 E|Y−Y ′| − 1
+2 E|V−V ′|.
+An erroneous outcome is a clean outcome plus a shift: V has the distribution of Y ′′ +S , with S independent of Y ′′. Write
+D=Y−Y ′′, the difference of two independent clean outcomes; it has the distribution of Y−Y ′ and is symmetric about
+zero. If S=±δ with equal probabilities, then E|Y−V|=E|D−S|=E|D+δ| , and V−V ′ has the distribution
+of D+S−S ′, where S′ is an independent copy of S and S−S ′ equals 0, 2δ and −2δ with probabilities 1
+2, 1
+4 and 1
+4,
+so that E|V−V ′|= 1
+2 E|D|+ 1
+2 E|D+ 2δ| . Substitution gives E|D+δ| − 1
+4 E|D+ 2δ| − 3
+4 E|D|. If S=δ always,
+V−V ′ has the distribution of D and the value is E|D+δ| −E|D| . If F is concentrated on an interval of length at
+most δ, then |D| ≤δ , so E|D+δ|=δ and E|D+ 2δ|= 2δ because ED= 0 . With c(x) = 1
+2 E|D|, the expected score
+ECRPS(F, Y) =E|Y−Y ′| − 1
+2 E|Y−Y ′|ofFon its own outcomes, the two values areδ/2−3c(x)/2andδ−2c(x).
+For the interval, take errors of both signs,δat least the length of an interval that carriesF, andFcontinuous. ThenHhas
+half of its mass below that interval and half above it, and on the interval G(t) =ε/2 + (1−ε)F(t) . If ε≥α , the quantile
+of G at level α/2 lies at or below the interval and the quantile at level1−α/2 at or above it, so the central interval of G
+contains every clean outcome. If ε < α , the two quantiles are the quantiles of F at the levels u= (α−ε)/{2(1−ε)} and
+1−u, between whichFhas mass1−2u= (1−α)/(1−ε).
+The same calculation, with x fixed and the notation of the proof, gives the quartiles. For ε < 1
+2 the lower quartile of G
+is the quantile of F at level ( 1
+4 −ε/2)/(1−ε) . The interquartile range of the contaminated distribution is therefore the
+range of F between that level and its complement. For a normal clean distribution and ε= 0.2 it is 1.315 times the clean
+interquartile range. If all errors go upward and exceed the range of F , then G(t) = (1−ε)F(t) on the clean range, and for
+ε < 1
+2 the median of G is the quantile of F at level 1/{2(1−ε)} . For the logarithmic score, when densities f and g exist,
+the recorded density satisfiesg≥(1−ε)f, and thereforeKL(F∥G)≤log{1/(1−ε)}.
+Example2 (A normal working model).Let the clean prior be confined to normal distributions at x. The contaminated
+distribution then lies outside its support. The posterior concentrates at the normal distribution closest to G(· |x) in relative
+entropy (Kleijn and van der Vaart, 2006), which has the mean and the variance of G(· |x) . For errors of ±δ added
+to an outcome from N(µ, σ 2), these are µ and σ2 +εδ 2. The expected score of the forecast N(µ, s2) for an outcome
+from N(µ, σ 2) is (σ/√π){
+p
+2(1 +r 2)−r} with r=s/σ , so the errors multiply the score by
+p
+2(1 +r 2)−r with
+r2 = 1 +εδ 2/σ2. For δ= 8σ and ε= 0.1 and 0.2 the factors are 1.378 and 1.726, against 1.056 and 1.224 for a predictor
+that learns the contaminated distribution. A parametric prior with thin tails absorbs the errors into its variance, which is the
+classical conflict between a normal model and outliers (O’Hagan, 1979). A rich prior isolates them in satellites and loses
+less.
+Numerical check.The closed forms were compared with numerical integration of {G(t|x)−F(t|x)} 2. The comparison
+used a normal and a lognormal clean distribution, shares of 10% to 30%, and sizes of 3 to 20 standard deviations with both
+signs and with one. The largest relative difference is 0.05%, and a simulation of the two mean scores agrees within 3.5%.
+For gross errors in 2% and 5% of the rows, the central 90% interval of the contaminated distribution covers 0.918 and 0.947
+of the clean outcomes by numerical inversion. The formula gives 0.918 and 0.947.
+The comparison with released models.Fix a table, a model and a context size. Let c0 be the mean score of the model
+on clean contexts and δ the size of the errors, both in standard deviations of the outcome. The limit is computed as
+ε2{E|D+δ| − 1
+4 E|D+ 2δ| − 3
+4 E|D|}, with the difference D of two clean outcomes taken normal with mean zero and
+E|D|= 2c 0. For errors of 8 and of 20 standard deviations this equals ε2(δ/2−3c 0/2) to within 0.00% on every table,
+so the assumption of a normal shape plays no part. For errors of 3 standard deviations the shape of the clean distribution
+enters the limit. The observed excess is the mean score with errors minus c0. Table 3 reports the ratio of the two, each
+averaged over the 7 tables with at least 4,000 rows. The score c0 of a model with a finite context exceeds that of the true
+distribution. This makes the computed limit too small, and the ratios too large, by an amount that shrinks as the context
+grows. Agreement of the scores is necessary for convergence to the contaminated distribution but not sufficient: the regret
+on clean outcomes is
+R
+(Qk −F) 2, so agreement constrains the distance ofQ k fromF, not fromG.
+Distance to the contaminated distribution.Agreement of the scores leaves open where Qk lies, so we measured it on
+synthetic tables with a known clean distribution. The covariates are four independent standard normal variables. The mean
+of the outcome is linear, additive or with an interaction, scaled to unit variance, and the noise has unit variance and is normal
+14
+
+Robustness from the Prior
+Table 3.Excess error under contamination divided by the limit of Proposition 2, by context size. Errors: share of context outcomes and
+size in standard deviations, random signs.
+Model Errors 64 256 1,000 4,000
+TabPFN-3.5 10% at 8 1.96 1.55 1.32 1.15
+TabPFN-3.5 20% at 8 1.95 1.31 1.13 1.02
+TabPFN-3.5 20% at 3 2.38 1.61 1.38 1.21
+TabPFN-3.5 20% at 20 2.12 1.37 1.29 1.24
+TabICLv2 10% at 8 6.93 2.00 1.43 1.22
+TabICLv2 20% at 8 3.74 1.51 1.30 1.14
+TabICLv2 20% at 3 4.18 1.74 1.54 1.42
+TabICLv2 20% at 20 3.59 1.45 1.28 1.17
+TabPFN-3.5 trained 10% at 8 0.31 0.16 0.15 0.07
+TabPFN-3.5 trained 20% at 8 0.24 0.07 0.08 0.04
+TabPFN-3.5 trained 20% at 3 1.00 0.36 0.29 0.18
+TabPFN-3.5 trained 20% at 20 0.14 0.03 0.04 0.03
+TabICLv2 trained 10% at 8 0.53 0.36 0.35 0.33
+TabICLv2 trained 20% at 8 0.31 0.15 0.19 0.19
+TabICLv2 trained 20% at 3 1.42 0.53 0.53 0.50
+TabICLv2 trained 20% at 20 0.15 0.07 0.09 0.10
+or a standardized lognormal with parameter 0.6, which gives six tasks. A share ε of the context outcomes is moved by +δ or
+−δ with equal probabilities, with δ equal to 8 standard deviations of the outcome. For each task, context size and ε there are
+3 contexts and 200 query points, each with 2,000 draws from the model. At each query point
+R
+(Qk −G) 2 and
+R
+(Qk −F) 2
+are computed on a grid from the empirical distribution function of the draws, less its bias (2m)−1E|W−W ′| estimated
+from the draws, and
+R
+(F−G) 2 exactly. Table 4 gives the means of the first two over query points, contexts and tasks,
+divided by the mean of the third. If Qk moved along the segment from F to G, the two ratios would be (1−t) 2 and t2 at its
+pointt. The criteria, fixed before the run, are in Appendix G.
+Table 4.Distance of the predictive distribution from the contaminated distribution G and from the clean distribution F , as shares of the
+distance between them, on synthetic tables with errors of 8 standard deviations in a shareεof the context outcomes, by context size.
+R
+(Qk −G) 2/
+R
+(F−G) 2 R
+(Qk −F) 2/
+R
+(F−G) 2
+Modelε64 256 1,000 4,000 64 256 1,000 4,000
+TabPFN-3.510%2.757 0.637 0.186 0.095 4.025 1.704 1.246 1.189
+TabPFN-3.520%0.783 0.210 0.076 0.037 2.087 1.354 1.190 1.100
+TabICLv210%6.756 1.624 0.523 0.276 8.854 2.859 1.418 1.020
+TabICLv220%2.295 0.592 0.266 0.188 3.977 1.865 1.284 1.132
+TabPFN-3.5 trained10%2.905 1.382 1.100 1.024 2.561 0.472 0.124 0.071
+TabPFN-3.5 trained20%1.275 1.038 0.995 0.900 0.720 0.125 0.040 0.028
+C Filters and the Complete Class
+In the setting of Proposition 3, fix x, write F and eF also for the distributions with distribution functions F(· |x) and
+eF(· |x), and letI= [µ(x)−b, µ(x) +b], so thatp(x) =F(I)and eF(A) =F(A∩I)/p(x)for every Borel setA.
+Proof of Proposition 3. For coverage, F(A) =p(x) eF(A) for every A⊆I . The regret in continuous ranked probability
+score of predicting eF when the truth is F is
+R
+{eF(t)−F(t)} 2 dt, and eF̸=F because eF(I) = 1> p(x) . Finally, F puts
+mass1−p(x)where eFhas no density, so the expected logarithmic score is infinite.
+15
+
+Robustness from the Prior
+Averaging the first statement overx gives a prediction that can be checked without knowing µ: on clean data the coverage of
+a filtered predictor is the coverage without the filter times the share of rows that the filter keeps. Table 5 tests it on the 13
+tables for two filters in front of the second version of TabPFN (Hollmann et al., 2025). The runs come from an earlier stage
+of this work, in which the share of rows kept was recorded. The first drops rows whose outcome lies beyond 3.5 robust
+standard deviations of the median. For this filter the prediction is within 0.003 of the observed mean coverage at both context
+sizes. Across tables the loss of coverage follows the share of rows removed (correlations 0.86 and 0.96). At 256 rows the
+filter removed more than 5% of the clean rows in 3 tables, at most 9%, and under 1% in 8 others. The second is a residual
+filter of the kind used in Section 5. There the direction is right and the prediction overstates the loss (0.842 against 0.860
+observed), because a predictor fitted to 256 rows does not reproduce the truncated distribution exactly. For the residual filters
+in front of TabPFN-3.5 the share of rows kept was not recorded. Their coverage on clean contexts of 256 rows is 0.865,
+0.878 and 0.881 at the cutoffs 3.5, 5 and 8, against 0.886 without a filter: it rises with the cutoff, as the proposition requires.
+Table 5.Check of Proposition 3 on clean data, the second version of TabPFN behind two filters: nominal 90% intervals, means over 13
+tables and 5 repetitions. Kept: share of rows the filter keeps. Error: mean absolute difference between predicted and observed coverage
+over tables.
+Filter Rows Kept No filter Predicted Observed Error
+Outcome 64 0.978 0.871 0.852 0.853 0.011
+Outcome 256 0.976 0.881 0.859 0.862 0.006
+Residual 256 0.956 0.881 0.842 0.860 0.023
+For a predictor Q, that is, any measurable map from C to a predictive distribution, write r0(Q) =EES{Q(· |C), Y ∗} for
+the expectation over clean tasks andr 1(Q)for the same expectation over contaminated tasks.
+Proof of Theorem 2. Let ϕ0(ρ) =r 0(qρ) and ϕ1(ρ) =r 1(qρ). By Proposition 1, qρ minimizes (1−ρ)r 0 +ρr 1 over all
+predictors.
+Monotonicity.Take ρ < ρ ′ and write ∆j =ϕ j(ρ′)−ϕ j(ρ). Optimality of qρ at weight ρ and of qρ′ at weight ρ′ give
+(1−ρ)∆ 0 +ρ∆ 1 ≥0 and (1−ρ ′)∆0 +ρ ′∆1 ≤0 . Subtracting, ∆0 ≥∆ 1. If ∆0 <0 then ∆1 <0 and the first inequality
+fails; if∆ 1 >0then∆ 0 >0and the second fails. Henceϕ 0 is nondecreasing andϕ 1 is nonincreasing.
+Continuity ofϕ 0.By Lemma 1 and the argument of Theorem 1, for everyρ∈[0,1],
+ϕ0(ρ)−ϕ 0(0) = 1
+2 Em0
+hn ρL
+(1−ρ) +ρL
+o2
+D2(q0, q1)
+i
+,
+where0< L <∞almost surely by mutual absolute continuity. The integrand is continuous inρon[0,1]and bounded by
+D2(q0, q1), which is integrable, soϕ 0 is continuous on[0,1]by dominated convergence.
+Domination.Let c=r 0(Q). Since q0 minimizes r0, c≥ϕ 0(0). If c≥ϕ 0(1), take ρ∗ = 1: r0(q1)≤c , and q1 minimizes
+r1. Otherwise the intermediate value theorem gives ρ∗ ∈[0,1) with ϕ0(ρ∗) =c . If ρ∗ >0 , optimality of qρ∗ gives
+(1−ρ ∗)c+ρ ∗ϕ1(ρ∗)≤(1−ρ ∗)c+ρ ∗r1(Q), that is, ϕ1(ρ∗)≤r 1(Q). If ρ∗ = 0, then r0(Q) =r 0(q0), so Q=q 0 almost
+everywhere under m0 by strict propriety of the energy score, hence almost everywhere under m1, and r1(Q) =r 1(q0).
+Corollary 2(Filters).For every pipeline of a filter and a predictor there is a mixing weight ρ∗ such that the target trained
+under contamination qρ∗ is at least as good on clean tasks and at least as good on contaminated tasks. Suppose in addition
+that the regret of the pipeline on clean data r0(Q)−r 0(q0) stays above some η >0 for all context sizes, as in Proposition 3,
+that the contamination is detectable in the sense that Ak →0 , and that D2(q0, q1) is uniformly integrable over k under m0.
+Then for every fixedρ <1and all largekthe targetq ρ is strictly better than the pipeline on clean tasks.
+Proof.The first statement is Theorem 2. For the second, Theorem 1 bounds the clean data regret ofq ρ by
+1
+2 Em0
+
+min(1, aL)D 2(q0, q1)
+	
+.
+Since Em0
+√
+L equals Ak and tends to zero, the ratio L tends to zero in probability under m0, and uniform integrability
+gives convergence of the bound to zero, while the regret of the pipeline stays aboveη.
+16
+
+Robustness from the Prior
+D The Exact Tradeoff
+The results so far concern one family of predictors. This section concerns all of them. For a predictor Q, let Reg0(Q) =
+r0(Q)−r 0(q0) and Reg1(Q) =r 1(Q)−r 1(q1) be its regrets on clean and on contaminated tasks, each measured
+against a predictor that is told which kind of task it faces. For the energy score, Reg0(Q) = 1
+2 Em0 D2(q0, Q) and
+Reg1(Q) = 1
+2 Em1 D2(q1, Q). In this section qλ and mλ denote the target and the density of C when the mixing weight is λ.
+For0< λ <1define
+Tλ = 1
+2
+Z (1−λ)m 0(C)λ m 1(C)
+mλ(C) D2
+q0(· |C), q 1(· |C)
+	
+dC,
+the overlap between clean and contaminated contexts, weighted by how much the two informed predictions disagree.
+Theorem 3(Exact tradeoff).Assume that q0 and q1 have finite first moments for almost every C. For every predictor Q
+with finite risks:
+(a) for everyλ∈(0,1),
+(1−λ) Reg 0(Q) +λReg 1(Q) =T λ + 1
+2 Emλ D2
+qλ(· |C), Q(· |C)
+	
+,
+so the weighted regret is at leastT λ, with equality only forQ=q λ;
+(b) without weights,
+p
+Reg0(Q) +
+p
+Reg1(Q)≥
+R
+min{m0(C), m1(C)} D{q0(· |C), q 1(· |C)}dCp
+2{1−TV(m 0, m1)}
+,
+and in particular
+p
+Reg0(Q) +
+p
+Reg1(Q)≥∆
+p
+{1−TV(m 0, m1)}/2whenD(q 0, q1)≥∆for every context;
+(c) for the logarithmic score, withZthe indicator of a contaminated task andP(Z= 1) =λ,
+(1−λ) Reg log
+0 (Q) +λReg log
+1 (Q) =I λ(Z;Y ∗ |C) +E mλKL
+
+qλ(· |C)
+ Q(· |C)
+	
+,
+where Iλ(Z;Y ∗ |C)≤ −λlogλ−(1−λ) log(1−λ) is the conditional mutual information between the contamination
+indicator and the query outcome given the context.
+Proof. (a) The form B(µ, ν) =−
+RR
+∥u−v∥dµ(u)dν(v) is a nonnegative definite bilinear form on signed measures of
+total mass zero with finite first moment, and D2(P, Q) =B(P−Q, P−Q) (Sz´ekely and Rizzo, 2013; Sejdinovic et al.,
+2013). In any space with such a form and for weightsw 0, w1 >0,
+w0∥a−u∥ 2 +w 1∥b−u∥ 2 = w0w1
+w0 +w 1
+∥a−b∥ 2 + (w0 +w 1)
+u− w0a+w 1b
+w0 +w 1
+
+2
+.
+Apply it for fixed C with w0 = (1−λ)m 0(C), w1 =λm 1(C), a=q 0, b=q 1, u=Q ; by Lemma 1 the weighted average
+isq λ. Integrating overCand halving gives the identity, andD 2(qλ, Q) = 0only if the two distributions coincide.
+(b) D satisfies the triangle inequality, so D(q0, q1)≤ D(q 0, Q) +D(Q, q 1). Integrate against ν= min(m 0, m1),
+whose total mass is 1−TV(m 0, m1). By the inequality of Cauchy and Schwarz and ν≤m 0,
+R
+νD(q 0, Q)≤
+{1−TV} 1/2{Em0 D2(q0, Q)}1/2 ={2(1−TV) Reg 0(Q)}1/2, and likewise forq 1 withν≤m 1.
+(c) The left side equalsE mλ[π0KL(q0∥Q) + (1−π 0)KL(q1∥Q)]. The compensation identity for mixtures gives
+π0KL(q0∥Q) + (1−π 0)KL(q1∥Q) =π 0KL(q0∥qλ) + (1−π 0)KL(q1∥qλ) + KL(qλ∥Q),
+and the expectation of the first two terms is Iλ(Z;Y ∗ |C) by definition. Finally, Iλ(Z;Y ∗ |C) is at most the entropy of
+Z.
+17
+
+Robustness from the Prior
+Part (a) settles what can be hoped for. A filter, an M estimator, a minimum divergence estimator, a neural network: each is
+some Q, and none can bring the weighted regret below Tλ. Training under contamination attains Tλ exactly. Robustness is
+therefore free for a class of errors precisely when Tλ is negligible, that is, when contexts with such errors can be told from
+clean ones or the errors would not change the prediction. When neither holds, the loss is not a defect of any method. Part (b)
+states this as an uncertainty relation between the two regrets, and part (c) gives the same quantity for the logarithmic score
+as the information about the query outcome carried by knowing whether the context is contaminated.
+In the normal location model of Table 2, numerical evaluation givesTλ between 0.0002 and 0.0003 for gross errors at k= 8
+and 0.00003 at k= 32 , against a clean score near 0.6, and between 0.16 and 0.44 for the undetectable shift. In the shift
+case the bound in (b) is 1.31 and the predictors on the frontier attain 1.35, so the relation is close to sharp where it matters.
+E The Local Regime
+The results of Section 3 separate errors that a context reveals from errors that it cannot reveal. Realistic cases lie between.
+With 256 rows and 5% of them wrong there are thirteen bad rows, a number of the order
+√
+k. This appendix lets the
+contamination rate be r/
+√
+k with r fixed, the scaling of Rieder (1994) and Bickel (1984), under which the bias caused by the
+errors has the order k−1/2 of the sampling error. The clean model is parametric here, so the results describe the estimation
+of a regression function of fixed dimension, and they indicate what to expect of richer models.
+Setting.The clean model {Pθ :θ∈Θ⊂R d} is differentiable in quadratic mean at θ0, with score ˙ℓ, nonsingular
+Fisher information I and efficient influence function ψeff =I −1 ˙ℓ; expectations without subscript are under Pθ0. The
+contaminating distribution Hθ ≪P θ may depend on the parameter, as when an error is a shift by a multiple of the scale,
+and hθ =dH θ/dPθ −1 , with h=h θ0 ∈L 2(Pθ0). For local parameters (t, r)∈R d ×[0,∞) , P (k)
+t,r is the distribution of k
+independent observations O1, . . . , Ok from (1−r/
+√
+k)P θ + (r/
+√
+k)H θ at θ=θ 0 +t/
+√
+k, so that r= 0 is a clean task.
+Two constants summarize the contamination:
+β=
+Z
+ψeff dHθ0 =I −1E( ˙ℓ h), κ 2 =E{(h ⊥)2}, h ⊥ =h−E(h ˙ℓ⊤)I −1 ˙ℓ,
+and Uk =k −1/2P
+i ψeff(Oi), Wk =k −1/2P
+i h⊥(Oi)/κ when κ >0 . The vector β is the bias of the efficient estimator
+for each unit of r, the consequence of the contamination. The number κ measures the part of the contamination that the
+parameters of the model cannot imitate, its detectability.
+Assumption L.The log likelihood ratio of P (k)
+t,r to P (k)
+0,0 equals t⊤∆k +rΓ k − 1
+2(t, r)J(t, r) ⊤ +o P (1) under P (k)
+0,0 , with
+∆k =k −1/2P
+i
+˙ℓ(Oi), Γk =k −1/2P
+i h(Oi) and J the covariance matrix of ( ˙ℓ, h). This is local asymptotic normality
+of the contaminated family. When H does not depend on θ it follows from differentiability in quadratic mean of the path
+s7→(1−sr)P θ0+st +srH(van der Vaart, 1998, Theorem 7.2).
+Lemma 2(Limit experiment).Under Assumption L with κ >0 , under P (k)
+t,r the pair (Uk, Wk) converges in distribution to
+(U, W) with U∼N d(t+βr,I −1) and W∼N(κr,1) independent, and the experiments {P (k)
+t,r } converge to the experiment
+of observing(U, W).
+Proof. Under P (k)
+0,0 the vector (Uk, Wk,∆ k,Γ k) is asymptotically normal with Cov(Uk,∆ k) =I d, Cov(Uk,Γ k) =
+E(ψeffh) =β , Cov(Wk,∆ k) = 0 and Cov(Wk,Γ k) =E(h ⊥h)/κ=κ . Le Cam’s third lemma gives the shifted means
+t+βrandκr. The map(∆,Γ)7→(U, W)is linear and invertible, so(U, W)is sufficient in the Gaussian limit.
+Theorem 4(Exchange rate for linear estimators).Let Assumption L hold with κ >0 , let ˆθ be regular and asymptotically
+linear with influence function ψ, and let bψ =
+R
+ψ dHθ0. Then
+√
+k(ˆθ−θ 0)−t converges in distribution to N(r b ψ,Covψ)
+underP (k)
+t,r , and
+Cov(ψ)⪰ I −1 + (β−b ψ)(β−b ψ)⊤
+κ2 .
+Ifκ= 0, thenb ψ =βfor every such estimator.
+Proof. The limit distribution follows from Le Cam’s third lemma, sinceCov(ψ, ˙ℓ) =I d and Cov(ψ, h) =E(ψh) =b ψ.
+Write ψ=ψ eff +χ . Then E(χ ˙ℓ⊤) = 0, so Cov(ψ) =I −1 + Cov(χ) and bψ −β=E(χh) =E(χh ⊥). By the inequality
+18
+
+Robustness from the Prior
+of Cauchy and Schwarz in matrix form,
+Cov(χ)⪰ E(χh⊥)E(χh ⊥)⊤
+E{(h⊥)2} ,
+with equality if and only if χ is a multiple of h⊥. If κ= 0 then h⊥ = 0 and E(χh) = 0. The inequality is an equality if and
+only ifψ=ψ eff −(β−b ψ)h⊥/κ2.
+M estimators, trimmed means, a filter with a fixed cutoff followed by a regular estimator, and minimum divergence estimators
+are all asymptotically linear. Each buys a reduction of the bias from β to bψ with variance on clean data at the fixed rate
+1/κ2.
+In a semiparametric clean model with tangent space T the same proof applies to a scalar functional. There β=E(ψ effh)
+and κ2 is the squared norm of the part of h orthogonal to T , so contamination can be corrected exactly to the extent that
+it is not a tangent of the clean model. For a fully nonparametric clean model κ= 0 : every contaminated distribution is
+then a possible clean distribution, the situation of Proposition 2. That the worst case bias depends on the component of the
+influence function along the directions of misspecification, and the variance on all of it, is the starting point of Bonhomme
+and Weidner (2022).
+Theorem 5(Limit of the target trained under contamination).In the limit experiment of Lemma 2, let the loss be (ˆt−
+t)⊤M(ˆt−t) with M nonnegative definite and∥x∥2
+M =x ⊤M x, let r= 0 with probability 1−λ and r∼G with probability
+λ, where
+R
+r2dG <∞, and consider estimators that are equivariant int, that is, ˆt(U+u, W) = ˆt(U, W) +u.
+(a) Every equivariant estimator has the form ˆt=U−g(W), and its risk at(t, r)istr(MI −1) +E r∥βr−g(W)∥ 2
+M .
+(b) The Bayes equivariant estimator is ˆtλ =U−β a λ(W)with
+aλ(w) =E λ(r|W=w) ={1−π λ
+0 (w)}a 1(w),
+πλ
+0 (w) = (1−λ)φ(w)
+(1−λ)φ(w) +λ
+R
+φ(w−κr)dG(r) ,
+wherea 1(w) =E G(r|W=w)andφis the standard normal density.
+(c) Its risk exceeds the efficient risk tr(MI −1) by ∥β∥2
+M E0{aλ(W) 2} on clean tasks and by ∥β∥2
+M E{aλ(W)−r} 2 on
+contaminated tasks. The achievable pairs of risks are tr(MI −1) plus ∥β∥2
+M times the risk set of estimating r≥0
+from one observationW∼N(κr,1), withr= 0againstr∼G.
+(d) An asymptotically linear estimator with influence function ψ has limit U−(β−b ψ)W/κ plus independent noise: its
+correction is linear inW.
+Proof. (a) Taking u=−U gives ˆt(U, W) =U+ ˆt(0, W). Since U and W are independent and E(U) =t+βr ,
+the cross term vanishes. (b) and (c) By (a) the problem is to minimize E∥βr−g(W)∥ 2
+M under the prior, which gives
+g(W) =βE(r|W) ; the form of aλ is Bayes’ rule, as in Lemma 1. (d) With Sk =k −1/2P
+i ψ(Oi), the covariances in the
+proof of Theorem 4 give E(S|U, W) =U+ Cov(S, W)W=U−(β−b ψ)W/κ in the limit, and S−E(S|U, W) is
+independent of(U, W).
+In the local regime every contamination family thus acts through two numbers, and the problem reduces to one dimension.
+A single normal statistic W , a goodness of fit statistic orthogonal to the model, has to tell how much contamination there is,
+and the corresponding bias is then subtracted. The classical robust estimators answer with a linear function of W . The target
+of training under contamination answers with the posterior mean under a prior that has a point mass at zero. Its price on
+clean data, as a fraction of the efficient estimation risk, is
+∥β∥2
+M
+tr(MI −1) E0
+
+{1−π λ
+0 (W)} 2a1(W) 2
+,
+doubt squared times consequence squared, the local form of Theorem 1. Estimators of this kind go back to the limited
+translation and pretest estimators discussed by Bickel (1984) and the compromise estimators of Hjort (1994). What the
+theorem adds is that training under contamination produces one of them, with an explicit price.
+19
+
+Robustness from the Prior
+Corollary 3(When nonlinearity pays).Let G be a point mass at r0 and s=κr 0. For the part of the weighted risk due to
+contamination, the best affine correction attains ∥β∥2
+M λ(1−λ)r 2
+0/{1 +λ(1−λ)s 2} and the Bayes rule attains at most
+1
+2 ∥β∥2
+M r2
+0
+p
+λ(1−λ)e −s2/8. Their ratio is at least 2
+p
+λ(1−λ)e s2/8/{1 +λ(1−λ)s 2}, which is unbounded in s. If
+instead no prior is placed on r and the worst case over 0≤r≤r max is taken, affine corrections are within a factor1.25 of
+the minimax risk for the bias part (Donoho et al., 1990).
+Proof. For a(w) =αw/κ+γ the weighted risk is α2/κ2 + (1−λ)γ 2 +λ{(α−1)r 0 +γ} 2; minimizing over γ and then
+α gives the first expression. For the Bayes rule, with p the posterior probability of r=r 0, the posterior expected loss
+is r2
+0 p(1−p)≤ 1
+2 r2
+0
+p
+p(1−p) , and E
+p
+p(1−p) =
+p
+λ(1−λ)
+Rp
+φ(w)φ(w−s)dw=
+p
+λ(1−λ)e −s2/8. The last
+statement is the bound of Donoho et al. (1990) for a normal mean restricted to an interval.
+The advantage of the Bayes rule comes from the point mass of the prior at r= 0 . It leaves contexts that look clean nearly
+untouched and corrects those that look contaminated almost fully, whereas an affine correction must shrink every context by
+the same factor. Without that knowledge, in the minimax formulation, the advantage is at most a factor1.25.
+Example3 (Shifted outcomes in a normal location model).Let Pθ =N(θ,1) and Hθ =N(θ+δ,1) , a shift of the outcome
+by δ standard deviations. Then h(z) =e δz−δ 2/2 −1 with z=y−θ 0, β=δ and κ2 =e δ2
+−1−δ 2. If the scale is also
+unknown, κ2 decreases by δ4/2. For small shifts κ2 ≈δ 4/2 with known scale and δ6/6 with unknown scale: a small shift
+is nearly a tangent of the model, hard to detect and still consequential. Assumption B(iii) below holds with B2 =e δ2
+−1 .
+Table 6 gives the limits and a finite sample check for r0 = 1.6, which is a 10% error rate at k= 256 , and λ= 0.4 . The
+simulated risks of the exact posterior mean approach the limit of Theorem 5, quickly for δ= 1 and slowly for δ= 1.5 ,
+where h is heavy tailed. For δ= 0.5 the signal is κr0 = 0.30, the limit risks are 1.10 and 1.22 against 1.00 and 1.64 for the
+mean, and the best affine rule does as well as the Bayes rule.
+Table 6.Local regime, normal location model: k times the mean squared error on clean and on contaminated tasks, written clean /
+contaminated; r0 = 1.6, λ= 0.4 , 4000 replications. The lower bound on the clean variance from Theorem 4 is 1.011, 1.027 and 1.001
+for the Huber estimator, the median and the filter atδ= 1.5.
+Limitk= 256k= 1024
+δ= 1, signalκr 0 = 1.36
+Mean 1.00 / 3.56 1.00 / 3.67 1.01 / 3.47
+Huber estimator 1.05 / 3.21 1.05 / 3.41 1.05 / 3.16
+Median 1.57 / 3.45 1.57 / 3.69 1.59 / 3.44
+Filter at 3.5 SD, then mean 1.01 / 3.48 1.00 / 3.60 1.02 / 3.39
+Trained under contamination 1.31 / 1.58 1.34 / 1.75 1.32 / 1.60
+δ= 1.5, signalκr 0 = 4.0
+Mean 1.00 / 6.76 0.98 / 7.01 0.98 / 6.89
+Huber estimator 1.05 / 5.00 1.04 / 5.63 1.03 / 5.30
+Median 1.57 / 4.59 1.57 / 5.31 1.54 / 4.92
+Filter at 3.5 SD, then mean 1.01 / 6.18 0.98 / 6.57 0.98 / 6.39
+Trained under contamination 1.08 / 1.13 1.29 / 1.84 1.21 / 1.58
+Figure 3 shows the two frontiers for δ= 1 . The mean, the median, a Huber estimator and a filter at 3.5 standard deviations
+all lie on or above the linear bound. The Bayes rule lies below it, and the exact posterior mean computed for contexts of 256
+and 1024 rows approaches the limit.
+Three things in Table 6 matter. For shifts of one to one and a half standard deviations the classical estimators and the filter
+remove little of the damage. The bias they leave, bψ/β, is 0.83 for the Huber estimator, 0.72 for the median and 0.95 for the
+filter at δ= 1.5 . The target of training under contamination removes most of it. Next, the price of that on clean data is not
+zero at first order: it is 8% of the estimation variance in the limit at the stronger signal and31% at the weaker one. Measured
+against the whole predictive risk, which at these context sizes is dominated by the noise in the outcome, such a price is a
+fraction of a percent. Finally, everything depends on κ, and κ depends on what is known about clean data. For an outcome
+with an unrestricted clean distribution it is zero and nobody gains. When covariates explain part of the outcome, the relevant
+20
+
+Robustness from the Prior
+Figure 3.Risks on clean and on contaminated tasks in the local regime, in units of the efficient variance, for a normal location model with
+errors of one standard deviation and r0 = 1.6. Dashed: lower bound for asymptotically linear estimators (Theorem 4). Solid: the Bayes
+rules of Theorem 5 asλvaries; the square isλ= 0.4and the triangles are the exact posterior mean in simulation.
+shift is δ/τ , with τ the conditional standard deviation, and κ grows like eδ2/(2τ 2): the better an outcome is predicted, the
+easier an error in it is to see. Errors with random signs haveβ= 0for location parameters and act only through the scale.
+Theorem 5 is a statement about the limit experiment. The next theorem shows that it describes sequences of estimators: its
+risks are a lower bound, and the exact posterior mean under the contamination prior attains them. The prior draws θ from a
+densityπand, independently,rfromν= (1−λ)δ 0 +λG; a task with context sizekhas contamination rater/
+√
+k.
+Assumption B.
+(i)πis bounded, continuous and positive at the interior pointθ 0, and
+R
+∥θ∥π(θ)dθ <∞.
+(ii) For everyϵ >0there are testsϕ k withP k
+θ0 ϕk →0andsup{P k
+θ (1−ϕ k) :∥θ−θ 0∥ ≥ϵ} →0.
+(iii)sup θ∈Θ
+R
+h2
+θ dPθ ≤B 2 <∞.
+(iv)Gis supported on[0,¯r].
+Conditions (i) and (ii) are those of the theorem of Bernstein and von Mises for the clean model (van der Vaart, 1998,
+Theorem 10.1). Condition (iii) says that the contaminating distribution has a square integrable density ratio to the clean
+distribution, uniformly over the model.
+Theorem 6(The limit is a bound, and the posterior mean attains it).Let Assumption L hold with κ >0 and let G have
+bounded support. For λ′ ∈[0,1] write bλ′ =E{Var(r|W)} for the Bayes risk of estimating r from W∼N(κr,1) under
+the prior(1−λ ′)δ0 +λ ′G.
+(a) Lower bound.Let Tk be estimators such that, under everyP (k)
+t,r ,
+√
+k(Tk −θ 0)−t converges in distribution to someLr
+that does not depend ont. Letϱ 0 =
+R
+∥x∥2
+M dL0(x)andϱ 1 =
+RR
+∥x∥2
+M dLr(x)dG(r). Then for everyλ ′ ∈[0,1]
+(1−λ ′)ϱ 0 +λ ′ϱ1 ≥tr(MI −1) +∥β∥ 2
+M bλ′,
+and lim infk Et,r∥
+√
+k(Tk −θ 0)−t∥ 2
+M ≥
+R
+∥x∥2
+M dLr(x) for every (t, r). The pair of limiting risks of Tk on clean
+and on contaminated tasks therefore lies in the convex set bounded below by the risks of the Bayes rules ˆtλ′ of
+Theorem 5,0≤λ ′ ≤1.
+(b) Attainment.Under Assumption B the posterior mean ˆθk =E(θ|O 1, . . . , Ok) under the contamination prior satisfies,
+underP (k)
+t,r for every(t, r), √
+k( ˆθk −θ 0) =U k −β a λ(Wk) +o P (1).
+Hence
+√
+k(ˆθk −θ 0)−t⇝U−t−β a λ(W) , a distribution that does not depend on t, whose risks are those of
+Theorem 5(c), and equality holds in (a) atλ ′ =λ.
+21
+
+Robustness from the Prior
+(c) Prediction.Let µ(θ) =
+R
+g dPθ be differentiable at θ0 with gradient ˙µ, and let |µ(θ)−µ(θ 0)| ≤c∥θ−θ 0∥ on Θ.
+Under Assumption B the mean of g under the predictive distribution trained under contamination, ˆµk =
+R
+µ(θ)π(θ|
+O1, . . . , Ok)dθ, satisfies
+√
+k{ˆµk −µ(θ 0)}= ˙µ⊤{Uk −β a λ(Wk)}+o P (1).
+Proof. (a) Under P (k)
+t,r the statistic
+√
+k(Tk −θ 0) converges in distribution to Lr shifted by t. By Lemma 2 the experi-
+ments converge to a dominated Gaussian experiment, so by the asymptotic representation theorem (van der Vaart, 1998,
+Theorem 9.3) there is a randomized statistic T=T(U, W, V) in the limit experiment, with V uniform on [0,1] and
+independent of (U, W), such that T−t has distribution Lr under every (t, r). Fix λ′ and τ >0 , and let t∼N d(0, τ2Id) and
+r∼(1−λ ′)δ0 +λ ′G be independent. The risk of T does not depend on t, so the left side of the display equals E∥T−t∥ 2
+M
+under this prior and is at least the Bayes risk Bτ . Given (U, W, r), t∼N d{Aτ(U−βr),Σ τ } with Στ = (I+τ −2Id)−1
+andA τ = Στ I, so
+Bτ = tr(MΣ τ) +∥A τ β∥2
+M E{Var(r|U, W)}.
+Given r, U∼N d(βr,I −1 +τ 2Id) independently of W , so that (U, W) is as informative about r as one observation from
+N(σ τ r,1) with σ2
+τ =κ 2 +β ⊤(I −1 +τ 2Id)−1β→κ 2 as τ→ ∞ . For r≤¯r the distributions N(σr,1) are continuous in
+σ in total variation, uniformly in r, and an estimator with values in [0,¯r]has bounded loss, so the Bayes risk of estimating r
+is continuous in σ. Hence Bτ →tr(MI −1) +∥β∥ 2
+M bλ′. The statement about lim infk is the portmanteau lemma for the
+nonnegative continuous function∥ · ∥ 2
+M .
+(b) By Assumption L and Le Cam’s first lemma, P (k)
+t,r and P0 =P (k)
+0,0 are mutually contiguous, so it is enough to prove
+the expansion under P0; the limit distribution then follows from Lemma 2 and the continuity of aλ. Put s=
+√
+k(θ−θ 0),
+πk(s) =π(θ 0 +s/
+√
+k), and let Λk(s, r) be the density of the part of P (k)
+s,r that is absolutely continuous with respect to P0.
+Then √
+k( ˆθk −θ 0) = Nk
+Dk
+,(D k,N k) =
+ZZ
+(1, s) Λk(s, r)π k(s)ds dν(r).
+LetQ k(s, r) =s ⊤∆k +rΓ k − 1
+2(s, r)J(s, r) ⊤ be the quadratic of Assumption L.
+Step 1: compact sets.Fix constants N and C, and let EC ={∥∆ k∥ ≤C,|Γ k| ≤C} . For fixed(s, r), Λk(s, r)−e Qk(s,r) →
+0 in probability by Assumption L. Moreover Λk(s, r) converges in distribution to a lognormal variable with mean one,
+and E0Λk(s, r)→1 by contiguity, so Λk(s, r) is uniformly integrable; and eQk ≤e (N+¯r)Con EC for ∥s∥ ≤N , r≤¯r .
+Hence gk(s, r) =E 0{1EC |Λk(s, r)−e Qk(s,r)|} →0 for every (s, r), with gk ≤1 +e (N+¯r)C. Since π is bounded and
+πk(s)→π(θ 0), Fubini’s theorem and dominated convergence give
+E0
+n
+1EC
+Z
+∥s∥≤N
+Z
+(1 +∥s∥)
+Λkπk −π(θ 0)eQk
+ ds dν(r)
+o
+→0.
+As P0(EC) is arbitrarily close to one for large C, the integral inside converges to zero in probability, for every N and
+therefore also for some sequenceN k → ∞.
+Step 2: tails.Let Nk → ∞ . By differentiability in quadratic mean, with I nonsingular, and B(ii), there are tests ϕk
+and a constant c0 >0 with P0ϕk →0 and P k
+θ (1−ϕ k)≤exp{−c 0k(∥θ−θ 0∥2 ∧1)} for ∥θ−θ 0∥ ≥N k/
+√
+k (van der
+Vaart, 1998, Lemma 10.3). The contaminated density is the clean density times Q
+i{1 +εh θ(Oi)} with ε=r/
+√
+k, and
+Eθ{1 +εh θ}2 ≤1 +ε 2B2 by B(iii). By the inequality of Cauchy and Schwarz, atθ=θ 0 +s/
+√
+k,
+E0{(1−ϕ k)Λk(s, r)} ≤P (k)
+s,r (1−ϕ k)≤ {P k
+θ (1−ϕ k)}1/2 (1 +r 2B2/k)k/2 ≤e ¯r2B2/2 e−c0(∥s∥2∧k)/2.
+Therefore
+E0
+n
+(1−ϕ k)
+Z
+∥s∥>Nk
+Z
+(1 +∥s∥) Λkπk ds dν(r)
+o
+≤e ¯r2B2/2
+n
+supπ
+Z
+∥s∥>Nk
+(1 +∥s∥)e −c0∥s∥2/2 ds+e −c0k/2
+Z
+(1 +∥s∥)π k(s)ds
+o
+,
+and the last integral is of order k(d+1)/2 by B(i). Both terms tend to zero, so the tail integral tends to zero in probability,
+becauseϕ k →0in probability.
+22
+
+Robustness from the Prior
+Step 3: the Gaussian integral.On EC the integral of (1 +∥s∥)e Qk over ∥s∥> N k also tends to zero. Steps 1 and 2
+therefore give (Dk,N k) =π(θ 0)
+RR
+(1, s)e Qk(s,r) ds dν(r) +o P (1). With Uk =I −1∆k and E( ˙ℓ h) =Iβ , completing
+the square gives
+Qk(s, r) =− 1
+2(s−U k +βr) ⊤I(s−U k +βr) + 1
+2 U ⊤
+k IU k +r κW k − 1
+2 r2κ2,
+because Γk −β ⊤∆k =κW k and Eh2 −β ⊤Iβ=κ 2. Put ck =π(θ 0)(2π)d/2|I| −1/2 exp(U ⊤
+k IU k/2), which is bounded
+away from zero. Integrating overs,
+Dk
+ck
+=
+Z
+erκWk−r2κ2/2 dν(r) +o P (1), Nk
+ck
+=
+Z
+(Uk −βr)e rκWk−r2κ2/2 dν(r) +o P (1).
+The first integral is at least1−λ , and erκw−r 2κ2/2 =φ(w−κr)/φ(w) , so the ratio is Uk −βE λ(r|W=W k) +oP (1) =
+Uk −β a λ(Wk) +o P (1). The risks of the limit distribution are those of Theorem 5(c), and their sum with weights 1−λ
+andλistr(MI −1) +∥β∥ 2
+M bλ.
+(c) Write √
+k{µ(θ 0 +s/
+√
+k)−µ(θ 0)}= ˙µ⊤s+∥s∥ω k(s),
+where |ωk| ≤c+∥˙µ∥ and sup∥s∥≤Nk |ωk(s)| →0 whenever Nk/
+√
+k→0 . Write ˜πk for the posterior density of s. Steps 1
+to 3, applied with ∥s∥ in place of s, show that
+R
+∥s∥˜πk(s)ds=O P (1) and that
+R
+∥s∥>Nk
+∥s∥˜πk(s)ds→0 in probability
+for everyN k → ∞, underP 0 and by contiguity under everyP (k)
+t,r . Hence
+√
+k{ˆµk −µ(θ 0)}= ˙µ⊤√
+k( ˆθk −θ 0) +o P (1),
+and (b) applies.
+Three remarks on what the theorem says. The lower bound in (a) is for estimators that are regular in the direction of
+the model parameter and otherwise arbitrary. They may depend on r in any way, which distinguishes them from the
+asymptotically linear estimators of Theorem 4. Part (b) is a statement about limit distributions. For the truncated loss
+min(∥x∥2
+M , c) it implies that the risks of the posterior mean converge to those of the limit distribution, which increase to the
+risks of Theorem 5(c) as c→ ∞ . For the loss without truncation this needs uniform integrability of k∥ˆθk −θ 0∥2 in addition.
+Table 6 supports it, and we do not prove it. Finally, the same expansion holds for the one step estimatorˆθeff − ˆβ aλ( ˆWk)/
+√
+k
+whenever ˆθeff is efficient, ˆβ→β and ˆWk −W k →0 in probability, since aλ is Lipschitz. If κ= 0 the argument of Step 3
+gives the constant correction βλ
+R
+r dG: the posterior on r does not move, and the posterior mean can only subtract the
+prior mean of the bias.
+Independent errors in single cells are covered. If each of the c cells of a row is replaced independently with probability
+r/
+√
+k, the distribution of a row is Pθ + (r/
+√
+k)P
+j(H(j)
+θ −P θ) up to terms of order 1/k, where H(j)
+θ is the distribution of
+a row with cell j in error. To first order this is the model above with rate cr/
+√
+k and Hθ the average of the H(j)
+θ . The proof
+of Theorem 6(b) uses the form of the contamination only through Assumption L and the bound on the second moment of the
+density ratio. Both hold here when the rows with several cells in error also have square integrable density ratios.
+Table 7.Check of Theorem 6(b) in the model of Example 3: root mean square of the remainder
+√
+k( ˆθk −θ 0)− {U k −β a λ(Wk)} for
+the exact posterior mean, on clean / contaminated tasks; r0 = 1.6, λ= 0.4 , prior N(0,100) on θ, 2000, 2000, 1000 and 500 replications.
+The last column is the root mean square of the correctionβ a λ(Wk)itself.
+k= 256k= 1024k= 4096k= 16384Correction
+δ= 0.5, signal0.300.011 / 0.013 0.005 / 0.006 0.003 / 0.003 0.001 / 0.001 0.32 / 0.33
+δ= 1, signal1.360.140 / 0.176 0.088 / 0.109 0.055 / 0.069 0.031 / 0.038 0.55 / 1.04
+δ= 1.5, signal4.00.477 / 0.627 0.383 / 0.496 0.294 / 0.334 0.222 / 0.238 0.38 / 2.1
+median absolute value 0.110 / 0.229 0.047 / 0.126 0.016 / 0.066 0.006 / 0.031
+The remainder vanishes at about the rate k−1/2 for the shift of half a standard deviation. It vanishes more slowly for the
+larger shifts, where h has heavy tails and the normal approximation to Wk is slow. For δ= 1.5 the median of its absolute
+value falls from 0.11 to 0.006 on clean tasks, while the root mean square is still dominated by a few contexts with extreme
+values ofh.
+23
+
+Robustness from the Prior
+F Experimental Details
+Synthetic tables.Half of the clean training tables come from our generator. A task is a structural causal model on a random
+directed acyclic graph over the covariates, the outcome and up to four hidden variables. Each node is a random function of
+its parents: linear, a small neural network, a product of two parents, a sum of regression trees, or a sinusoid of a random
+projection. Noise is normal, uniform, Student, lognormal or a mixture of two components, with a scale drawn uniformly on
+a logarithmic scale. In part of the tasks the scale depends on the parents. Variables are then given random marginal types,
+and some are rounded or turned into unordered categories. The other half come from the generator released with TabICLv2
+(Qu et al., 2026). The number of covariates is ⌈16u 1.4⌉ with u uniform on the unit interval. Contexts have 16, 32, 64, 128,
+256 or 512 rows with probabilities0.06,0.12,0.20,0.22,0.22and0.18, and every table has 64 query rows.
+Errors in training.The three kinds of error are described in Section 4. A robust standard deviation is 1.4826 times the
+median absolute deviation of the clean context outcome from its median, and at least a quarter of its standard deviation. In
+the runs called main below, row errors affect2% to 20% of the rows, with sizes of 3 to 12 robust standard deviations and
+random signs.
+Further training of TabPFN-3.5.We use the machinery for further training in the public package of the model, with our
+context and query rows in place of its random split. The loss is the model’s own, the negative logarithm of the predicted
+probability of the bin of the clean query outcome. The outcome is standardized by the context as it is given, corrupted or not,
+exactly as at prediction time. Optimization is by AdamW for 1,000 steps of 8 tables, with two ensemble members for each
+table. The learning rate rises linearly to 10−5 over the first 5% of the steps and then follows a cosine decay; gradients are
+clipped at norm one, and precision is mixed. The part of the network that serves classification is not updated. Of about
+8,000 tables, 23 gave a loss that was not finite and were skipped. The model has 219 million parameters and the run took 72
+minutes on one GPU with 32 GB of memory. The released weights carry a licence for research and evaluation, and the
+weights trained here are a derivative under the same terms.
+Further training of TabICLv2.The released regressor has 28.6 million parameters and predicts 999 quantiles. We minimize
+the pinball loss of these quantiles at the clean query outcomes. The optimizer is the same, at a peak learning rate of2×10 −5,
+for 4,000 steps of 32 tables computed in passes of 8 tables. Errors enter 35% of the contexts. The outcome is centered and
+scaled by the mean and standard deviation of the context, as the released package does at prediction. Before any error, 30%
+of the clean tables have their outcome y replaced by a monotone function of z= (y−¯y)/s y, computed over the whole
+table: with probability one half exp(λz) with λ uniform on [0.4,1.2] and a random sign, and otherwise sign(z)|z| g with
+g uniform on [1.5,3] . These outcomes have long or skewed tails that are part of the clean distribution. The run took 18
+minutes on the same GPU. Appendix G describes the runs that led to this recipe, including a first recipe that scaled the
+outcome by its median and robust standard deviation and had errors in70%of the contexts.
+Diffusion model.The network has ten layers of width 256 with eight attention heads and feedforward maps of width 1024,
+in total 14.6 million parameters. Every cell of the table is a token. The value of a cell enters through two features, the
+standardized value clipped at ±10 and its inverse hyperbolic sine. The noise level of a query row sets the scale and the shift
+of the normalization layers. We use the preconditioning of Karras et al. (2022) with data scale one; training noise levels σ
+are lognormal with logσ∼N(−1.2,1.2 2), and samples are drawn with the second order sampler of Karras et al. (2022) in
+32 steps. The two models of the paper were trained from scratch for 60,000 steps at a peak learning rate of 3×10 −4, in
+batches of about 80,000 cells. Their tasks came from our generator, with up to 12 outcomes and with missing outcome
+cells in half of the tasks. An exponential moving average of the weights is evaluated. One model saw errors in 40% of its
+contexts (the main row errors, errors in single outcome cells, and covariate errors) and the other saw none. All other settings
+were equal.
+Tables with one outcome.We use the 13 regression tasks of TabArena, version 0.1, each with its first official outer split.
+They are QSAR fish toxicity, concrete compressive strength, healthcare insurance expenses, airfoil self noise, used Fiat 500,
+wine quality, QSAR TID 11, Miami housing, houses, superconductivity, food delivery time, physiochemical protein and
+diamonds (Table 20). Categorical covariates become integer codes, and tasks with more than 16 covariates keep the 16 with
+the largest absolute Spearman correlation with the outcome on the training part. For contexts of 1,000 and 4,000 rows only
+the tables with at least that many training rows are used, which leaves 10 and 7 tables.
+Error conditions at test time.Errors are added to the outcomes of the context after the split. Their sizes are in standard
+deviations of the clean context outcome. Their signs are independent and random or, where marked one way, shared
+by all bad rows. Unit and decimal point errors multiply or divide the outcome by 2.2 and by 10. In the first covariate
+24
+
+Robustness from the Prior
+condition, 10% of the rows have the covariate most correlated with the outcome replaced by its mean plus or minus 6
+standard deviations. In the second, each covariate cell is replaced in this way with probability 5%, and a binary covariate
+is flipped. In the influence experiments of Figure 1, contexts have 256 rows, three contexts are drawn for each table and
+200 test rows are scored. A single row has its outcome raised by 1 to 48 standard deviations, or 2% to 40% of the rows are
+moved by 16 standard deviations, all upward or with random signs.
+Baselines.All released models are used through their public packages with eight ensemble members. Missing covariates
+are passed to them as missing. The residual filter computes residuals out of fold in five folds with the same model and two
+ensemble members. It drops the rows whose residual differs from the median residual by more than c times 1.4826 times
+the median absolute deviation of the residuals. It then predicts from the remaining rows with eight ensemble members.
+If fewer than half of the rows would remain, all rows are kept. The adaptive cutoff of Gervini and Yohai (2002) uses the
+same residuals, centred at their median and divided by 1.4826 times their median absolute deviation. With Fn the empirical
+distribution function of their absolute values and F0(t) = 2Φ(t)−1 , it computes dn = supt≥2.5 max{F0(t)−F n(t),0}
+and drops the ⌊ndn⌋ rows with the largest absolute residuals. On clean normal residuals dn →0 , so no row is dropped in
+the limit.
+Scores and tests.Every method is scored on m= 80 draws from its predictive distribution for each test row. For
+TabPFN-3.5 they are sampled from its predicted bar distribution, and for TabICLv2 by inverting its predicted quantile
+function, interpolated between 105 levels from 0.001 to 0.999. The continuous ranked probability score and the energy score
+are estimated from the draws as the mean distance of the draws to the observed outcome minus half the mean distance over
+the m(m−1) ordered pairs of distinct draws, which is unbiased for the score of the predictive distribution. The interval of
+nominal level 90% runs from the 5% to the 95% quantile of the draws. A ratio is the geometric mean over tables of the ratio
+of scores averaged over contexts and test rows. The Wilcoxon signed rank test is two sided and is applied to the logarithms
+of the ratios of the tables. No correction for multiple comparisons is applied.
+Tables with several outcomes.Table 8 lists the nine tables, from the collection of Spyromitros-Xioufis et al. (2016). Rows
+with missing values are dropped. Covariates are ranked by their largest absolute Spearman correlation with any outcome,
+computed in each draw on the rows outside its test set before errors are added, and the first 16 are kept. Of more than 12
+outcomes, the first 12 in the order of the file are kept. The context is a random sample of min{256,round(0.7n)} rows,
+drawn five times. Up to 256 of the remaining rows are scored on outcomes standardized by the mean and standard deviation
+of the clean context. A chain takes the outcomes in the order of the file and draws by ancestral sampling. Row errors move
+all outcomes of 10% of the rows by 8 standard deviations with independent signs, and cell errors move each outcome cell
+with probability 10%. The cell filter works along the chain. At step j it fits the model in five folds to predict outcomej from
+the covariates and the cleaned earlier outcomes, and it flags the cells whose residual out of fold exceeds the cutoff. The
+flagged rows are left out of the fit of step j. When outcome j is a predictor in later steps, its flagged values are replaced by
+their predictions out of fold. The chain of trained TabICLv2 models in Table 17 uses the weights of the run called main in
+Appendix G.
+Table 8.Tables with several outcomes: rows n, covariates p before the ranking (16 are kept in each draw), outcomes q after reduction, and
+context rows.
+Tablen p qContext
+andro 49 30 6 34
+atp1d 337 370 6 236
+atp7d 296 370 6 207
+rf1 9,005 64 8 256
+rf2 7,679 576 8 256
+scm1d 9,803 280 12 256
+scm20d 8,966 61 12 256
+scpf 143 22 3 100
+wq 1,060 16 12 256
+Confirmation tables.Table 10 lists the 25 tables of OpenML-CTR23 that were kept. Ten were left out because they
+share their source data with a TabArena table: airfoil self noise, concrete compressive strength, physiochemical protein,
+superconductivity, red wine, white wine, California housing, diamonds, Miami housing and QSAR fish toxicity. The table
+health insurance was kept; its outcome is hours worked, not medical expenses. Preprocessing and scoring are those of the
+25
+
+Robustness from the Prior
+development tables. The official splits did not download, and a test part of one third of the rows, drawn with the task number
+as seed, replaces them.
+Last tables.Table 9 lists the 12 tables of the regression suites of Grinsztajn et al. (2022) (OpenML 335 and 336) that were
+kept. Left out were the tables that share their source with a TabArena or CTR23 table (California housing, Brazilian houses,
+King County house sales, diamonds, abalone, wine quality, Miami housing, superconductivity, computer activity), those
+with more than 100,000 rows, and the second copy of a table that appears in both suites. Preprocessing, split and scoring are
+those of the confirmation tables.
+Table 9.Last tables: rows in the training part, test rows scored, and covariates after reduction.
+Table Training rows Test rows Covariates
+analcatdata supreme 2,702 500 7
+Mercedes Benz Greener Manufacturing 2,806 500 16
+visualizing soil 5,761 500 4
+topo 2 1 5,924 500 16
+yprop 4 1 5,924 500 16
+sulfur 6,721 500 6
+Ailerons 9,167 500 16
+pol 10,000 500 16
+elevators 11,066 500 16
+Bike Sharing Demand 11,586 500 11
+house 16H 15,190 500 16
+seattlecrime6 34,688 500 4
+G Criteria Fixed Before the Results
+The experiments were run in stages. For each stage the criteria below were written into the project record before the results
+existed, and they are reported here with their outcomes, including the failures. Unless stated otherwise, a criterion refers to
+geometric means over the 13 tables at 256 context rows.
+A probe.The released TabICLv2 was trained further for 1,000 steps with errors in 40% of the contexts. Criteria: a cost
+on clean tables of at most 2% at 64 and at 256 rows, and a gain of at least 5% at 256 rows in at least two of three error
+conditions. Both held. The ratios to the released model were 0.973 and 1.006 on clean tables, and 0.783, 0.914 and 0.897
+under10%gross errors and under errors of 3 standard deviations with random signs and in one direction.
+Influence and breakdown.Three statements were fixed for two pairs, each to hold on at least 9 of 13 tables: the probe
+weights against the released TabICLv2, and the diffusion model trained with errors against the one trained without. First,
+that a model trained without errors follows a single gross error and a model trained with errors rejects it. Rejecting means
+that the shift caused by an error of 48 standard deviations is at most half of the largest shift over all sizes. This was not as
+expected: the released TabICLv2 and the diffusion model trained without errors already reject a single gross error, on 10
+and 11 tables. Second, that training with errors raises the share of rows, all raised by 16 standard deviations, at which the
+bias of the prediction exceeds half a standard deviation. This failed for both pairs: the share was higher on 5 and 4 of 13
+tables. Third, that with random signs and 20% bad rows the score of the model trained with errors is at most 0.9 of that of
+its counterpart. This held for both pairs, with ratios of 0.378 and 0.395 and on every table.
+Control and breakdown.Three runs of 2,000 steps saw the same clean tables in the same order. The run called main had
+errors in 40% of the contexts, and a control had none. A third, called wide, was as main but with row errors in up to 40% of
+the rows, of up to 20 robust standard deviations, all in one direction in half of the tables. Three criteria were fixed. The gain
+comes from the errors if the control gains at most half as much as main in each of three error conditions. Main is good
+enough if it loses at most 4% under 10% gross errors against its own score on clean tables and costs at most 1% on clean
+tables. The breakdown point moves if the share of the previous paragraph is higher for wide than for main on at least 9 of 13
+tables, at a cost on clean tables of at most 1% against main. The first held: the control stood at 1.006, 1.009 and 1.000 of the
+released model against 0.783, 0.918 and 0.900 for main. The second failed: main lost 7.1% and cost 1.1% on clean tables.
+The third held: the share was higher for wide on 12 of 13 tables, and at 40% bad rows with random signs the score of wide
+was 0.385 of that of main.
+26
+
+Robustness from the Prior
+Table 10.Confirmation tables: rows in the training part, test rows scored, and covariates after reduction.
+Table Training rows Test rows Covariates
+forest fires 345 172 12
+student performance por 433 216 16
+energy efficiency 512 256 8
+cars 536 268 16
+geographical origin of music 706 353 16
+solar flare 711 355 9
+socmob 771 385 5
+Moneyball 822 410 14
+auction verification 1,362 500 7
+space ga 2,072 500 6
+abalone 2,785 500 8
+cpu activity 5,462 500 16
+kin8nm 5,462 500 8
+pumadyn32nh 5,462 500 16
+grid stability 6,667 500 12
+brazilian houses 7,128 500 9
+naval propulsion plant 7,956 500 14
+fifa 12,786 500 16
+kings county 14,409 500 16
+health insurance 14,848 500 11
+fps benchmark 16,416 500 16
+cps88wages 18,770 500 6
+sarcos 32,622 500 16
+video transcoding 45,856 500 16
+wave energy 48,000 500 16
+The recipe.Three runs of 4,000 steps with errors in 70% of the contexts followed: wide as before; the same at a learning
+rate of 5×10 −5; and the same with the robust scaling of the outcome. Criterion: a run passes if it loses at most 4% under
+10% gross errors against its own score on clean tables and costs at most 1% on clean tables. Among the runs that pass, the
+one with the smallest loss is chosen. No run passed. The three lost 5.8%, 5.2% and 4.2% and cost 1.0%, 1.2% and 2.0%. We
+adopted the third as the first recipe, knowing that it misses the criterion on clean tables. The robust scaling without any
+training makes the released model 39.0% worse on clean tables: the model has to be trained with the scaling it will see.
+TabPFN-3.5 and filters.The recipe was then applied once to TabPFN-3.5, without the robust scaling, which its package
+does not offer. Two criteria were fixed. The cost of a filter on clean tables is the price of its robustness if every cutoff that
+costs at most 2% on clean tables loses at least 10% under gross errors. The trained model succeeds if it costs at most 1% on
+clean tables and is no worse than the filter at 3.5 under 10% and under 20% gross errors. No cutoff cost 2% or less (the
+costs were 6.0%, 3.8% and 3.0%), so the first criterion was not put to a test. The second failed narrowly: the cost on clean
+tables was 2.4%, and the ratios to the filter at3.5were 1.004 and 1.019.
+Which filter.Criteria for Section 5.4: the difficulty is real if each of the four fixed choices has a worst case of at least 5%
+against the oracle over the fifteen settings. Training answers it if the trained TabPFN-3.5 has a smaller worst case than each
+of them. Both held, the second narrowly: the worst cases were 6.2%, 5.3% and 20.1% for the three filters and 4.8% for the
+trained model. At 64 rows, which was reported but was not part of the criterion, the filter at3.5 has a smaller worst case
+than the trained model, 9.2% against 10.0%.
+Other kinds of error.Criterion: the trained TabPFN-3.5 is at most 1.00 of the released one under unit and decimal point
+errors and at most 1.01 under the two covariate conditions. It held for the first two (0.990 and 0.960) and failed for the
+covariate conditions (1.025 and 1.027).
+Large contexts.Criterion, at 1,000 and at 4,000 rows: the trained TabPFN-3.5 is at most 0.90 of the released one under
+10%and under20%gross errors and at most1.02on clean tables. It held at both sizes (Section 5.5).
+Confirmation tables.After the paper was drafted, the trained models were evaluated once on the 25 tables of Section 5.1,
+27
+
+Robustness from the Prior
+with no further training. The criteria were written into the project record before the tables were downloaded, together with
+the rule that leaves out the tables of OpenML-CTR23 that share their source data with a TabArena table. Table 11 gives
+them with their outcomes. The criterion on TabICLv2, fixed for its first recipe, failed on clean tables; Section 5.3 describes
+where the cost arose.
+Table 11.Criteria fixed before the confirmation tables were downloaded, and their outcomes. Ratios are geometric means over the 25
+tables at 256 context rows unless stated; the oracle of reading 3 is the best of no filter and the three filters on each table.
+Comparison Criterion Result Outcome
+1 TabPFN-3.5 trained against released, 10%
+and20%gross errors
+≤0.90 , better on 80% of
+tables
+0.722 and 0.460; 25 and 25
+of 25
+held
+2 The same, clean tables≤1.031.014 held
+3a Worst case of each fixed choice against the
+oracle
+≥1.05for all four 4.072, 1.096, 1.102, 1.231 held
+3b Worst case of the trained TabPFN-3.5 best fixed choice+ 0.011.078 against 1.096 held
+4 Readings 1 and 2 at 64 rows as 1 and 2 0.741 and 0.488; 25 and 25
+of 25; 1.007
+held
+5 TabICLv2 trained with the first recipe
+against released: gross errors; clean
+≤0.90;≤1.030.702 and 0.460; 1.067 failed
+6 Trained TabPFN-3.5 against the filter at 5,
+20%gross errors
+≤1.050.961 held
+Revision of the recipe for TabICLv2.After the first recipe failed on the confirmation tables, three runs changed one setting
+each (stage 1), and three more started from the best of them (stage 2). Criteria, fixed before each stage and computed over
+the 38 development and confirmation tables against the released model: cost on clean tables at most 2% at 256 rows, no
+table above 15%, cost at most 2% at 4,000 rows (over the 21 tables with at least 4,000 training rows), and at most 0.90 and
+0.80 under 10% and 20% gross errors. No run passed (Table 12). By the rule fixed in advance, the run with the smallest cost
+on clean tables at 256 rows among those that meet the last criterion, S2a, was tested once on the 12 tables of Grinsztajn et al.
+(2022), with the criteria of Table 13, written before they were downloaded. S2a is the trained TabICLv2 of the paper.
+Table 12.Runs for TabICLv2, as ratios of geometric means to the released model over the 38 development and confirmation tables: clean
+tables at 256 rows, the worst single table there, clean tables at 4,000 rows, and 10% and 20% gross errors at 256 rows. ρ is the share of
+contexts with errors.
+Run Clean Worst Clean, 4,00010% 20%Passes
+First recipe (robust scaling,ρ= 0.7) 1.051 1.514 1.129 0.724 0.481 no
+R1: SD scaling,ρ= 0.71.025 1.243 1.049 0.727 0.494 no
+R2: SD scaling,ρ= 0.351.021 1.260 1.045 0.738 0.509 no
+R3: robust scaling,ρ= 0.351.053 1.478 1.117 0.731 0.492 no
+S2a: R2 and heavy tails (chosen) 1.020 1.246 1.042 0.741 0.509 no
+S2b: R2 and contexts to 2,048 rows 1.022 1.283 1.040 0.740 0.508 no
+S2c: R2 and both 1.023 1.263 1.038 0.741 0.509 no
+Table 13.Criteria fixed before the 12 last tables were downloaded, and their outcomes, at 256 context rows. Ratios are geometric means
+over the tables.
+Comparison Criterion Result Outcome
+TabICLv2, revised recipe, against released: clean;
+10%and20%gross errors
+≤1.03;≤0.90;≤0.801.003; 0.657 and 0.452 held
+TabPFN-3.5 trained against released, 10% and
+20%gross errors
+≤0.90 , better on 80% of
+tables
+0.633 and 0.398; 12 and 12
+of 12
+held
+The same, clean tables≤1.031.018 held
+Runs added after a review.Four runs answered points raised by a reviewer, with readings fixed before each run (re-
+28
+
+Robustness from the Prior
+sults/review plan.md). First, the covariates of the tables with several outcomes had been ranked on all rows, test rows
+included; they are now ranked in each draw without its test rows, and Table 17 was replaced whatever it showed (its largest
+change is 1.6 points). Second, a twin of the trained TabPFN-3.5 without the error layer: the share of the gain due to the
+errors in the prior had to be at least 0.75 on both sets under 10% and 20% gross errors at 256 rows. It is 1.15 and 1.06 on
+the development tables and 0.99 and 0.96 on the confirmation tables, so the criterion held. Third, the adaptive cutoff: the
+trained model keeps its lead if its worst case on the confirmation tables at 256 rows is below that of the adaptive cutoff. It is
+1.078 against 1.114, so the criterion held. Fourth, Table 4: convergence to G counted as supported for a released model if at
+4,000 rows the first ratio is at most 0.10 and the second at least 0.60, with the first falling with the context. This holds for
+TabPFN-3.5 at both shares and not for TabICLv2, whose first ratio is 0.276 and 0.188; the introduction says so.
+After the results.The comparison with the contaminated distribution in Section 5.2 and Table 3 was made when all
+experiments were complete, and so was the reading of the influence experiments in its light. The limit of Proposition 2 has
+no parameter that could have been adjusted to the results.
+H Further Results
+Table 14.Worst error relative to the best of the four fixed choices made with knowledge of the errors, over fifteen settings at 64 and 256
+rows and five settings at 1,000 and 4,000 rows. Adaptive cutoff: the rule of Gervini and Yohai (2002).
+Context rows 64 256 1,000 4,000
+No filter 3.31 3.40 3.64 4.02
+Filter at 3.5 1.09 1.06 1.06 1.07
+Filter at 5 1.17 1.05 1.04 1.05
+Filter at 8 1.82 1.20 1.09 1.04
+Adaptive cutoff 1.11 1.08 1.08 1.10
+Trained with errors 1.10 1.05 1.06 1.03
+Table 15.Error index with 1,000 context rows (10 tables) and 4,000 context rows (7 tables); released TabICLv2 on clean contexts of the
+same size= 100. Columns: clean;10%and20%of outcomes off by 8 standard deviations;20%off by 3;20%off by 20.
+1,000 context rows 4,000 context rows
+Clean10% 20%at 3 at 20 Clean10% 20%at 3 at 20
+TabICLv2 100.0 131.8 213.7 146.3 372.6 100.0 128.5 209.9 145.7 381.7
+trained with errors 101.8 110.3 120.7 117.4 125.1 101.9 109.8 120.7 115.5 126.8
+TabPFN-3.5 95.8 125.7 194.7 139.5 360.1 94.9 123.6 193.1 137.3 392.0
+filter at 3.5 101.5 100.0 100.7 104.3 99.9 101.8 99.5 99.7 102.7 98.8
+filter at 5 99.2 99.7 100.2 105.9 99.6 99.2 97.8 98.9 102.0 98.6
+trained with errors 96.6 99.9 103.3 103.8 105.3 95.4 96.9 98.7 99.9 100.7
+Table 16.Ratios of scores by context size on the 7 tables with at least 4,000 rows.
+Context rows 64 256 1,000 4,000
+TabPFN-3.5 trained against released, clean 1.013 1.041 1.011 1.006
+20% bad rows 0.585 0.573 0.550 0.511
+Filter at 5 against released, clean 1.049 1.061 1.045 1.046
+TabPFN-3.5 trained against filter at 5, clean 0.966 0.982 0.968 0.962
+20% bad rows 0.941 1.035 1.032 0.997
+TabICLv2 trained against released, clean 0.978 1.012 1.013 1.019
+20% bad rows 0.414 0.572 0.581 0.575
+Table 16 follows the main comparisons across context sizes on a fixed set of tables. Table 17 gives the results with several
+outcomes of Section 5.6, and Table 18 the conditions that the models were not developed on. Table 19 gives the coverage of
+29
+
+Robustness from the Prior
+Table 17.Energy score index on nine tables with 3 to 12 outcomes, at most 256 context rows (chained released TabICLv2 on clean
+contexts= 100). Gross errors of 8 standard deviations in10%of the rows or of the outcome cells.
+Clean10%rows10%cells
+Chained TabICLv2 100.0 135.3 211.6
+trained without errors 100.0 127.4 207.2
+trained with errors 99.7 107.0 109.5
+Chained TabPFN-3.5 97.3 119.2 193.3
+cell filter at 3.5 109.3 109.8 108.3
+cell filter at 5 105.6 106.3 105.5
+cell filter at 8 102.5 112.4 105.3
+trained with errors 97.8 104.2 104.5
+Table 18.Error index under errors of other kinds (released TabICLv2 on clean contexts = 100): 5% of outcomes in the wrong unit, 3%
+with a misplaced decimal point,10%of rows with a gross error in the main covariate, and5%of covariate cells in error.
+256 context rows 64 context rows
+Unit Decimal Covariate Cells Unit Decimal Covariate Cells
+TabICLv2 108.7 126.2 101.5 109.4 124.0 185.5 103.7 111.1
+trained with errors 104.8 111.0 102.7 109.2 104.9 122.9 101.0 106.8
+TabPFN-3.5 101.6 104.9 98.0 103.5 105.6 109.5 100.5 106.5
+filter at 3.5 102.2 102.2 105.6 110.5 105.8 107.9 107.1 110.3
+filter at 5 101.5 100.5 101.6 106.0 106.0 104.2 105.8 109.2
+trained with errors 100.6 100.8 100.4 106.3 102.2 102.3 101.7 108.5
+intervals and Table 20 the scores by table. At 1,000 and 4,000 rows the intervals of the trained TabPFN-3.5 cover 0.899
+and 0.906 of the clean test outcomes under 20% gross errors, against 0.997 and 0.996 for the released model. Those of the
+trained TabICLv2 cover 0.872 and 0.875, below the nominal level.
+30
+
+Robustness from the Prior
+Table 19.Coverage of intervals of nominal level90%on the 13 tables; gross errors of 8 standard deviations.
+256 context rows 64 context rows
+Clean10% 20%Clean10% 20%
+TabICLv2 0.874 0.973 0.996 0.831 0.938 0.967
+trained with errors 0.879 0.871 0.881 0.877 0.872 0.872
+TabPFN-3.5 0.886 0.973 0.995 0.883 0.961 0.990
+filter at 3.5 0.865 0.881 0.883 0.855 0.876 0.881
+filter at 5 0.878 0.886 0.889 0.863 0.881 0.905
+filter at 8 0.881 0.901 0.928 0.872 0.912 0.954
+trained with errors 0.884 0.891 0.892 0.876 0.889 0.890
+Table 20.Mean continuous ranked probability score by table at 256 context rows, on clean contexts and with 20% gross errors. On clean
+contexts the trained TabPFN-3.5 and both filters pay most on diamonds, the table with the sharpest clean predictions, where a given price
+is largest relative to the clean score. Columns in each block: released TabICLv2, trained TabICLv2, released TabPFN-3.5, TabPFN-3.5
+behind the filter at 5, trained TabPFN-3.5. Rowsnof the training part and covariatespafter reduction.
+Clean20%gross errors
+Tablen pTabICLv2 trained TabPFN-3.5 filter trained TabICLv2 trained TabPFN-3.5 filter trained
+QSAR fish toxicity 604 6 0.347 0.349 0.344 0.343 0.345 0.557 0.357 0.532 0.347 0.354
+concrete compressive strength 686 8 0.146 0.149 0.143 0.143 0.142 0.383 0.175 0.341 0.155 0.155
+healthcare insurance expenses 892 6 0.103 0.102 0.102 0.106 0.104 0.315 0.133 0.300 0.105 0.113
+airfoil self noise 1,002 5 0.139 0.143 0.134 0.138 0.134 0.484 0.203 0.343 0.153 0.156
+used fiat 500 1,025 7 0.198 0.200 0.192 0.193 0.192 0.416 0.205 0.374 0.195 0.201
+QSAR TID 11 3,828 16 0.507 0.510 0.504 0.503 0.511 0.677 0.521 0.671 0.513 0.518
+wine quality 4,331 12 0.432 0.436 0.411 0.410 0.423 0.657 0.457 0.591 0.415 0.432
+miami housing 9,184 15 0.143 0.143 0.140 0.150 0.140 0.399 0.172 0.359 0.152 0.151
+houses 13,760 8 0.249 0.249 0.237 0.237 0.238 0.465 0.271 0.449 0.244 0.250
+superconductivity 14,175 16 0.227 0.229 0.214 0.215 0.216 0.445 0.247 0.407 0.224 0.228
+Food Delivery Time 30,300 9 0.503 0.502 0.491 0.494 0.496 0.700 0.512 0.647 0.508 0.504
+physiochemical protein 30,486 9 0.394 0.406 0.386 0.385 0.390 0.587 0.422 0.568 0.400 0.407
+diamonds 35,960 9 0.079 0.082 0.071 0.099 0.088 0.286 0.112 0.244 0.079 0.093
+31

@@ -14,9 +14,7 @@ Directory structure:
     ├── uv.lock
     ├── .pre-commit-config.yaml
     ├── changelog/
-    │   ├── README.md
-    │   ├── 411.changed.md
-    │   └── 413.fixed.md
+    │   └── README.md
     ├── examples/
     │   ├── README.md
     │   ├── bayesian_optimization/
@@ -39,6 +37,8 @@ Directory structure:
     │   │   └── shapiq_example.py
     │   ├── many_class/
     │   │   └── many_class_classifier_example.py
+    │   ├── monotone/
+    │   │   └── french_motor_claims.py
     │   ├── multioutput/
     │   │   └── multioutput_prediction.py
     │   ├── predictive_distribution/
@@ -104,6 +104,10 @@ Directory structure:
     │       ├── misc/
     │       │   ├── __init__.py
     │       │   └── sklearn_compat.py
+    │       ├── monotone/
+    │       │   ├── README.md
+    │       │   ├── __init__.py
+    │       │   └── monotone.py
     │       ├── pval_crt/
     │       │   ├── README.md
     │       │   ├── __init__.py
@@ -142,6 +146,7 @@ Directory structure:
     │   ├── test_interpretability_shapiq.py
     │   ├── test_kv_cache_warning.py
     │   ├── test_many_class_classifier.py
+    │   ├── test_monotone.py
     │   ├── test_predictive_distribution_example.py
     │   ├── test_pval_crt.py
     │   ├── test_survival.py
@@ -208,6 +213,7 @@ pip install "tabpfn-extensions[all] @ git+https://github.com/PriorLabs/tabpfn-ex
 
 - **interpretability**: Explain TabPFN predictions with SHAP values and feature selection
 - **many_class**: Handle classification problems with more classes than your TabPFN checkpoint supports
+- **monotone**: Predictions that are monotone in chosen features, without retraining
 - **unsupervised**: Data generation and outlier detection
 - **embedding**: Get TabPFN's internal dense sample embeddings
 - **image**: Put pictures in the table: declared image columns, holding file paths, base64, bytes or PIL images, become frozen DINOv3 features before TabPFN sees them
@@ -248,6 +254,7 @@ Runnable scripts and notebooks for extensions and general use cases live in the 
 - [`image/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/image) — pictures as columns, embedded by a frozen DINOv3 and reduced by PCA
 - [`interpretability/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/interpretability) — SHAP values, partial dependence plots, feature selection
 - [`many_class/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/many_class) — classification with more classes than your checkpoint supports
+- [`monotone/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/monotone) — predictions monotone in chosen features
 - [`predictive_distribution/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/predictive_distribution) — visualize the full predictive distribution from `TabPFNRegressor` and derive point estimates / credible intervals
 - [`pval_crt/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/pval_crt) — statistical feature relevance testing
 - [`survival/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/survival) — survival analysis
@@ -265,6 +272,7 @@ In-depth guides for selected extensions are available on [docs.priorlabs.ai](htt
 Some extensions ship a dedicated README alongside their source code:
 
 - [`interpretability/`](https://github.com/PriorLabs/tabpfn-extensions/blob/main/src/tabpfn_extensions/interpretability/README.md)
+- [`monotone/`](https://github.com/PriorLabs/tabpfn-extensions/blob/main/src/tabpfn_extensions/monotone/README.md)
 - [`pval_crt/`](https://github.com/PriorLabs/tabpfn-extensions/blob/main/src/tabpfn_extensions/pval_crt/README.md)
 - [`tabebm/`](https://github.com/PriorLabs/tabpfn-extensions/blob/main/src/tabpfn_extensions/tabebm/README.md)
 
@@ -324,6 +332,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-12-04
+
+### Added
+
+- Add `MonotoneTabPFNRegressor` and `MonotoneTabPFNClassifier`, which make TabPFN predictions monotone in chosen features without retraining. ([#424](https://github.com/PriorLabs/tabpfn-extensions/pull/424))
+- The monotone wrappers accept non-numeric free features, such as strings; only the constrained features must be numeric. ([#425](https://github.com/PriorLabs/tabpfn-extensions/pull/425))
+
+### Changed
+
+- `bayesian_optimization.propose_next_point` now maximises EI with a gradient-free sampled optimiser (2048 uniform candidates, then three rounds of shrinking Gaussian refinement around the top 16) and works with an ordinary `TabPFNRegressor`. Gradient ascent on EI is still available via `n_refine_steps > 0`, which needs `differentiable_input=True`, but is off by default. ([#411](https://github.com/PriorLabs/tabpfn-extensions/pull/411))
+- Document `fit` and `predict` of the monotone wrappers, and name the classifier's classes by sorted order in its docstrings. ([#426](https://github.com/PriorLabs/tabpfn-extensions/pull/426))
+
+### Fixed
+
+- Development and release tooling no longer trusts the compromised eMudhra (emSign) CAs: pinned certifi, uv, pip and pypa/gh-action-pypi-publish are bumped to their fixed releases. ([#413](https://github.com/PriorLabs/tabpfn-extensions/pull/413))
+- Fix `TabPFNUnsupervisedModel.impute` and `generate_synthetic_data` crashing on GPU with "Expected all tensors to be on the same device" by moving sampled values to the device of the table being filled. ([#421](https://github.com/PriorLabs/tabpfn-extensions/pull/421))
+
 
 ## [0.6.3] - 2026-09-21
 
@@ -1010,7 +1036,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tabpfn-extensions"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
     "torch>=2.1",
     "pandas>=2.2.2",
@@ -1131,6 +1157,8 @@ examples = [
     # Only used by interpretability/decoder_readout_example.py for the 2D
     # embedding projection; the example falls back to PCA when it is absent.
     "umap-learn>=0.5.0",
+    # Only used by monotone/french_motor_claims.py for its figure.
+    "matplotlib>=3.8.4",
 ]
 
 [tool.uv]
@@ -1679,7 +1707,7 @@ When vendoring or adapting third-party code:
 FILE: uv.lock
 ================================================
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.10"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -5099,12 +5127,12 @@ dependencies = [
     { name = "cloudpickle" },
     { name = "numba" },
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "numpy", version = "2.3.5", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version == '3.11.*' and platform_machine != 'x86_64') or (python_full_version >= '3.11' and platform_machine == 'x86_64' and sys_platform == 'darwin') or (python_full_version == '3.11.*' and sys_platform != 'darwin')" },
+    { name = "numpy", version = "2.3.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*' or (python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin')" },
     { name = "packaging" },
     { name = "pandas" },
     { name = "scikit-learn" },
     { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "scipy", version = "1.16.3", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version == '3.11.*' and platform_machine != 'x86_64') or (python_full_version >= '3.11' and platform_machine == 'x86_64' and sys_platform == 'darwin') or (python_full_version == '3.11.*' and sys_platform != 'darwin')" },
+    { name = "scipy", version = "1.16.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*' or (python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin')" },
     { name = "slicer" },
     { name = "tqdm" },
     { name = "typing-extensions" },
@@ -5431,7 +5459,8 @@ dev = [
     { name = "twine" },
 ]
 examples = [
-    { name = "shap", version = "0.49.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and platform_machine != 'x86_64') or (python_full_version < '3.12' and sys_platform != 'darwin') or (platform_machine == 'x86_64' and sys_platform == 'darwin')" },
+    { name = "matplotlib" },
+    { name = "shap", version = "0.49.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12' or (platform_machine == 'x86_64' and sys_platform == 'darwin')" },
     { name = "shap", version = "0.52.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and platform_machine != 'x86_64') or (python_full_version >= '3.12' and sys_platform != 'darwin')" },
     { name = "umap-learn" },
 ]
@@ -5476,6 +5505,7 @@ dev = [
     { name = "twine", specifier = ">=6.2.0" },
 ]
 examples = [
+    { name = "matplotlib", specifier = ">=3.8.4" },
     { name = "shap", specifier = ">=0.46.0" },
     { name = "umap-learn", specifier = ">=0.5.0" },
 ]
@@ -5986,20 +6016,6 @@ The `Check Changelog` workflow enforces that every PR has at least one
 fragment. If a PR has no user-facing impact (CI tweaks, internal
 refactors), a maintainer can apply the `no changelog needed` label to
 bypass the check.
-
-
-
-================================================
-FILE: changelog/411.changed.md
-================================================
-`bayesian_optimization.propose_next_point` now maximises EI with a gradient-free sampled optimiser (2048 uniform candidates, then three rounds of shrinking Gaussian refinement around the top 16) and works with an ordinary `TabPFNRegressor`. Gradient ascent on EI is still available via `n_refine_steps > 0`, which needs `differentiable_input=True`, but is off by default.
-
-
-
-================================================
-FILE: changelog/413.fixed.md
-================================================
-Development and release tooling no longer trusts the compromised eMudhra (emSign) CAs: pinned certifi, uv, pip and pypa/gh-action-pypi-publish are bumped to their fixed releases.
 
 
 
@@ -7250,6 +7266,152 @@ predictions = np.argmax(prediction_probabilities, axis=1)
 # Evaluate performance
 print("ROC AUC:", roc_auc_score(y_test, prediction_probabilities, multi_class="ovr"))
 print("Accuracy", accuracy_score(y_test, predictions))
+
+
+
+================================================
+FILE: examples/monotone/french_motor_claims.py
+================================================
+"""Claim counts that increase with exposure, on French motor insurance data.
+
+A policy that is insured for longer should not have fewer expected claims, all
+else equal. Plain TabPFN has no such constraint and can predict fewer claims
+for a longer exposure. MonotoneTabPFNRegressor guarantees predictions that are
+nondecreasing in Exposure. The example compares the Poisson deviance on
+held-out policies and the share of steps along an Exposure grid where the
+prediction decreases, and saves a figure to ``french_motor_monotone.png``.
+The figure needs matplotlib: ``uv sync --group examples``.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import re
+from collections.abc import Callable
+from pathlib import Path
+from urllib.request import urlretrieve
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from sklearn.datasets import get_data_home
+from sklearn.metrics import mean_poisson_deviance
+from sklearn.model_selection import train_test_split
+
+from tabpfn_extensions import MonotoneTabPFNRegressor, TabPFNRegressor
+
+# freMTPL2freq (OpenML data id 41214), read directly from openml.org: fetch_openml
+# fails while api.openml.org serves a certificate for another hostname.
+DATA_URL = "https://openml.org/data/v1/download/20649148/freMTPL2freq.arff"
+
+
+def load_policies(n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray]:
+    """Numeric features and claim counts of n random policies."""
+    path = Path(get_data_home()) / "freMTPL2freq.arff"
+    if not path.exists():
+        part = path.with_suffix(".part")  # a failed download must not leave `path`
+        urlretrieve(DATA_URL, part)  # noqa: S310 (fixed https URL)
+        part.replace(path)
+    header, data = path.read_text().split("@data", 1)
+    names = re.findall(r"@attribute\s+(\S+)", header, flags=re.IGNORECASE)
+    df = pd.read_csv(io.StringIO(data), names=names, quotechar="'")
+    df = df.sample(n, random_state=seed)
+    X = pd.DataFrame(
+        {
+            "Exposure": df["Exposure"].astype(float).clip(upper=1),
+            "BonusMalus": df["BonusMalus"].astype(float),
+            "DrivAge": df["DrivAge"].astype(float),
+            "VehAge": df["VehAge"].astype(float),
+            "VehPower": df["VehPower"].astype(float),
+            "LogDensity": np.log(df["Density"].astype(float)),
+            "Diesel": (df["VehGas"] == "Diesel").astype(float),
+        }
+    )
+    return X, df["ClaimNb"].astype(float).clip(upper=4).to_numpy()
+
+
+def decreasing_steps(
+    predict: Callable[[pd.DataFrame], np.ndarray], X: pd.DataFrame
+) -> float:
+    """Share of steps along Exposure, over the rows of X, where predict decreases."""
+    values = np.linspace(0.05, 1, 10)
+    sweep = pd.concat([X.assign(Exposure=v) for v in values], ignore_index=True)
+    curves = np.asarray(predict(sweep)).reshape(len(values), len(X))
+    return float((np.diff(curves, axis=0) < 0).mean())
+
+
+def plot(mono: MonotoneTabPFNRegressor, X: pd.DataFrame) -> None:
+    """Plain and monotone predictions along Exposure for the two rows of X where
+    plain TabPFN decreases most.
+    """
+    base = mono.estimator_
+    values = np.linspace(0.02, 1, 50)
+    sweep = pd.concat([X.assign(Exposure=v) for v in values], ignore_index=True)
+    plain = base.predict(sweep.to_numpy()).reshape(len(values), len(X))
+    monotone = mono.predict(sweep).reshape(len(values), len(X))
+    drop = np.clip(-np.diff(plain, axis=0), 0, None).sum(0)
+    grid = mono.grids_[0]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8))
+    for ax, i in zip(axes, np.argsort(drop)[::-1][:2], strict=True):
+        row = X.iloc[[i]]
+        at_grid = pd.concat([row.assign(Exposure=v) for v in grid])
+        ref = mono.reference_(row.to_numpy()[:, mono.free_])[0, 0]
+        ax.plot(values, plain[:, i], color="0.55", label="TabPFN")
+        ax.scatter(
+            grid,
+            base.predict(at_grid.to_numpy()),
+            color="0.55",
+            s=14,
+            zorder=3,
+            label="grid points the wrapper samples",
+        )
+        ax.plot(values, monotone[:, i], color="tab:blue", lw=2, label="monotone")
+        ax.scatter(
+            [ref],
+            mono.predict(row.assign(Exposure=ref)),
+            color="tab:orange",
+            s=40,
+            zorder=4,
+            label="reference value r(u)",
+        )
+        ax.set_xlabel("Exposure (years, constrained, increasing)")
+    axes[0].set_ylabel("expected claims")
+    fig.legend(
+        *axes[0].get_legend_handles_labels(),
+        loc="upper center",
+        ncol=4,
+        frameon=False,
+        fontsize=9,
+    )
+    fig.tight_layout(rect=(0, 0, 1, 0.92))
+    out = Path(__file__).with_name("french_motor_monotone.png")
+    fig.savefig(out, dpi=150)
+    print(f"Saved {out}")
+
+
+def main() -> None:
+    fast = os.environ.get("FAST_TEST_MODE") == "1"
+    X, y = load_policies(600 if fast else 3000, seed=0)
+    X_train, X_test, y_train, y_test = train_test_split(X, y, random_state=0)
+
+    plain = TabPFNRegressor(random_state=0)
+    mono = MonotoneTabPFNRegressor(
+        TabPFNRegressor(random_state=0),
+        monotone_constraints={"Exposure": 1},
+        n_grid=8 if fast else 16,
+    )
+    for name, model in [("TabPFN", plain), ("MonotoneTabPFN", mono)]:
+        model.fit(X_train, y_train)
+        pred = np.clip(model.predict(X_test), 1e-6, None)
+        dev = mean_poisson_deviance(y_test, pred)
+        bad = decreasing_steps(model.predict, X_test.iloc[:20])
+        print(f"{name:15s} Poisson deviance {dev:.4f}   decreasing steps: {bad:.1%}")
+    plot(mono, X_test.iloc[:40].reset_index(drop=True))
+
+
+if __name__ == "__main__":
+    main()
 
 
 
@@ -9203,6 +9365,7 @@ from .embedding import TabPFNEmbedding
 from .hurdle import AutoHurdleRegressor
 from .image import ImageTransformer, TabPFNWithImages
 from .many_class import ManyClassClassifier
+from .monotone import MonotoneTabPFNClassifier, MonotoneTabPFNRegressor
 from .unsupervised import TabPFNUnsupervisedModel
 
 # Import utilities and wrapped TabPFN classes
@@ -9217,6 +9380,8 @@ __all__ = [
     "ImageTransformer",
     "TabPFNWithImages",
     "ManyClassClassifier",
+    "MonotoneTabPFNClassifier",
+    "MonotoneTabPFNRegressor",
     "TabPFNUnsupervisedModel",
 ]
 
@@ -15529,6 +15694,613 @@ else:
 
 
 ================================================
+FILE: src/tabpfn_extensions/monotone/README.md
+================================================
+# Monotone constraints
+
+`MonotoneTabPFNRegressor` and `MonotoneTabPFNClassifier` make TabPFN's predictions
+monotone in features you choose, without retraining. Use them when a prediction must
+not go down (or up) as a feature grows, for example a price in the size of a house or
+a default risk in the debt of a borrower.
+
+```python
+from tabpfn_extensions import MonotoneTabPFNRegressor
+
+# Increasing in feature 0, decreasing in feature 2, free in the others.
+model = MonotoneTabPFNRegressor(monotone_constraints={0: 1, 2: -1})
+model.fit(X_train, y_train)
+model.predict(X_test)
+model.predict(X_test, output_type="quantiles", quantiles=[0.1, 0.5, 0.9])
+```
+
+`MonotoneTabPFNClassifier` does the same for binary classification, with
+P(y = `classes_[1]`) monotone. Both work with the local TabPFN package and with the
+TabPFN client.
+
+`monotone_constraints` takes column names as keys when `X` is a DataFrame, for
+example `{"size": 1, "debt": -1}`. A list with one entry per feature (1, -1 or 0)
+also works, as in LightGBM.
+
+Only constrain a feature when you know its direction, for example from domain
+knowledge. The wrapper does not check the declared directions against the data. Where
+TabPFN's prediction goes against a declared direction, the monotone prediction stays
+flat, so a wrong constraint can make predictions less accurate.
+
+## Example: French motor insurance
+
+[`french_motor_claims.py`](../../../examples/monotone/french_motor_claims.py) predicts
+claim counts on the French motor insurance data (freMTPL2freq, also used in
+scikit-learn's Poisson regression example). A policy that is insured for longer
+should not get fewer expected claims, so the prediction is constrained to increase in
+`Exposure`:
+
+```python
+model = MonotoneTabPFNRegressor(monotone_constraints={"Exposure": 1})
+```
+
+In one run on 2,250 training policies, plain TabPFN predicted fewer claims for a
+longer exposure in 29% of the steps along `Exposure`. The wrapper had none, and its
+test Poisson deviance was lower (0.299 instead of 0.316).
+
+## How it works
+
+![TabPFN and the monotone prediction along Exposure for two policies](../../../examples/monotone/french_motor_monotone.png)
+
+For each row, the wrapper:
+
+1. Sets a **reference value** r(u) for the constrained features. It predicts them from
+   the free features u with a ridge regression fit on the training rows (orange dot).
+2. Asks TabPFN for the prediction at the reference row, and along a grid of values of
+   each constrained feature (grey dots).
+3. Fits a nondecreasing curve through these points (blue). The prediction is
+   TabPFN's prediction at the reference row plus the change along the fitted curves.
+
+The fitted curves depend only on the free features, so the prediction is monotone in
+each constrained feature for every row, also beyond the training range. Quantiles are
+TabPFN's quantiles at the reference row, shifted by the same change, so they are
+monotone too.
+
+## Notes
+
+- Cost: each prediction asks TabPFN for up to 1 + `n_grid` × K rows, K the number of
+  constrained features (16 per feature by default). Rows that share their free
+  features are asked once.
+- A missing value in a constrained feature takes the reference value.
+- With no constrained feature, the wrapper gives the base model unchanged.
+
+See [`examples/monotone/`](../../../examples/monotone/) for runnable scripts.
+
+
+
+================================================
+FILE: src/tabpfn_extensions/monotone/__init__.py
+================================================
+from tabpfn_extensions.monotone.monotone import (
+    MonotoneTabPFNClassifier,
+    MonotoneTabPFNRegressor,
+)
+
+__all__ = ["MonotoneTabPFNClassifier", "MonotoneTabPFNRegressor"]
+
+
+
+================================================
+FILE: src/tabpfn_extensions/monotone/monotone.py
+================================================
+"""A wrapper that makes a pretrained TabPFN monotone in chosen features.
+
+The base model's weights are not changed; the wrapper only queries it.
+
+Let u be a row's free features and m its constrained ones, with directions s_k.
+The prediction is
+
+    f(x) = a(u) + sum_k s_k [I_k(m_k; u) - I_k(r_k(u); u)]
+
+- r(u) is a reference value of m that reads only u: a ridge regression of m on u,
+  fit on the training rows (the median where u does not predict m_k). Non-numeric
+  free features enter the ridge one-hot encoded.
+- a(u) is the base model's score at the reference row (u, r(u)).
+- I_k(.; u) is a nondecreasing cubic I-spline, fit by non-negative least squares to
+  s_k times the base model's scores along a grid of m_k at the reference row.
+
+Every quantity except m reads only u, so f is monotone in each m_k. This also holds
+in floating point: the splines are evaluated as sums of clamped linear ramps with
+non-negative weights. Scores are standardized predictions for regression and logits
+of P(y = 1) for classification.
+"""
+
+from __future__ import annotations
+
+import itertools
+import numbers
+import warnings
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal
+
+import numpy as np
+import pandas as pd
+from scipy.interpolate import BSpline
+from scipy.optimize import nnls
+from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin, clone
+from sklearn.utils.validation import check_is_fitted, column_or_1d
+
+from tabpfn_extensions.misc.sklearn_compat import validate_data
+from tabpfn_extensions.utils import TabPFNClassifier, TabPFNRegressor
+
+_RIDGE_LAMBDA = 1e-2
+_REF_MIN_R2 = 0.1
+_WEIGHT_FLOOR = 1e-4
+_SPLINE_SUBDIV = 16
+_EPS = 1e-6
+_MAX_LEVELS = 255  # wider string free features stay out of the reference ridge
+
+MonotoneConstraints = Mapping[int | str, Literal[-1, 1]] | Sequence[Literal[-1, 0, 1]]
+
+
+def _constraint_vector(
+    constraints: MonotoneConstraints, n_features: int, names: Any
+) -> np.ndarray:
+    """Directions [n_features] in {-1, 0, 1} from a list or a dict."""
+    if not isinstance(constraints, Mapping):
+        cst = np.asarray(constraints)
+        if cst.shape != (n_features,) or not np.isin(cst, (-1, 0, 1)).all():
+            raise ValueError(
+                "A monotone_constraints list needs one entry of -1, 0 or 1 per feature."
+            )
+        return cst
+    index = {} if names is None else {str(n): i for i, n in enumerate(names)}
+    cst = np.zeros(n_features, dtype=int)
+    for key, sign in constraints.items():
+        if isinstance(key, str):
+            if key not in index:
+                raise ValueError(f"monotone_constraints names unknown feature {key!r}.")
+            i = index[key]
+        elif isinstance(key, int | np.integer) and 0 <= key < n_features:
+            i = int(key)
+        else:
+            raise ValueError(f"monotone_constraints has invalid feature {key!r}.")
+        if sign not in (-1, 1):
+            raise ValueError(
+                f"monotone_constraints[{key!r}] must be -1 or 1, got {sign!r}."
+            )
+        if cst[i]:
+            raise ValueError(f"monotone_constraints names feature {i} twice.")
+        cst[i] = sign
+    return cst
+
+
+def _is_numeric(a: np.ndarray) -> bool:
+    """Whether every value of a is a number or missing; numeric-looking strings
+    are not.
+    """
+    return a.dtype.kind in "biuf" or all(
+        isinstance(v, numbers.Real | np.bool_) or pd.isna(v) for v in a.ravel()
+    )
+
+
+def _to_float(a: np.ndarray) -> np.ndarray:
+    """A numeric array as float64, with None and pd.NA as NaN."""
+    return np.where(pd.isna(a), np.nan, a).astype(np.float64)
+
+
+def _row_keys(U: np.ndarray, numeric: list[bool]) -> np.ndarray:
+    """[n, ...] float keys that are equal exactly where rows of U are equal."""
+    cols: list[np.ndarray] = []
+    for u, ok in zip(U.T, numeric, strict=True):
+        if ok:
+            # NaN != NaN, so key on (value, is-NaN) pairs.
+            u = _to_float(u)
+            cols += [np.nan_to_num(u, nan=0.0), np.isnan(u)]
+        else:
+            # Missing values and the string "nan" print alike, so key on both.
+            cols += [
+                np.unique(u.astype(str), return_inverse=True)[1].ravel(),
+                pd.isna(u),
+            ]
+    return np.stack(cols, 1).astype(np.float64) if cols else np.zeros((len(U), 0))
+
+
+def _ramps(t: np.ndarray, g: np.ndarray) -> np.ndarray:
+    """[n, G + 1] nondecreasing basis of t [n] on grid g [G].
+
+    G - 1 unit ramps between grid points and two linear edge terms, so a curve keeps
+    its end slopes outside the grid.
+    """
+    span = g[-1] - g[0]
+    # Clipping far outside the grid keeps the basis finite and nondecreasing.
+    t = np.clip(t, g[0] - 1e6 * span, g[-1] + 1e6 * span)
+    r = np.clip((t[:, None] - g[:-1]) / (g[1:] - g[:-1]), 0, 1)
+    lo = np.minimum(t - g[0], 0) / span
+    hi = np.maximum(t - g[-1], 0) / span
+    return np.concatenate([r, lo[:, None], hi[:, None]], 1)
+
+
+def _ispline_basis(x: np.ndarray, n_points: int) -> tuple[np.ndarray, np.ndarray]:
+    """Cubic I-splines with knots at quantiles of x, written as ramp weights.
+
+    Returns a fine grid r [R] and P [J + 2, R + 1] >= 0: row j of P gives basis
+    function j as weights on `_ramps(t, r)`; the last two rows are the edge slopes.
+    """
+    n_int = int(np.clip(n_points - 4, 1, 8))
+    knots = np.unique(np.quantile(x, np.linspace(0, 1, n_int + 2)))
+    r = np.unique(
+        np.concatenate(
+            [
+                np.linspace(a, b, _SPLINE_SUBDIV + 1)
+                for a, b in itertools.pairwise(knots)
+            ]
+        )
+    )
+    t = np.concatenate([[knots[0]] * 3, knots, [knots[-1]] * 3])
+    B = BSpline.design_matrix(r, t, 3).toarray()
+    ispl = np.cumsum(B[:, ::-1], 1)[:, ::-1][:, 1:]
+    P = np.zeros((ispl.shape[1] + 2, len(r) + 1))
+    P[:-2, : len(r) - 1] = np.clip(np.diff(ispl, axis=0), 0, None).T
+    P[-2, -2] = P[-1, -1] = 1
+    return r, P
+
+
+def _ispline_coefs(
+    curves: np.ndarray, g: np.ndarray, r: np.ndarray, P: np.ndarray
+) -> np.ndarray:
+    """[n, J + 2] >= 0: per row, the NNLS I-spline fit of curves [n, G] on grid g
+    (free intercept), and the fit's end slopes as edge weights.
+    """
+    J = len(P) - 2
+    D = _ramps(g, r) @ P[:J].T
+    D = D - D.mean(0)
+    y = curves - curves.mean(1, keepdims=True)
+    coef = np.zeros((len(curves), J + 2))
+    for i in range(len(curves)):
+        coef[i, :J] = nnls(D, y[i])[0]
+    w = coef[:, :J] @ P[:J, : len(r) - 1]
+    span = r[-1] - r[0]
+    coef[:, J] = w[:, 0] / (r[1] - r[0]) * span
+    coef[:, J + 1] = w[:, -1] / (r[-1] - r[-2]) * span
+    return coef
+
+
+class _Ridge:
+    """Ridge regression on standardized features; NaN features take their mean."""
+
+    def fit(self, U: np.ndarray, m: np.ndarray) -> _Ridge:
+        self.mu = np.nan_to_num(np.nanmean(U, 0))
+        self.sd = np.maximum(np.where(np.isnan(U), self.mu, U).std(0), 1e-8)
+        A = self._design(U)
+        eye = np.eye(A.shape[1])
+        eye[-1, -1] = 0  # no penalty on the intercept
+        self.coef = np.linalg.solve(A.T @ A + _RIDGE_LAMBDA * len(A) * eye, A.T @ m)
+        return self
+
+    def predict(self, U: np.ndarray) -> np.ndarray:
+        return self._design(U) @ self.coef
+
+    def _design(self, U: np.ndarray) -> np.ndarray:
+        U = np.where(np.isnan(U), self.mu, U)
+        return np.concatenate([(U - self.mu) / self.sd, np.ones((len(U), 1))], 1)
+
+
+class _Reference:
+    """r(u): per constrained feature, a regression on u, or the median.
+
+    A feature takes its median where a fit on one half of its training rows explains
+    at most _REF_MIN_R2 of its variance on the other half. Non-numeric features with
+    at most _MAX_LEVELS levels enter one-hot encoded; others are left out.
+    """
+
+    def __init__(self, seed: int) -> None:
+        self.seed = seed
+
+    def fit(self, U: np.ndarray, M: np.ndarray) -> _Reference:
+        self.median = np.nanmedian(M, 0)
+        self.models = {}
+        self.numeric = [_is_numeric(u) for u in U.T]
+        self.levels = {}
+        for i in np.flatnonzero(~np.array(self.numeric, dtype=bool)):
+            u = U[:, i]
+            levels = np.unique(u[~pd.isna(u)].astype(str))
+            if len(levels) <= _MAX_LEVELS:
+                self.levels[i] = {v: c for c, v in enumerate(levels)}
+        self.left_out = [
+            i for i, ok in enumerate(self.numeric) if not ok and i not in self.levels
+        ]
+        if not any(self.numeric) and not self.levels:
+            return self
+        U = self._design(U)
+        for k in range(M.shape[1]):
+            ok = ~np.isnan(M[:, k])
+            Uk, mk = U[ok], M[ok, k]
+            half = np.random.default_rng(self.seed).permutation(len(mk)) < len(mk) // 2
+            pred = _Ridge().fit(Uk[half], mk[half]).predict(Uk[~half])
+            held = mk[~half]
+            r2 = 1 - ((held - pred) ** 2).mean() / max(held.var(), 1e-12)
+            if r2 > _REF_MIN_R2:
+                self.models[k] = _Ridge().fit(Uk, mk)
+        return self
+
+    def __call__(self, U: np.ndarray) -> np.ndarray:
+        out = np.tile(self.median, (len(U), 1))
+        for k, model in self.models.items():
+            out[:, k] = model.predict(self._design(U))
+        return out
+
+    def _design(self, U: np.ndarray) -> np.ndarray:
+        """Numeric free features as floats, then each category column one-hot
+        (all zero if missing or unseen).
+        """
+        cols = [_to_float(U[:, np.array(self.numeric, dtype=bool)])]
+        for i, index in self.levels.items():
+            codes = np.array(
+                [-1 if pd.isna(v) else index.get(str(v), -1) for v in U[:, i]]
+            )
+            cols.append((codes[:, None] == np.arange(len(index))).astype(float))
+        return np.concatenate(cols, 1)
+
+
+def _as_array(X: np.ndarray) -> np.ndarray:
+    """X as float64 if all numeric, else as objects, so reference values fit."""
+    return X.astype(np.float64 if X.dtype.kind in "biuf" else object)
+
+
+class _MonotoneBase(BaseEstimator):
+    def __init__(
+        self,
+        estimator: Any = None,
+        *,
+        monotone_constraints: MonotoneConstraints,
+        n_grid: int = 16,
+        random_state: int = 0,
+    ) -> None:
+        self.monotone_constraints = monotone_constraints
+        self.estimator = estimator
+        self.n_grid = n_grid
+        self.random_state = random_state
+
+    def _fit(self, X: Any, y: np.ndarray, default: type) -> None:
+        self.__dict__.pop("is_fitted_", None)
+        X = _as_array(validate_data(self, X, dtype=None, ensure_all_finite="allow-nan"))
+        cst = _constraint_vector(
+            self.monotone_constraints,
+            X.shape[1],
+            getattr(self, "feature_names_in_", None),
+        )
+        if self.n_grid < 2:
+            raise ValueError("n_grid must be at least 2.")
+        self.mono_, self.free_ = np.flatnonzero(cst), np.flatnonzero(cst == 0)
+        self.sign_ = cst[self.mono_].astype(np.float64)
+        M = self._constrained(X)
+        values = [np.unique(m[~np.isnan(m)]) for m in M.T]
+        if any(len(v) < 2 for v in values):
+            raise ValueError("Constrained features must take at least two values.")
+        # Grid and knots at quantiles of the distinct values, so a value that most
+        # rows share does not collapse them.
+        levels = np.linspace(0, 1, self.n_grid)
+        self.grids_ = [
+            np.unique(np.quantile(v, levels, method="nearest")) for v in values
+        ]
+        self.bases_ = [
+            _ispline_basis(v, len(g)) for v, g in zip(values, self.grids_, strict=True)
+        ]
+        self.reference_ = _Reference(self.random_state).fit(X[:, self.free_], M)
+        if self.reference_.left_out:
+            names = getattr(self, "feature_names_in_", None)
+            cols = self.free_[self.reference_.left_out]
+            listed = ", ".join(str(names[j] if names is not None else j) for j in cols)
+            warnings.warn(
+                f"Non-numeric features {listed} have more than {_MAX_LEVELS} distinct "
+                f"values and are left out of the reference model (the base model "
+                f"still uses them).",
+                UserWarning,
+                stacklevel=3,
+            )
+        estimator = self.estimator if self.estimator is not None else default()
+        self.estimator_ = clone(estimator).fit(X, y)
+
+    def _validate(self, X: Any) -> np.ndarray:
+        check_is_fitted(self, "is_fitted_")
+        return _as_array(
+            validate_data(
+                self, X, reset=False, dtype=None, ensure_all_finite="allow-nan"
+            )
+        )
+
+    def _constrained(self, X: np.ndarray) -> np.ndarray:
+        M = X[:, self.mono_]
+        if not _is_numeric(M):
+            raise ValueError("Constrained features must be numeric.")
+        return _to_float(M)
+
+    def _scores(
+        self, X: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Constrained scores, scores at the reference rows, those rows and the map
+        from X's rows to them.
+        """
+        # Rows that share their free features get bitwise identical a(u) and curves,
+        # so the constraint holds exactly between them.
+        key = _row_keys(X[:, self.free_], self.reference_.numeric)
+        _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+        inv = inv.ravel()
+        R = X[first].copy()
+        mref = self.reference_(R[:, self.free_])
+        R[:, self.mono_] = mref
+        # A missing constrained value has no order; it takes the reference value.
+        M = self._constrained(X)
+        M = np.where(np.isnan(M), mref[inv], M)
+        batch = [R]
+        for k, g in zip(self.mono_, self.grids_, strict=True):
+            for v in g:
+                Rv = R.copy()
+                Rv[:, k] = v
+                batch.append(Rv)
+        s = self._base_scores(np.concatenate(batch)).reshape(-1, len(R))
+
+        a_ref = s[0][inv]
+        f, j = a_ref.copy(), 1
+        for k, (g, (r, P)) in enumerate(zip(self.grids_, self.bases_, strict=True)):
+            curves = self.sign_[k] * s[j : j + len(g)].T
+            j += len(g)
+            w = np.maximum(_ispline_coefs(curves, g, r, P), _WEIGHT_FLOOR) @ P
+            moved = _ramps(M[:, k], r) - _ramps(mref[inv, k], r)
+            f += self.sign_[k] * (w[inv] * moved).sum(1)
+        return f, a_ref, R, inv
+
+    def _base_scores(self, X: np.ndarray) -> np.ndarray:
+        raise NotImplementedError
+
+
+class MonotoneTabPFNRegressor(RegressorMixin, _MonotoneBase):
+    """TabPFN regression, monotone in the constrained features.
+
+    Args:
+        estimator: Cloneable regressor with TabPFN's output_type and
+            quantiles prediction arguments. Defaults to TabPFN (package or client).
+        monotone_constraints: Dict from feature (column index, or column name
+            for a DataFrame) to 1 (increasing) or -1 (decreasing); other features
+            are free. A list with one entry of 1, -1 or 0 per feature also works.
+            No constrained feature gives the base model unchanged.
+        n_grid: Points per constrained feature at which the base model's curve is
+            sampled.
+        random_state: Seed of the reference models.
+
+    Constrained features must be numeric. Free features can be of any type the
+    base model accepts, such as strings. A missing value in a constrained feature takes the
+    reference value. Each predicted row queries the base model at up to
+    1 + n_grid * K rows, K the number of constrained features; rows that share
+    their free features are queried once.
+    """
+
+    def fit(self, X: Any, y: Any) -> MonotoneTabPFNRegressor:
+        """Fit the reference models and a clone of the base model.
+
+        Args:
+            X: Training features, an array or a DataFrame. Constrained features
+                must be numeric and take at least two distinct values.
+            y: Numeric targets, one per row.
+
+        Returns:
+            The fitted wrapper.
+
+        Raises:
+            ValueError: If monotone_constraints is invalid, n_grid is below 2, or
+                a constrained feature is not numeric or has fewer than two
+                distinct values.
+        """
+        y = column_or_1d(y, dtype=np.float64, warn=True)
+        self.y_mean_, self.y_scale_ = float(y.mean()), float(y.std()) + 1e-12
+        self._fit(X, y, TabPFNRegressor)
+        self.is_fitted_ = True
+        return self
+
+    def predict(
+        self,
+        X: Any,
+        *,
+        output_type: Literal["mean", "median", "quantiles"] = "mean",
+        quantiles: list[float] | None = None,
+    ) -> np.ndarray | list[np.ndarray]:
+        """Mean, median or quantiles, each monotone.
+
+        The median and quantiles are the base model's at the reference row, shifted
+        by the monotone correction of the mean.
+        """
+        if output_type not in ("mean", "median", "quantiles"):
+            raise ValueError("output_type must be 'mean', 'median', or 'quantiles'.")
+        X = self._validate(X)
+        kwargs = {} if output_type == "median" else {"quantiles": quantiles}
+        if not len(self.mono_):
+            if output_type == "mean":
+                return self.estimator_.predict(X)
+            return self.estimator_.predict(X, output_type=output_type, **kwargs)
+        f, a_ref, R, inv = self._scores(X)
+        if output_type == "mean":
+            return f * self.y_scale_ + self.y_mean_
+        shift = (f - a_ref) * self.y_scale_
+        ref = self.estimator_.predict(R, output_type=output_type, **kwargs)
+        if output_type == "median":
+            return np.asarray(ref)[inv] + shift
+        return [np.asarray(q)[inv] + shift for q in ref]
+
+    def _base_scores(self, X: np.ndarray) -> np.ndarray:
+        return (np.asarray(self.estimator_.predict(X)) - self.y_mean_) / self.y_scale_
+
+
+class MonotoneTabPFNClassifier(ClassifierMixin, _MonotoneBase):
+    """Binary TabPFN classification, with the probability of the second class in
+    sorted order monotone in the constrained features.
+
+    Args:
+        estimator: Cloneable binary classifier with predict_proba. Defaults to TabPFN (package or client).
+        monotone_constraints: Dict from feature (column index, or column name
+            for a DataFrame) to 1 (increasing) or -1 (decreasing); other features
+            are free. A list with one entry of 1, -1 or 0 per feature also works.
+            No constrained feature gives the base model unchanged.
+        n_grid: Points per constrained feature at which the base model's curve is
+            sampled.
+        random_state: Seed of the reference models.
+
+    Constrained features must be numeric. Free features can be of any type the
+    base model accepts, such as strings. A missing value in a constrained feature takes the
+    reference value. Each predicted row queries the base model at up to
+    1 + n_grid * K rows, K the number of constrained features; rows that share
+    their free features are queried once.
+    """
+
+    def fit(self, X: Any, y: Any) -> MonotoneTabPFNClassifier:
+        """Fit the reference models and a clone of the base model.
+
+        Args:
+            X: Training features, an array or a DataFrame. Constrained features
+                must be numeric and take at least two distinct values.
+            y: Labels of exactly two classes.
+
+        Returns:
+            The fitted wrapper.
+
+        Raises:
+            ValueError: If y does not have exactly two classes, monotone_constraints
+                is invalid, n_grid is below 2, or a constrained feature is not
+                numeric or has fewer than two distinct values.
+        """
+        y = column_or_1d(y, warn=True)
+        self.classes_ = np.unique(y)
+        if len(self.classes_) != 2:
+            raise ValueError("Only binary classification is supported.")
+        self._fit(X, y, TabPFNClassifier)
+        self.is_fitted_ = True
+        return self
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        """Probabilities of the first and second class in sorted order, per row."""
+        X = self._validate(X)
+        if not len(self.mono_):
+            return self.estimator_.predict_proba(X)
+        f, _, _, _ = self._scores(X)
+        p = 1 / (1 + np.exp(-f))
+        return np.stack([1 - p, p], 1)
+
+    def predict(self, X: Any) -> np.ndarray:
+        """Predicted label per row.
+
+        The second class in sorted order where its monotone probability is above
+        0.5, else the first class. With no constrained feature, the base model's
+        labels.
+        """
+        X = self._validate(X)
+        if not len(self.mono_):
+            return self.estimator_.predict(X)
+        f, _, _, _ = self._scores(X)
+        return self.classes_[(f > 0).astype(int)]
+
+    def _base_scores(self, X: np.ndarray) -> np.ndarray:
+        proba = self.estimator_.predict_proba(X)
+        col = np.flatnonzero(self.estimator_.classes_ == self.classes_[1]).item()
+        p = np.clip(proba[:, col], _EPS, 1 - _EPS)
+        return np.log(p) - np.log1p(-p)
+
+
+
+================================================
 FILE: src/tabpfn_extensions/pval_crt/README.md
 ================================================
 # TabPFN-CRT
@@ -18630,9 +19402,7 @@ class TabPFNUnsupervisedModel(BaseEstimator):
                     torch.distributions.Categorical(probs=pred).sample().float()
                 )
 
-            impute_X[torch.isnan(y_predict), column_idx] = pred_sampled.to(
-                y_predict.dtype
-            )
+            impute_X[torch.isnan(y_predict), column_idx] = pred_sampled.to(impute_X)
 
         return impute_X
 
@@ -18683,9 +19453,7 @@ class TabPFNUnsupervisedModel(BaseEstimator):
                 t,
             )
 
-            impute_X[torch.isnan(y_predict), column_idx] = pred_sampled.to(
-                y_predict.dtype
-            )
+            impute_X[torch.isnan(y_predict), column_idx] = pred_sampled.to(impute_X)
 
         return impute_X, pred
 
@@ -23664,6 +24432,339 @@ class TestManyClassClassifier(BaseClassifierTests):  # Inherit from BaseClassifi
 
 
 ================================================
+FILE: tests/test_monotone.py
+================================================
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.base import clone
+from sklearn.compose import make_column_transformer
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.exceptions import NotFittedError
+from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import OneHotEncoder
+
+from tabpfn_extensions.monotone import (
+    MonotoneTabPFNClassifier,
+    MonotoneTabPFNRegressor,
+)
+from tabpfn_extensions.monotone.monotone import _Reference
+
+
+def _data(n: int = 200, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    X = rng.normal(size=(n, 3))
+    y = X[:, 0] - X[:, 1] + np.sin(3 * X[:, 2]) + rng.normal(scale=1.0, size=n)
+    return X, y
+
+
+def _string_data(n: int = 200, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """_data with feature 2 replaced by a string level that shifts y."""
+    X, y = _data(n, seed)
+    levels = np.array(["low", "mid", "high"])[np.digitize(X[:, 2], [-0.5, 0.5])]
+    X = X.astype(object)
+    X[:, 2] = levels
+    return X, y + 2 * (levels == "high")
+
+
+def _onehot_knn(column: int) -> object:
+    encode = make_column_transformer(
+        (OneHotEncoder(handle_unknown="ignore"), [column]), remainder="passthrough"
+    )
+    return make_pipeline(encode, KNeighborsRegressor(n_neighbors=3))
+
+
+def _sweep(X: np.ndarray, ks: list[int], n_values: int = 25) -> np.ndarray:
+    """[n_values * n, d]: each row of X with features ks moved jointly, from below
+    to above their training range.
+    """
+    t = np.linspace(-4, 4, n_values)
+    Xs = np.repeat(X[None], n_values, 0)
+    for k in ks:
+        Xs[:, :, k] = t[:, None]
+    return Xs.reshape(-1, X.shape[1])
+
+
+def _steps(pred: np.ndarray, n_values: int = 25) -> np.ndarray:
+    return np.diff(np.asarray(pred).reshape(n_values, -1), axis=0)
+
+
+def test_regressor_is_monotone() -> None:
+    X, y = _data()
+    base = KNeighborsRegressor(n_neighbors=3).fit(X, y)
+    model = MonotoneTabPFNRegressor(
+        KNeighborsRegressor(n_neighbors=3),
+        monotone_constraints=[1, -1, 0],
+    ).fit(X, y)
+    for k, sign in [(0, 1), (1, -1)]:
+        Xs = _sweep(X[:20], [k])
+        assert (sign * _steps(base.predict(Xs)) < 0).any()
+        assert (sign * _steps(model.predict(Xs)) >= 0).all()
+    joint = _sweep(X[:20], [0])
+    joint[:, 1] = -joint[:, 0]  # both features move in their declared direction
+    assert (_steps(model.predict(joint)) >= 0).all()
+
+
+def test_classifier_is_monotone() -> None:
+    X, y = _data()
+    labels = np.where(y > 0, "yes", "no")
+    model = MonotoneTabPFNClassifier(
+        KNeighborsClassifier(n_neighbors=5), monotone_constraints=[1, 0, 0]
+    )
+    model.fit(X, labels)
+    Xs = _sweep(X[:20], [0])
+    proba = model.predict_proba(Xs)
+    np.testing.assert_allclose(proba.sum(1), 1)
+    assert (_steps(proba[:, 1]) >= 0).all()
+    assert set(model.predict(X)) <= {"no", "yes"}
+    np.testing.assert_array_equal(model.classes_, ["no", "yes"])
+
+
+def test_dict_constraints_match_list() -> None:
+    pd = pytest.importorskip("pandas")
+    X, y = _data(n=80)
+    knn = KNeighborsRegressor()
+    as_list = (
+        MonotoneTabPFNRegressor(knn, monotone_constraints=[1, -1, 0])
+        .fit(X, y)
+        .predict(X)
+    )
+    as_dict = (
+        MonotoneTabPFNRegressor(knn, monotone_constraints={0: 1, 1: -1})
+        .fit(X, y)
+        .predict(X)
+    )
+    np.testing.assert_array_equal(as_list, as_dict)
+    df = pd.DataFrame(X, columns=["a", "b", "c"])
+    named = (
+        MonotoneTabPFNRegressor(knn, monotone_constraints={"a": 1, "b": -1})
+        .fit(df, y)
+        .predict(df)
+    )
+    np.testing.assert_array_equal(as_list, named)
+    with pytest.raises(ValueError, match="twice"):
+        MonotoneTabPFNRegressor(knn, monotone_constraints={"a": 1, 0: 1}).fit(df, y)
+
+
+def test_all_zero_constraints_give_the_base_model() -> None:
+    X, y = _data(n=80)
+    base = KNeighborsRegressor(n_neighbors=3).fit(X, y)
+    model = MonotoneTabPFNRegressor(
+        KNeighborsRegressor(n_neighbors=3), monotone_constraints=[0, 0, 0]
+    )
+    np.testing.assert_array_equal(model.fit(X, y).predict(X), base.predict(X))
+    base_c = KNeighborsClassifier().fit(X, y > 0)
+    model_c = MonotoneTabPFNClassifier(
+        KNeighborsClassifier(), monotone_constraints=[0, 0, 0]
+    )
+    model_c.fit(X, y > 0)
+    np.testing.assert_array_equal(model_c.predict_proba(X), base_c.predict_proba(X))
+
+
+def test_missing_values_and_ties() -> None:
+    rng = np.random.default_rng(1)
+    X, y = _data(n=50)
+    X[:, 0] = np.where(rng.random(50) < 0.7, 0.0, X[:, 0])  # mostly one value
+    X[rng.random(50) < 0.1, 1] = np.nan
+    X[rng.random(50) < 0.1, 2] = np.nan
+    base = HistGradientBoostingRegressor(max_iter=20)  # accepts NaN in free features
+    model = MonotoneTabPFNRegressor(base, monotone_constraints=[1, -1, 0], n_grid=8)
+    model.fit(X, y)
+    assert len(model.grids_[0]) == 8
+    rows = np.nan_to_num(X[:10], nan=0.0)
+    rows[:, 2] = np.nan
+    assert (_steps(model.predict(_sweep(rows, [0]))) >= 0).all()
+    pred = model.predict(X)
+    assert np.isfinite(pred).all()
+
+
+def test_column_vector_y() -> None:
+    X, y = _data(n=80)
+    knn = KNeighborsRegressor()
+    with pytest.warns(UserWarning, match="column-vector"):
+        col = MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0, 0]).fit(
+            X, y[:, None]
+        )
+    flat = MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0, 0]).fit(X, y)
+    np.testing.assert_array_equal(col.predict(X), flat.predict(X))
+    with pytest.warns(UserWarning, match="column-vector"):
+        MonotoneTabPFNClassifier(
+            KNeighborsClassifier(), monotone_constraints=[1, 0, 0]
+        ).fit(X, (y > 0)[:, None])
+
+
+def test_extreme_values_and_nan_free_features() -> None:
+    X, y = _data(n=80)
+    base = HistGradientBoostingRegressor(max_iter=20)
+    model = MonotoneTabPFNRegressor(base, monotone_constraints=[1, -1, 0]).fit(X, y)
+    rows = np.array([[1e308, -1e308, 0.0], [-1e308, 1e308, 0.0]])
+    pred = model.predict(rows)
+    assert np.isfinite(pred).all()
+    assert pred[0] >= pred[1]
+    rows = np.array([[0.0, 0.0, np.nan], [1.0, 0.0, np.nan], [2.0, 0.0, np.nan]])
+    assert (np.diff(model.predict(rows)) >= 0).all()
+    _, _, R, _ = model._scores(model._validate(rows))
+    assert len(R) == 1
+
+
+def test_string_free_feature() -> None:
+    X, y = _string_data()
+    model = MonotoneTabPFNRegressor(
+        _onehot_knn(2), monotone_constraints=[1, -1, 0]
+    ).fit(X, y)
+    rows = X[:20].copy()
+    rows[:3, 2] = "unseen"
+    for k, sign in [(0, 1), (1, -1)]:
+        assert (sign * _steps(model.predict(_sweep(rows, [k]))) >= 0).all()
+    pred = model.predict(X)
+    assert ((pred - y) ** 2).mean() < y.var()
+
+
+def test_numeric_looking_strings_and_nan_stay_categories() -> None:
+    X, y = _string_data()
+    X[:, 2] = np.select([X[:, 2] == "low", X[:, 2] == "mid"], ["01", "02"], "03")
+    model = MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0]).fit(
+        X, y
+    )
+    rows = X[:4].copy()
+    rows[:, 2] = ["unknown", "nan", np.nan, "01"]
+    _, _, R, _ = model._scores(model._validate(rows))
+    assert len(R) == 4
+
+
+def test_reference_reads_string_categories() -> None:
+    X, y = _string_data()
+    X[:, 0] = X[:, 0] + 3.0 * (X[:, 2] == "high")
+    U = X[:20, 1:]
+    model = MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0]).fit(
+        X, y
+    )
+    r = model.reference_(U)[:, 0]
+    high = U[:, 1] == "high"
+    assert r[high].mean() - r[~high].mean() > 1.0
+
+
+def test_warns_when_strings_are_left_out_of_the_reference() -> None:
+    X, y = _string_data(n=300)
+    X[:, 2] = [f"id{i}" for i in range(len(X))]
+    with pytest.warns(UserWarning, match="features 2 have more than 255"):
+        MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0]).fit(
+            X, y
+        )
+
+
+def test_none_and_pd_na_count_as_missing_next_to_strings() -> None:
+    X, y = _string_data()
+    model = MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0])
+    model.fit(X, y)
+    rows = X[:3].copy()
+    rows[:, 0] = [None, pd.NA, np.nan]
+    pred = model.predict(rows)
+    at_ref = rows.copy()
+    at_ref[:, 0] = model.reference_(rows[:, 1:])[:, 0]
+    np.testing.assert_allclose(pred, model.predict(at_ref))
+    U = X[:, 1:].copy()
+    U[:5, 0], U[5:10, 0] = None, pd.NA
+    reference = _Reference(seed=0).fit(U, X[:, :1].astype(float))
+    assert reference.numeric == [True, False]
+
+
+def test_dataframe_with_string_column() -> None:
+    X, y = _string_data()
+    df = pd.DataFrame(X, columns=["a", "b", "level"]).astype({"a": float, "b": float})
+    model = MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints={"a": 1}).fit(
+        df, y
+    )
+    sweep = pd.DataFrame(_sweep(X[:20], [0]), columns=df.columns)
+    assert (_steps(model.predict(sweep)) >= 0).all()
+
+
+def test_validation() -> None:
+    X, y = _data(n=50)
+    knn = KNeighborsRegressor()
+    with pytest.raises(ValueError, match="one entry"):
+        MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0]).fit(X, y)
+    with pytest.raises(ValueError, match="one entry"):
+        MonotoneTabPFNRegressor(knn, monotone_constraints=[2, 0, 0]).fit(X, y)
+    for bad, match in [
+        ({0: 0}, "must be -1 or 1"),
+        ({0: 2}, "must be -1 or 1"),
+        ({3: 1}, "invalid feature"),
+        ({"a": 1}, "unknown feature"),
+    ]:
+        with pytest.raises(ValueError, match=match):
+            MonotoneTabPFNRegressor(knn, monotone_constraints=bad).fit(X, y)
+    X_const = X.copy()
+    X_const[:, 0] = 1.0
+    with pytest.raises(ValueError, match="two values"):
+        MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0, 0]).fit(X_const, y)
+    X_str = X.astype(object)
+    X_str[:, 0] = np.where(X[:, 0] > 0, "pos", "neg")
+    with pytest.raises(ValueError, match="must be numeric"):
+        MonotoneTabPFNRegressor(_onehot_knn(0), monotone_constraints=[1, 0, 0]).fit(
+            X_str, y
+        )
+    with pytest.raises(ValueError, match="binary"):
+        MonotoneTabPFNClassifier(
+            KNeighborsClassifier(), monotone_constraints=[1, 0, 0]
+        ).fit(X, np.arange(len(X)) % 3)
+    with pytest.raises(NotFittedError):
+        MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0, 0]).predict(X)
+
+
+def test_clone_keeps_params_and_leaves_estimator_unfitted() -> None:
+    X, y = _data(n=50)
+    knn = KNeighborsRegressor()
+    model = MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0, 0], n_grid=8).fit(
+        X, y
+    )
+    assert not hasattr(knn, "n_features_in_")
+    params = clone(model).get_params()
+    assert params["monotone_constraints"] == [1, 0, 0]
+    assert params["n_grid"] == 8
+
+
+def test_tabpfn_regressor_quantiles(tabpfn_regressor) -> None:
+    X, y = _data(n=80)
+    model = MonotoneTabPFNRegressor(
+        tabpfn_regressor, monotone_constraints=[1, 0, 0], n_grid=6
+    )
+    model.fit(X, y)
+    Xs = _sweep(X[:4], [0], n_values=8)
+    mean = model.predict(Xs)
+    median = model.predict(Xs, output_type="median")
+    q = model.predict(Xs, output_type="quantiles", quantiles=[0.1, 0.9])
+    assert (_steps(mean, 8) >= 0).all()
+    assert (_steps(median, 8) >= 0).all()
+    assert len(q) == 2
+    for qi in q:
+        assert (_steps(qi, 8) >= 0).all()
+    assert (q[1] >= q[0]).all()
+
+
+def test_tabpfn_regressor_string_free_feature(tabpfn_regressor) -> None:
+    X, y = _string_data(n=80)
+    model = MonotoneTabPFNRegressor(
+        tabpfn_regressor, monotone_constraints=[1, 0, 0], n_grid=6
+    ).fit(X, y)
+    assert (_steps(model.predict(_sweep(X[:4], [0], n_values=8)), 8) >= 0).all()
+
+
+def test_tabpfn_classifier(tabpfn_classifier) -> None:
+    X, y = _data(n=80)
+    model = MonotoneTabPFNClassifier(
+        tabpfn_classifier, monotone_constraints=[0, -1, 0], n_grid=6
+    )
+    model.fit(X, (y > 0).astype(int))
+    p = model.predict_proba(_sweep(X[:4], [1], n_values=8))[:, 1]
+    assert (_steps(p, 8) <= 0).all()
+
+
+
+================================================
 FILE: tests/test_predictive_distribution_example.py
 ================================================
 """Tests for examples/predictive_distribution/predictive_distribution_example.py.
@@ -24432,6 +25533,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import torch
+from torch._subclasses.fake_tensor import FakeTensorMode
 
 from tabpfn_extensions import TabPFNClassifier, TabPFNRegressor, unsupervised
 
@@ -24468,7 +25570,8 @@ def test_generate_synthetic_data_categorical(monkeypatch):
     """Test generating synthetic data with categorical features."""
     monkeypatch.setenv("FAST_TEST_MODE", "1")
 
-    X = np.random.randint(5, size=(5, 2))
+    # Fixed seed: a constant column 0 leaves the column-1 model no usable feature.
+    X = np.random.default_rng(0).integers(5, size=(5, 2))
     X_tensor = torch.tensor(X)
 
     tabpfn_clf = TabPFNClassifier(n_estimators=1)
@@ -24518,6 +25621,35 @@ def test_outliers_accepts_array_logits(monkeypatch):
 
     assert log_p.shape == (n_rows,)
     assert torch.isfinite(log_p).all()
+
+
+@pytest.mark.client_compatible
+@pytest.mark.local_compatible
+def test_impute_single_permutation_moves_samples_to_input_device(monkeypatch):
+    """Samples on another device than the imputed table must not raise."""
+    # A fake CUDA tensor fails the device check like a real one, without a GPU.
+    with FakeTensorMode(allow_non_fake_inputs=True):
+        sample_on_cuda = torch.zeros(2, device="cuda")
+    X = torch.randn(20, 2)
+    model = unsupervised.TabPFNUnsupervisedModel(
+        TabPFNClassifier(n_estimators=1), TabPFNRegressor(n_estimators=1)
+    )
+    model.X_ = X
+    monkeypatch.setattr(
+        unsupervised.TabPFNUnsupervisedModel,
+        "density_",
+        lambda _self, X_nan, *_: (None, X_nan, None),
+    )
+    monkeypatch.setattr(
+        unsupervised.TabPFNUnsupervisedModel,
+        "sample_from_model_prediction_",
+        lambda *_: (None, sample_on_cuda),
+    )
+    X_missing = X.clone()
+    # Two NaNs: a one-element value on another device does not raise.
+    X_missing[:2, 0] = float("nan")
+
+    model.impute_single_permutation_(X_missing, [0, 1])
 
 
 
@@ -25692,7 +26824,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
 
@@ -25798,7 +26930,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
 
@@ -25838,7 +26970,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
 
@@ -25889,7 +27021,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Build sdist + wheel
         run: uv build
@@ -26093,7 +27225,7 @@ jobs:
           python-version: "3.12"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Install Towncrier
         run: uv pip install --system towncrier
@@ -26216,7 +27348,7 @@ jobs:
           PY
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
 
@@ -26290,7 +27422,7 @@ jobs:
           skip-existing: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
 
@@ -26495,7 +27627,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
 

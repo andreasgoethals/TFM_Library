@@ -1,0 +1,2372 @@
+2026-11-24
+RoFE: Rotated Frozen Embeddings for
+Low-Data Multimodal Tabular Learning
+Yihao Qiao, Jiajian Ma, Wushuang Rui, Abhishek Jha, Aarti Darji, Yiqiu Shen
+New York University
+Multimodal tabular learning combines tabular data with images and text, often in settings where
+labeled data are scarce. Tabular foundation models such as prior-data fitted networks (PFNs) offer
+a promising solution via in-context learning without task-specific training. However, modern image
+and text encoders produce embeddings with hundreds or thousands of dimensions, far exceeding
+the number of features encountered during PFN pretraining. Existing approaches bridge this gap
+using principal component analysis (PCA) to compress frozen embeddings. Surprisingly, we find that
+this PCA interface can underperform simple linear classifiers when labeled examples are scarce, even
+though PFNs are designed for small datasets. We identify the underlying failure mechanism: the
+PFN’s per-column standardization removes the variances of the PCA scores. When the PCA keeps
+every direction of the labeled examples, the examples collapse into a regular simplex in which all
+pairwise distances are equal. To address this problem, we proposeRotated Frozen Embeddings (RoFE),
+a training-free method that rotates PCA scores before PFN inference. We theoretically show that
+rotation makes the column variances nearly equal, so that standardization approximately preserves
+the embedding geometry. Across image and text classification tasks, encoders, and tabular foundation
+models, RoFE improves low-data performance over the PCA interface and outperforms baselines that
+require task-specific training. The improvements also extend to regression.
+Code:https://github.com/yihao-qiao/RoFE
+Project page:https://yihao-qiao.github.io/RoFE
+1. Introduction
+Multimodal tabular learning aims to predict outcomes by jointly analyzing structured tabular features
+and unstructured data, such as images and text (Arazi et al., 2026; Kim et al., 2026). Applications span
+healthcare and e-commerce, where patient records may be combined with medical images (Pacheco
+et al., 2020), or product attributes with text descriptions (Shi et al., 2021). A key challenge is
+effectively integrating these heterogeneous sources of information when labeled data are scarce,
+which is a common practical constraint in domains such as healthcare (Jaeger et al., 2014; Marcus
+et al., 2010).
+Existingmethodstypicallyusepretrainedencoderstotransformimagesandtextintohigh-dimensional
+embeddings, which are then combined with tabular features through early or late fusion (Huang et al.,
+2020; Tang et al., 2024). These methods generally require training a prediction head or fusion model
+on each task, which can be challenging with limited labels. Recently, prior-data fitted networks (PFNs),
+such as TabPFN and TabICL, have emerged as a promising alternative (Müller et al., 2022; Hollmann
+et al., 2023, 2025; Qu et al., 2025). PFNs are Transformers pretrained on synthetic prediction tasks
+that predict labels from a set of labeled examples provided as context, without task-specific training.
+Their strong performance on small tabular datasets (Erickson et al., 2025) has motivated growing
+interest in extending them to multimodal learning. Recent methods include CoMET (Bergström et al.,
+arXiv:2611.31049v1  [cs.LG]  23 Nov 2026
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Interface (a) Raw embedding (b) PCA interface (c) RoFE
+Step 3.
+Standardized
+Labeled Rows
+Step 2.
+TabICL Preprocessing
+Step 1.
+Columns
+Step 0.
+Input
+Shape
+Examples
+price 62 USD
+rating 4.78
+/snowflake
+Frozen encoder (DINOv3, SigLIP; ELECTRA, E5): one embedding per labeled row
+Embedding
+columns
+Table
+columns
+Embedding
+columns
+Table
+columns
+Embedding
+columns
+Table
+columns
+Keep all𝑝columns PCA on the labeled rows Same PCA, thenrotate
+𝑝≥768
+correlated
+columns
+𝑍=𝑈 𝑤 Σ𝑤 ,
+variances
+decay
+·
+𝑅
+𝑍𝑅, equal variances
+Scale each column
+Common factor×√𝑛/𝜎𝑗: whitening
+𝑥1
+𝑥2
+𝑥3
+𝑥4
+𝑥1
+𝑥2
+𝑥3
+𝑥4
+Classes apart Classes apart
+𝑥1
+𝑥2
+𝑥3
+𝑥4
+All distances equal
+𝑛×(𝑝+𝑡) 𝑛×(𝑤+𝑡)
+𝑤=min(𝑛−1,256) 𝑛×(𝑤+𝑡)
+Few Columns
+No Collapse
+✗
+✓
+✓
+✗
+✓
+✓when𝑛≤257
+Raw-embedding baseline CoMET RoFE
+Figure 1 | Three approaches to incorporating embeddings into PFNs.(a) Raw embeddings exceed
+the 100-feature maximum of TabICLv2 pretraining (Qu et al., 2026). (b) The PCA interface reduces
+dimensionality but collapses the geometry of labeled examples after standardization (Proposition 3.2).
+(c) RoFE rotates PCA scores so that standardization approximately preserves the original geometry
+and class separation. The𝑡 tabular features remain unchanged. Step 0 shows labeled examples from
+the floral-bouquet task in MulTaBench (Arazi et al., 2026) (Kaggle, Apache 2.0).
+2026), which combines frozen image and text embeddings with PFNs without additional training,
+and MultiModalPFN (Kim et al., 2026), which learns modality projections and fine-tunes the PFN for
+each dataset.
+A key challenge in applying PFNs to multimodal learning is the dimensionality mismatch between
+pretrained embeddings and tabular data: popular image encoders, such as DINOv3 (Siméoni et al.,
+2026) and SigLIP (Zhai et al., 2023), produce 768- and 1,152-dimensional embeddings, whereas
+TabICLv2 was pretrained on tables with at most 100 features (Qu et al., 2026). To bridge this gap,
+CoMET (Bergström et al., 2026) uses principal component analysis (PCA) to reduce the dimensionality
+of frozen embeddings before concatenating them with tabular features and passing them to a PFN.
+We refer to this approach as thePCA interface. While this provides a simple, training-free solution, we
+observe that it performs surprisingly poorly when labeled examples are scarce, which is precisely
+the setting where PFNs are expected to excel (Table 1). This unexpected result raises a fundamental
+question:
+Why does a PFNfall behind a simple linear classifieron frozen embeddings in low-data settings,
+and can this limitation be overcomewithout additional training?
+We identify a previously overlooked interaction between PCA and the per-column standardization
+used by PFNs. PCA produces components with different variances, reflecting the variance spectrum of
+2
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+the embeddings. However, PFNs standardize each component on its own. This removes the differences
+in variance and scales up the directions of low variance. Surprisingly, when PCA retains all𝑛− 1
+directions from 𝑛 labeled examples, this operation causes all labeled examples to become equally
+distant from one another, regardless of their classes (Section 3.3).
+To address this problem, we proposeRotated Frozen Embeddings (RoFE), a simple, training-free
+transformation that randomly rotates the PCA scores before they enter the PFN (Figure 1). The
+rotation keeps the distances between rows and makes the column variances nearly equal. The
+standardization then scales every column by nearly the same factor and approximately preserves the
+embedding geometry (Proposition 4.1). Without the rotation, replacing the standardization with one
+global scale keeps the component variances but gains little (Table 3). The rotation also moves these
+variances into the correlations between columns, which the PFN reads. RoFE requires no additional
+training or modifications to the pretrained encoders, PFNs, or original tabular features.
+Our contributions are as follows:
+• We identify and mathematically characterize a failure mode of PCA-based multimodal learning
+with PFNs, showing how per-column standardization can destroy embedding geometry in low-data
+settings (Propositions 3.1 and 3.2).
+• We introduce RoFE and theoretically demonstrate how random rotations redistribute variance
+across components to preserve geometric relationships through standardization (Propositions 4.1
+to 4.3).
+• Experiments on 24 image and 20 text classification tasks, with four encoders and four PFNs, show
+that RoFE consistently improves the PCA interface in low-data settings. It also outperforms baselines
+that require task-specific training. The gain carries over to regression tasks.
+2. Related Work
+Multimodal Learning with Tables.Most methods for images or text with tables fuse the modalities
+at the input, inside a jointly trained network, or at the predictions (Baltrušaitis et al., 2019; Huang
+et al., 2020; Holste et al., 2021). These methods include networks that condition the image features
+on the table (Pölsterl et al., 2021; Pacheco and Krohling, 2021), multimodal AutoML that fine-tunes
+pretrained encoders next to tabular models (Shi et al., 2021; Tang et al., 2024), and joint pretraining
+of the image and the table (Hager et al., 2023; Du et al., 2024). MulTaBench (Arazi et al., 2026)
+shows that fine-tuning the encoder on each task’s full training set improves PFNs. All of them train
+on each dataset, while RoFE needs no training and targets tasks with few labels.
+Few-Shot Classification on Frozen Embeddings.Few-shot classification often keeps a pretrained
+encoder frozen and fits a light head on the embeddings of the few labeled examples, a linear
+classifier (Chen et al., 2019; Radford et al., 2021) or the nearest class mean (Wang et al., 2019).
+A linear head on a good embedding outperforms methods that meta-learn across tasks (Tian et al.,
+2020). These heads are trained on each task and use only the embedding, whereas a PFN needs no
+gradient updates on the task and can also use the table columns.
+PFNs on Frozen Embeddings.PFNs (Müller et al., 2022) are pretrained to approximate the
+posterior predictive distribution under a prior over synthetic datasets. TabPFN (Hollmann et al., 2023,
+2025) and TabICL (Qu et al., 2025) draw these datasets from structural causal models, and their
+later versions handle larger tables (Grinsztajn et al., 2025; Qu et al., 2026). CoMET (Bergström et al.,
+2026) passes frozen image and text embeddings to TabICL through a PCA fitted on the labeled rows,
+3
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+the interface studied here. Zhang et al. (2026) pass them to TabPFN (Hollmann et al., 2025) after
+standardizing each dimension and keeping a few principal components, and Tajjar et al. (2026) train
+a small adapter in place of the PCA. ConTextTab (Spinaci et al., 2025) embeds each cell, text included,
+inside an in-context learner trained on real tables.
+Random Rotations for Axis-Aligned Learners.Learners that follow the coordinate axes can need
+far fewer samples than rotation-invariant ones when few columns matter (Ng, 2004), which favors
+trees on tables of measured variables (Grinsztajn et al., 2022). Rotation Forest (Rodríguez et al.,
+2006) and random rotation ensembles (Blaser and Fryzlewicz, 2016) rotate the features before
+training decision trees and average over rotations, and random-projection ensembles (Cannings
+and Samworth, 2017) combine classifiers trained on random projections. RoFE also averages over
+random rotations, but its learner is a pretrained PFN that is never trained on the task, and the rotation
+spreads the variance of the principal component scores almost evenly over the columns before the
+PFN standardizes each column.
+3. Background
+3.1. Preliminaries: PFNs and the PCA Interface
+Each row carries a frozen embedding𝑥∈ℝ 𝑝 of an image or a text, produced by a pretrained encoder
+such as DINOv3 or ELECTRA, and possibly a few table columns. We observe𝑛 labeled rows (𝑥 𝑖, 𝑦𝑖)𝑛
+𝑖=1
+with 𝑦𝑖 ∈ { 1, . . . , 𝐶} and predict the label of a query row𝑥. A prior-data fitted network (PFN) such
+as TabICL (Qu et al., 2025, 2026) does this in one forward pass: it reads the labeled rows and their
+labels as context and returns class probabilities for the query, with no gradient step. The labeled rows
+are few, ten to a hundred per class in most of our experiments, while𝑝is 768 or more.
+CoMET (Bergström et al., 2026) passes the embedding to the PFN through a principal component
+analysisfittedonthelabeledrows. Let 𝜇 bethemeanofthelabeledembeddings, 𝑋∈ℝ 𝑛×𝑝 thecentered
+labeled embeddings with rows(𝑥 𝑖 −𝜇) ⊤, and 𝑋=𝑈Σ𝑉 ⊤ its compact singular value decomposition
+with 𝜎1 ≥𝜎 2 ≥ · · ·. We take𝑋 of rankmin(𝑛− 1, 𝑝), which holds for embeddings in general position.
+Keeping𝑤=min(𝑛−1,256)components, CoMET’s default, every row is replaced by its scores
+𝑧(𝑥)=𝑉 ⊤
+𝑤 (𝑥−𝜇) ∈ℝ 𝑤, 𝑍=𝑋𝑉 𝑤 =𝑈 𝑤 Σ𝑤 ∈ℝ 𝑛×𝑤 ,(1)
+where 𝑍 stacks the scores of the labeled rows. The columns of𝑍 have mean zero on the labeled rows,
+and column 𝑗 has variance𝜆 𝑗 =𝜎 2
+𝑗 /𝑛 on them. With table columns, the scores are appended to the
+table columns, and with several embeddings each gets its own PCA.
+3.2. Per-Column Standardization
+TabICL’s preprocessing starts by standardizing each column with the mean and the standard deviation
+of the labeled rows. Every later step acts on the standardized values, including a power transform in
+half of the ensemble members and a clipping of outliers. Pretraining also standardizes every column
+of every synthetic table (Qu et al., 2026). The model is therefore trained to receive standardized
+columns. This step decides which information reaches the model. The proofs of all statements are in
+Appendix A.
+Proposition 3.1(Column-scale invariance).Let 𝐷 be a positive diagonal matrix and𝑏 a vector. If every
+row, labeled or query, is mapped as𝑥↦→𝐷𝑥+𝑏 , the input to TabICL’s network, and hence its prediction,
+is unchanged.
+4
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+PC 2 PC 1
+PC 3
+𝑥1 𝑥2
+𝑥3
+𝑥4
+Test row
+PCA on the labeled rows
+𝑛−1=3columns; the classes lie
+apart along PC 1
+PC 2 PC 1
+PC 3
+𝑥1
+𝑥2
+𝑥3
+𝑥4
+Test row: noise
+coordinates scaled
+up, now next to𝑥 3
+CoMET: TabICL scales each column
+A regular simplex:
+all six distances equal
+PC 2 PC 1
+PC 3
+𝑥1
+𝑥2
+𝑥3
+𝑥4
+Test row stays
+next to𝑥 1
+RoFE: rotate, then TabICL scales
+One common factor: the same
+shape, the classes kept
+Scale
+÷
+Rotateby𝑹, thenscale
+÷Move direction
+Col 1 Col 2
+Col 3
+PC 1PC 2
+PC 3
+PC 1PC 2
+PC 3
+Figure 2 | Geometric collapse under per-column standardization and its prevention by RoFE.
+Four labeled examples from two classes (black circles and white squares) are represented by𝑛− 1 = 3
+principal components (middle).Left:TabICL standardizes each component independently, making all
+pairwise distances equal (Proposition 3.2).Right:RoFE first rotates the PCA scores by𝑅 (purple) to
+equalize column variances, allowing subsequent standardization to preserve class separation. Dashed
+shapes indicate the geometry before standardization, bars represent column standard deviations, and
+colored walls indicate the directions of scaling (color wheel).
+Information carried by the scale of a column therefore never reaches the PFN. What reaches it is each
+value relative to its column’s spread and how the columns vary together.
+3.3. Collapse of the Labeled Rows
+PCA writes the spectrum into exactly these scales. Column𝑗 of 𝑍=𝑈 𝑤 Σ𝑤 is 𝜎 𝑗𝑢 𝑗, a unit direction
+times its singular value. Hence standardization divides it by𝜎 𝑗/√𝑛 and leaves√𝑛 𝑈𝑤, which no longer
+depends onΣ: standardizing principal component scores is PCA whitening (Kessy et al., 2018). When
+the PCA keeps all𝑛−1directions, the result has a closed form.
+Proposition 3.2(Collapse of the labeled rows).Let𝑛≤ 257, so that𝑤=𝑛− 1, let 𝑋 have rank𝑛− 1,
+and write ˜𝑍 for the standardized scores of the labeled rows. Then˜𝑍 ˜𝑍⊤ =𝑛
+
+𝐼𝑛 − 1
+𝑛 11⊤: the labeled rows
+form a regular simplex, every pair at distance
+√
+2𝑛, whatever the embeddings and the labels.
+Previous studies have shown Proposition 3.2 in other forms. Pires and Branco (2019) prove it for
+the generalized Mahalanobis distance, Wadia et al. (2021) show that whitening on the training rows
+erases the information in their Gram matrix once the dimension reaches their number, and Hall et al.
+(2005) describe the same tendency for raw data of high dimension and small sample size. In the
+interface above, the whitening is done by the PFN’s own standardization. The collapse therefore
+happens inside the model whenever the PCA is fitted on the labeled rows and keeps𝑛− 1directions
+(Figure 2, left). On real embeddings the standardized rows lose all their structure: in Figure 3 (top),
+every pair of the 50 labeled rows of one task has the same cosine similarity.
+The query rows are standardized with the same means and deviations, and what they see of the
+labeled rows also has a closed form.
+Proposition 3.3(View from a query row).Under the conditions of Proposition 3.2, the standardized
+scores ˜𝑧(𝑥)of a query row satisfy ˜𝑍˜𝑧(𝑥)=𝑛 𝑎(𝑥) with 𝑎(𝑥)=(𝑋 +)⊤(𝑥−𝜇) , the minimum-norm
+least-squares coefficients of𝑥−𝜇on the centered labeled rows.
+5
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+0
+10
+20
+30
+Mean
+Principal axes (CoMET)
+1 10 20 30 40 49
+0
+10
+20
+30
+Mean
+Column
+Rotated axes (RoFE)
+Column variance
+0.1 1
+0.1
+1 𝑦=𝑥
+Predicted
+Observed
+All 2880 sets
+−0.4
+0
+0.4
+0.8
+CoMET
+After scaling
+PCA scores
+Before scaling
+RoFE
+After scaling
+Figure 3 | Effect of rotation on embedding geometry and column variances.MultiModalPFN
+PetFinder, DINOv3, 10 labeled examples per class (𝑛= 50).Top:pairwise cosine similarities of the
+labeled examples. CoMET makes every off-diagonal similarity−1/(𝑛− 1), whereas RoFE preserves
+the geometric structure.Bottom left:column variances; the coefficient of variation falls from 1.24 to
+0.22, and the mean (dashed) stays.Bottom right:this coefficient after one rotation on every labeled
+set of the image tasks, against the prediction of Proposition 4.2.
+In 𝑎(𝑥)=𝑈Σ −1𝑉 ⊤(𝑥−𝜇) , direction 𝑗 is weighted by1/𝜎 𝑗. Hence the directions of smallest variance,
+which carry mostly noise when𝑛 is small (Johnstone and Lu, 2009), weigh the most. The distances
+from the query to the labeled rows, whose standardized scores˜𝑧𝑖 are the rows of˜𝑍,
+∥˜𝑧(𝑥) −˜𝑧𝑖 ∥2 =∥˜𝑧(𝑥) ∥2 + (𝑛−1) −2𝑛 𝑎 𝑖 (𝑥)(2)
+are ordered by the coefficients𝑎𝑖 (𝑥), which these noise directions dominate. For 𝑛 > 257the
+collapse is no longer exact, yet every column still receives the same weight after standardization
+(Proposition 4.3).
+4. Method
+4.1. Random Rotations
+We draw𝑅∈𝑂(𝑤) from the Haar measure, by a QR decomposition of a Gaussian matrix with the
+signs of the diagonal of the triangular factor fixed (Mezzadri, 2007). Here a rotation is any𝑅∈𝑂(𝑤) ,
+reflections included. The PFN receives the rotated scores𝑅⊤𝑧(𝑥) of every row, labeled or query, with
+the same 𝑅. The labeled rows thus become𝑍𝑅. We draw𝐾= 4independent rotations, run the PFN
+on each, and average the predicted probabilities. With table columns, the scores of each embedding
+are rotated by their own matrices and the table columns stay as they are. Algorithm 1 in Appendix C
+lists the steps.
+6
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+The rotated columns keep mean zero on the labeled rows, and column𝑗has variance
+𝑑 𝑗 (𝑅)= 1
+𝑛 ∥𝑍𝑟 𝑗 ∥2 =
+𝑤∑︁
+𝑖=1
+𝜆 𝑖𝑅2
+𝑖 𝑗,(3)
+where 𝑟 𝑗 is column 𝑗 of 𝑅. The weights𝑅2
+𝑖 𝑗 sum to one over𝑖, so each𝑑 𝑗 is a weighted average of the
+𝜆 𝑖. Under the principal axes,𝑅=𝐼 , each 𝑑 𝑗 is a single eigenvalue, while a rotation that mixes all
+directions spreads the weight of every column over all of them.
+4.2. Equal Column Variances
+Two groups of maps act on the columns. The standardization makes the PFN invariant to positive
+diagonal scalings of the columns (Proposition 3.1), and orthogonal maps keep every inner product
+between rows. The principal scores𝑍=𝑈 𝑤 Σ𝑤 carry the spectrum in a diagonal factor, which is exactly
+what the standardization removes. A rotation keeps the inner products and moves the spectrum from
+the diagonal factor into the correlations between columns (Figure 6).
+Equal column variances turn the PFN’s standardization into a single global scale. We state this
+for any 𝑅∈ℝ 𝑤×𝑚 with orthonormal rows,𝑚≥𝑤 , which covers square rotations and transforms
+applied to scores padded with zero columns. Here𝑑 𝑗 is defined by Equation (3) for𝑗= 1, . . . , 𝑚, and
+¯𝑑= 1
+𝑚
+Í𝑤
+𝑖=1 𝜆 𝑖 is their mean.
+Proposition 4.1(Geometry under equal column variances).Let all 𝑑 𝑗 be positive, and let𝛿(𝑅)=
+max 𝑗 | ¯𝑑/𝑑 𝑗 − 1|. For any two rows with scores𝑎 and 𝑏, labeled or query, the standardized rotated scores
+˜𝑎and˜𝑏satisfy ⟨˜𝑎,˜𝑏⟩ − ⟨𝑎, 𝑏⟩/ ¯𝑑
+ ≤𝛿(𝑅) ∥𝑎∥ ∥𝑏∥/ ¯𝑑.
+Under the principal axes,𝛿(𝐼) is at least¯𝑑/𝜆 𝑤 − 1. Hence, when the spectrum decays, the bound says
+nothing, as Proposition 3.2 requires. When all𝑑 𝑗 are equal,𝛿= 0and the PFN receives the scores up
+to one global factor, with all distances kept. A normalized Hadamard matrix of order𝑚≥𝑤 , applied
+to the scores padded with𝑚−𝑤 zero columns, has entries±𝑚−1/2. Hence 𝑑 𝑗 = ¯𝑑 for every column
+and𝛿=0exactly. A random rotation comes close.
+Proposition 4.2(Column variances under a random rotation).Let𝑅 be Haar-distributed on𝑂(𝑤),
+¯𝜆= 1
+𝑤
+Í
+𝑖 𝜆 𝑖 and𝑠 2
+𝜆 = 1
+𝑤
+Í
+𝑖 (𝜆 𝑖 − ¯𝜆) 2. Every column variance satisfies
+𝔼𝑑 𝑗 = ¯𝜆,Var𝑑 𝑗 =
+2𝑠 2
+𝜆
+𝑤+2 .
+In relative terms, the coefficient of variation of each𝑑 𝑗 is
+√︁
+2/(𝑤+2) times that of the spectrum.
+Averaging the predictions over𝐾 rotations reduces the effect of any single draw. Figure 3 (bottom)
+shows the column variances of the same labeled rows before and after a rotation. On all 2,880 labeled
+sets of our 24 image tasks the observed coefficient of variation after one rotation is 0.99 times the
+predicted one at the median (Figure 3, bottom right; every task in Figure 9).
+We call the principal directions of large variance strong and those of small variance weak, and now
+show why the rotation has to mix the two. Split the principal directions into a set𝐴and its complement
+𝐵, let𝑈𝐵 hold the columns of𝑈𝑤 indexed by 𝐵, and let𝐺(𝑅) be the Gram matrix of the standardized
+rotated labeled rows. The share of𝐺(𝑅)that lies in the directions𝐵istr(𝑈 ⊤
+𝐵 𝐺(𝑅)𝑈 𝐵)/tr𝐺(𝑅).
+Proposition 4.3(Share of the weak directions).Let all𝑑 𝑗 be positive, and let𝐴 and 𝐵 split the principal
+directions as above. If𝑅 does not mix𝐴 with 𝐵, that is𝑅=diag(𝑅 𝐴, 𝑅 𝐵) with 𝑅 𝐴 and 𝑅𝐵 orthogonal,
+7
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 1| Image tasks (left) and text tasks (right). Mean over the 24 image and the 20 text tasks. All:
+the whole labeled pool (Table 4). Bold: best in each block.Δ: RoFE − CoMET, with 95% intervals
+over tasks in Figure 8.
+10 25 50 100 250 500 All 10 25 50 100 250 500 All
+Linear probe 70.1 74.0 76.3 78.2 81.0 81.6 81.9 64.2 68.1 71.0 73.5 75.7 77.0 79.2
+CoMET 68.0 72.0 75.2 78.3 82.0 83.3 84.3 62.8 66.7 69.7 73.3 76.5 78.7 81.3
+RoFE 70.1 74.8 77.9 80.2 82.8 83.8 84.3 64.5 68.9 72.2 74.8 77.1 78.6 81.1
+Δ +2.1 +2.8 +2.7 +1.9 +0.8 +0.5 0.0 +1.8 +2.3 +2.5 +1.5 +0.6 0.0 −0.2
+Linear probe 71.2 75.3 77.8 80.0 83.1 84.1 84.6 65.5 70.0 73.4 76.3 79.1 80.7 83.2
+CoMET 73.9 78.2 80.9 83.5 86.8 88.0 89.0 71.5 75.0 77.3 80.7 83.7 85.1 86.8
+RoFE 75.2 79.7 82.4 84.7 87.1 87.8 88.6 72.4 76.8 79.8 81.8 84.0 85.1 86.6
+Δ +1.3 +1.6 +1.5 +1.2 +0.2 −0.1 −0.4 +0.9 +1.8 +2.5 +1.2 +0.3 −0.1 −0.2
+Linear probe 72.9 76.7 79.2 80.9 83.7 84.4 84.7 69.3 72.1 74.2 75.9 77.5 78.7 81.0
+CoMET 71.0 75.1 78.3 80.9 84.7 86.1 86.6 67.4 70.5 73.0 75.7 79.0 81.0 83.5
+RoFE 73.1 77.6 80.8 82.9 85.5 86.4 86.6 68.9 72.7 75.8 78.0 79.8 81.3 83.4
+Δ +2.1 +2.5 +2.5 +2.0 +0.8 +0.4 0.0 +1.5 +2.2 +2.7 +2.3 +0.8 +0.3 0.0
+Linear probe 73.5 77.5 80.2 82.2 85.1 86.1 86.4 70.3 73.3 75.8 77.8 80.0 81.6 84.1
+CoMET 75.7 80.0 82.7 84.8 88.2 89.3 90.0 74.2 77.4 79.5 82.1 84.9 86.4 88.0
+RoFE 77.0 81.5 84.2 86.2 88.5 89.1 89.5 75.2 79.0 81.9 83.6 85.3 86.5 87.8
+Δ +1.3 +1.6 +1.5 +1.4 +0.3 −0.2 −0.5 +1.0 +1.6 +2.4 +1.5 +0.3 +0.1 −0.2
+Method
+Image tasks(24) Text tasks(20)
+AUROC(↑) by labeled rows per class AUROC(↑) by labeled rows per class
+Image only, DINOv3 Text only, ELECTRA
+Image + table, DINOv3 Text + table, ELECTRA
+Image only, SigLIP Text only, E5
+Image + table, SigLIP Text + table, E5
+the share of the directions𝐵 is |𝐵|/𝑤, whatever the spectrum. If instead all𝑑 𝑗 are equal, the share of the
+directions𝐵is Í
+𝑖∈𝐵 𝜆 𝑖/Í
+𝑖 𝜆 𝑖.
+Neither case needs𝑤=𝑛− 1. Under the principal axes, and under any rotation that stays within
+the strong directions or within the weak ones, the weak directions keep a share of the labeled rows’
+geometry equal to their share of the columns. If 40 of 49 directions are weak, they take 82% of it. A
+rotation that equalizes the variances gives them their share of the variance.
+5. Experiments
+Tasks.We evaluate RoFE on 24 image and 20 text classification tasks (Table 4; full list in Ap-
+pendix C). The image tasks include 20 datasets released with MulTaBench (12 in the benchmark and
+8 accompanying datasets (Arazi et al., 2026)) and the 4 tasks from MultiModalPFN (Kim et al., 2026).
+The text tasks consist of the 20 datasets of the MulTaBench release, including 10 in MulTaBench itself.
+For tasks with more than 10 classes, we keep 10 random classes per fold, following CoMET (Bergström
+et al., 2026).
+Protocol.Eachtaskisevaluatedusingfivefoldswithfixedquerysets. Weadoptbenchmark-provided
+splits when available. For each fold, we sample 10, 25, 50, 100, 250, and 500 labeled examples
+per class, with three independent draws per sample size. We also evaluate using the full labeled
+training pool. Performance is measured by AUROC for binary classification and macro-averaged
+8
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+one-versus-rest AUROC for multiclass tasks. Results are averaged across draws and folds within each
+task, then across tasks. We report 95% bootstrap confidence intervals for performance differences
+across tasks and the number of tasks on which RoFE outperforms CoMET.
+Encoders and PFNs.We extract image embeddings using DINOv3 ViT-B/16 (class token) (Siméoni
+et al., 2026) and SigLIP so400m (pooled output) (Zhai et al., 2023). For text, we concatenate fields
+in “name: value” format and extract mean-pooled embeddings using ELECTRA-base (Clark et al.,
+2020) and E5-base-v2 (Wang et al., 2022). The primary PFN is TabICLv2 (Qu et al., 2026) with
+its default eight-member ensemble. We also evaluate TabPFN v2 (Hollmann et al., 2025), TabPFN
+2.5 (Grinsztajn et al., 2025), and TabPFN 3.5 (Jäger et al., 2026) (Appendix C).
+Baselines.Our primary baseline is CoMET’s PCA interface, which retainsmin(𝑛− 1, 256) principal
+components fitted on the labeled examples and uses the same PFN as RoFE. We re-implement this
+interface following CoMET (Bergström et al., 2026) (Appendix C). We also compare against a linear
+probe using logistic regression on standardized embeddings, with one-hot-encoded tabular features
+and regularization selected by cross-validation on the labeled examples. Task-specific trained baselines
+include MultiModalPFN (Kim et al., 2026) and CatBoost (Prokhorenkova et al., 2018) (Appendix D.5).
+Additional baselines and benchmarks are provided in Appendix D.
+5.1. Main Results
+Table 2| Performance gains from ro-
+tation across 24 image tasks and 20
+text tasks, using embeddings alone.Δ
+denotes the AUROC difference (RoFE
+−CoMET)with thesamePFN. Results
+for all encoders, inputs with tabular
+features, and 95% confidence inter-
+vals are provided in Table 7.
+10 25 50 100
+TabICLv2 +2.1 +2.8 +2.7 +1.9
+TabPFN v2 +2.8 +2.4 +2.0 +1.5
+TabPFN 2.5 +2.6 +2.1 +1.7 +0.9
+TabPFN 3.5 +2.4 +2.3 +1.8 +1.4
+TabICLv2 +1.8 +2.3 +2.5 +1.5
+TabPFN v2 +2.4 +3.0 +2.6 +1.8
+TabPFN 2.5 +2.4 +2.8 +1.9 +1.1
+TabPFN 3.5 +1.9 +2.8 +2.0 +1.3
+PFN
+ΔAUROC
+by labeled rows per class
+Image only, DINOv3
+Text only, ELECTRA
+Does RoFE Improve the PCA Interface on Image Tasks?
+Table 1 (left half) compares RoFE with CoMET and a lin-
+ear probe. Across 10–100 labeled examples per class, RoFE
+consistently outperforms CoMET with both image encoders,
+using either image embeddings alone or combined with tab-
+ular features. With DINOv3 image embeddings alone and
+10 labels per class, RoFE outperforms CoMET on 23 of 24
+tasks. The improvements diminish as the number of labeled
+examples increases (Section 5.2).
+Does the Gain Hold on Text Tasks?RoFE also consistently
+outperforms CoMET across 10–100 labels per class with both
+text encoders, using text embeddings alone or combined
+with tabular features (Table 1, right half). These results
+demonstrate that the benefits extend across image and text
+modalities and different pretrained encoders (Appendix D.1).
+Does the Gain Carry Over to Other PFNs?Table 2 eval-
+uates RoFE with different PFNs. RoFE improves TabPFN v2,
+TabPFN 2.5, and TabPFN 3.5 across 10–100 labels per class,
+with all encoders and both embedding-only and multimodal
+inputs (Table 7). This suggests that the improvement is not
+specific to TabICLv2.
+Is RoFE Competitive with Trained Models?Among the
+evaluated prediction heads, the linear probe is the strongest
+9
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+0 1 2 3
+RoFE
+One random rotation
+Hadamard transform (dense)
+Rotation within the weak directions
+Rotation within the strong directions
+No rotation, four PFN seeds averaged
+10 labels per class
+0 1 2 3
+Change over CoMET (points)
+25 labels per class
+0 1 2 3
+100 labels per class
+DINOv3 (image) SigLIP (image)
+Figure 4 | Effect of different changes of basis.AUROC gains over CoMET on 24 image classification
+tasks using image embeddings alone. Error bars indicate 95% confidence intervals across tasks. RoFE
+and the no-rotation baseline average four runs; all other methods use a single transformation.
+head (Appendix D.4). With image embeddings alone and 10 labels per class, CoMET underperforms
+the linear probe by 2.1 AUROC points, whereas RoFE achieves comparable performance. RoFE
+outperforms the linear probe from 25 labels per class with image-only inputs and across all label
+budgets when tabular features are included. Despite requiring no task-specific training, RoFE also
+outperforms MultiModalPFN and CatBoost (Appendix D.5).
+Is the PCA Needed?We compare RoFE with directly feeding raw embeddings into the PFN without
+PCA (Figure 1). With DINOv3, RoFE outperforms this baseline across 10–100 labels per class, with
+and without tabular features (Appendix D.11). This demonstrates that PCA remains beneficial when
+combined with the proposed rotation.
+5.2. Mechanism
+Role of Dense Rotation.Figure 4 compares different transformations of the same PCA scores.
+Averaging multiple PFN seeds without rotation provides little improvement. Rotating only within the
+strong or the weak directions also yields limited gains, particularly at 10 labels per class, consistent
+with Proposition 4.3. In contrast, a dense Hadamard transform performs comparably to random
+rotation, with further gains from averaging four rotations. Sparse Givens rotations, despite equalizing
+column variances, perform worse than dense rotations (Appendix B). Furthermore, replacing the
+PCA span with a random orthonormal basis reduces performance (Appendix D.11). These results
+suggest that RoFE benefits from densely mixing principal directions while preserving the span of the
+labeled embeddings (Appendix D.8).
+Role of Standardization.Table 3 compares per-column standardization with global scaling, which
+preserves the original PCA variance spectrum. Without rotation, global scaling changes performance
+by less than one AUROC point on image tasks and up to about one point on text tasks, suggesting that
+TabICL makes limited use of variance information in individual column scales. Even under identical
+global scaling (hence identical distances), rotated scores outperform unrotated PCA scores by +1.5
+to +2.2 AUROC points on image-only tasks. These findings suggest that rotation improves how the
+10
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+variance spectrum is represented, beyond merely preventing its removal by standardization.
+Table 3 | Per-column standardization and
+global scaling.Mean AUROC across 24 image
+and 20 text tasks using embeddings alone and
+TabICL without its power transform. “Rotated”
+indicates one random rotation; “Standardized”
+indicates TabICL’s per-column standardization.
+Otherwise, a single global scaling factor nor-
+malizes the mean column variance of the la-
+beled examples to one.
+10 25 50 100
+– – 68.3 72.8 75.4 78.0
+– ✓ 68.0 72.2 75.3 78.4
+✓ – 69.8 74.5 77.7 80.0
+✓ ✓ 69.8 74.4 77.6 80.0
+– – 71.2 75.5 78.4 80.8
+– ✓ 71.1 75.2 78.4 81.0
+✓ – 72.8 77.3 80.5 82.7
+✓ ✓ 72.8 77.3 80.5 82.7
+– – 62.6 66.5 69.4 72.3
+– ✓ 62.8 66.8 69.9 73.4
+✓ – 64.0 68.6 71.8 74.4
+✓ ✓ 64.2 68.6 71.9 74.4
+– – 67.7 71.5 74.2 76.5
+– ✓ 67.4 70.6 73.2 75.8
+✓ – 68.4 72.5 75.5 77.8
+✓ ✓ 68.3 72.4 75.5 77.8
+Rotated Standardized
+AUROC(↑)
+by labeled rows per class
+Image only, DINOv3
+Image only, SigLIP
+Text only, ELECTRA
+Text only, E5
+Does a PCA Fitted on More Data Help?Because
+PCA does not require labels, it can be fitted on ad-
+ditional unlabeled examples. Fitting PCA on the
+full training pool yields comparable performance to
+RoFE when the scores are rotated, but without rota-
+tionitunderperformsby1.6to2.7AUROCpointson
+image-only tasks. Similarly, fitting PCA on 100,000
+ImageNet (Russakovsky et al., 2015) embeddings
+does not improve over RoFE (Appendix D.10). Thus,
+increasing the data used to fit PCA does not elimi-
+nate the benefit of rotation.
+When Does the Gain Fade?As shown in Figure 5,
+RoFEachievesitslargestgainswhen 𝑛≤ 257, where
+PCAretainsall 𝑛− 1directionsandthelabeledexam-
+ples undergo geometric collapse. The gains dimin-
+ish as𝑛 increases and approach zero for𝑛 > 1000,
+where PCA retains 256 directions. Within the same
+task, settings that retain all𝑛− 1directions show
+an additional +2.2-point improvement over those
+with truncated PCA representations. Similar trends
+are observed on text tasks.
+Would Fewer PCA Columns Suffice?Reducing
+the number of components provides another way to
+mitigate the PCA interface’s limitations by discard-
+ing low-variance directions. This improves CoMET
+from 25 labels per class onward. RoFE still outper-
+forms CoMET with its best PCA dimensionality on
+image-onlytasks,whilethetwoperformcomparably
+when tabular features are included. Rotation also
+improves performance with fewer PCA components,
+although the gains are smaller (Appendix D.9).
+5.3. Other Settings
+Does RoFE Work with More Than Ten Classes?The main experiments limit tasks with more
+than 10 classes to 10 randomly selected classes per fold. In this experiment, we retain all classes
+in Hearthstone (11), wine reviews (30), and Spotify genres (114). With image or text embeddings
+alone, RoFE outperforms CoMET on all three tasks at 10 and 25 labels per class, with gains of up to
+8.3 AUROC points. At 100 or more labels per class, the methods perform within one point of each
+other (Appendix D.14).
+What About Regression?The geometric collapse in Proposition 3.2 also applies to regression. We
+evaluate RoFE using TabICLv2’s regressor on 40 regression tasks from MulTaBench. With 10–250
+11
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+≤5051–100101–257258–500501–1k1k–3k >3k
+−2
+0
+2
+4
+All𝑛−1
+columns kept
+Cut to
+256 columns
+Labeled rows𝑛
+RoFE−CoMET (points)
+Embedding only
+≤5051–100101–257258–500501–1k1k–3k >3k
+Labeled rows𝑛
+Embedding + table
+DINOv3 (image) SigLIP (image) ELECTRA (text) E5 (text)
+Figure 5 | Performance gains by number of labeled examples.AUROC difference (RoFE− CoMET)
+across 24 image and 20 text classification tasks, grouped by the total number of labeled examples
+(𝑛). Each task contributes its average gain within each bin. Shaded bands indicate 95% confidence
+intervals across tasks.
+labeled examples, RoFE has a higher𝑅2 than CoMET on at least 35 tasks at each sample size, across
+all encoders, with and without tabular features. The improvements diminish as the labeled dataset
+grows, and the two methods perform within one point of each other with the full training pool
+(Appendix D.15).
+6. Conclusion and Limitation
+Inthisstudy, weinvestigatewhyPFNscanunderperformsimplelinearclassifiersonfrozenembeddings
+when labeled data are scarce. We show that per-column standardization removes the variances of
+the principal component scores and collapses labeled examples into a regular simplex when all
+𝑛− 1principal directions are retained. To address this issue, we propose RoFE, which rotates the
+principal component scores at random before they reach the PFN. The rotation moves the spectrum
+into the column correlations that the PFN reads and makes the standardization divide every column
+by nearly the same factor. Across image and text classification tasks, four encoders and four PFNs,
+RoFE consistently improves on the PCA interface when labeled rows are few. Without any training, it
+also outperforms baselines that require task-specific training, and the gain carries over to regression
+tasks.
+This work has several limitations. First, RoFE’s gain is largest with limited labeled data and diminishes
+as the dataset grows. Second, averaging predictions over multiple rotations increases inference cost.
+Finally, our evaluation focuses on image and text embeddings. Future work should evaluate RoFE on
+additional modalities.
+References
+Alan Arazi, Eilam Shapira, and Roi Reichart. TabSTAR: A tabular foundation model for tabular
+data with text fields. InAdvances in Neural Information Processing Systems, volume 38, pages
+190695–190748, 2025. doi: 10.52202/085713-5726. arXiv:2505.18125.
+12
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+AlanArazi, EilamShapira, ShohamGrunblat, MorVentura, EladHoffer, GioiaBlayer, DavidHolzmüller,
+Lennart Purucker, Gaël Varoquaux, Frank Hutter, and Roi Reichart. MulTaBench: Benchmarking
+multimodal tabular learning with text and image. InAdvances in Neural Information Processing
+Systems (NeurIPS), Evaluations and Datasets Track, 2026. arXiv:2605.10616.
+Tadas Baltrušaitis, Chaitanya Ahuja, and Louis-Philippe Morency. Multimodal machine learning:
+A survey and taxonomy.IEEE Transactions on Pattern Analysis and Machine Intelligence, 41(2):
+423–443, 2019. doi: 10.1109/TPAMI.2018.2798607.
+Herman Bergström, Aditya Mehrotra, and Rahul G. Krishnan. Modular multimodal classification
+without fine-tuning: A simple compositional approach.arXiv preprint arXiv:2605.20674, 2026.
+Rico Blaser and Piotr Fryzlewicz. Random rotation ensembles.Journal of Machine Learning Research,
+17(4):1–26, 2016.
+Hongmin Cai, Jinhua Wang, Tingting Dan, Jiao Li, Zhihao Fan, Weiting Yi, Chunyan Cui, Xinhua
+Jiang, and Li Li. An online mammography database with biopsy confirmed types.Scientific Data,
+10:123, 2023. doi: 10.1038/s41597-023-02025-1.
+Timothy I. Cannings and Richard J. Samworth. Random-projection ensemble classification.Journal
+of the Royal Statistical Society: Series B (Statistical Methodology), 79(4):959–1035, 2017. doi:
+10.1111/rssb.12228.
+Wei-Yu Chen, Yen-Cheng Liu, Zsolt Kira, Yu-Chiang Frank Wang, and Jia-Bin Huang. A closer look
+at few-shot classification. InInternational Conference on Learning Representations (ICLR), 2019.
+arXiv:1904.04232.
+Kevin Clark, Minh-Thang Luong, Quoc V. Le, and Christopher D. Manning. ELECTRA: Pre-training
+text encoders as discriminators rather than generators. InInternational Conference on Learning
+Representations (ICLR), 2020. arXiv:2003.10555.
+Siyi Du, Shaoming Zheng, Yinsong Wang, Wenjia Bai, Declan P. O’Regan, and Chen Qin. TIP: Tabular-
+image pre-training for multimodal classification with incomplete data. InEuropean Conference on
+Computer Vision (ECCV), pages 478–496, 2024. doi: 10.1007/978-3-031-72633-0_27.
+Nick Erickson, Lennart Purucker, Andrej Tschalzev, David Holzmüller, Prateek Desai, David Salinas,
+and Frank Hutter. TabArena: A living benchmark for machine learning on tabular data. In
+Advances in Neural Information Processing Systems, Datasets and Benchmarks Track, volume 38,
+pages 17285–17350, 2025. doi: 10.52202/085713-0519. arXiv:2506.16791.
+Matan Gavish and David L. Donoho. The optimal hard threshold for singular values is4/
+√
+3.IEEE
+Transactions on Information Theory, 60(8):5040–5053, 2014. doi: 10.1109/TIT.2014.2323359.
+Nina Grandremy, Paul Bourriau, Edwin Daché, Marie-Madeleine Danielou, Mathieu Doray, Christine
+Dupuy, Bertrand Forest, Laetitia Jalabert, Martin Huret, Sophie Le Mestre, Antoine Nowaczyk,
+Pierre Petitgas, Philippe Pineau, Justin Rouxel, Morgan Tardivel, and Jean-Baptiste Romagnan.
+Metazoan zooplankton in the bay of Biscay: a 16-year record of individual sizes and abundances
+obtained using the ZooScan and ZooCAM imaging systems.Earth System Science Data, 16(3):
+1265–1282, 2024. doi: 10.5194/essd-16-1265-2024.
+Léo Grinsztajn, Edouard Oyallon, and Gaël Varoquaux. Why do tree-based models still outperform
+deep learning on typical tabular data? InAdvances in Neural Information Processing Systems,
+Datasets and Benchmarks Track, volume 35, 2022.
+13
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Léo Grinsztajn, Klemens Flöge, Oscar Key, Felix Birkel, Philipp Jund, Brendan Roof, Benjamin Jäger,
+Dominik Safaric, Simone Alessi, Adrian Hayler, Mihir Manium, Rosen Yu, Felix Jablonski, Shi Bin
+Hoo, Anurag Garg, Jake Robertson, Magnus Bühler, Vladyslav Moroshan, Lennart Purucker, Clara
+Cornu, Lilly Charlotte Wehrhahn, Alessandro Bonetto, Bernhard Schölkopf, Sauraj Gambhir, Noah
+Hollmann, and Frank Hutter. TabPFN-2.5: Advancing the state of the art in tabular foundation
+models.arXiv preprint arXiv:2511.08667, 2025.
+Paul Hager, Martin J. Menten, and Daniel Rueckert. Best of both worlds: Multimodal contrastive
+learning with tabular and imaging data. InIEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 23924–23935, 2023. doi: 10.1109/CVPR52729.2023.02291.
+Peter Hall, J. S. Marron, and Amnon Neeman. Geometric representation of high dimension, low
+sample size data.Journal of the Royal Statistical Society: Series B (Statistical Methodology), 67(3):
+427–444, 2005. doi: 10.1111/j.1467-9868.2005.00510.x.
+Noah Hollmann, Samuel Müller, Katharina Eggensperger, and Frank Hutter. TabPFN: A transformer
+that solves small tabular classification problems in a second. InInternational Conference on Learning
+Representations (ICLR), 2023. arXiv:2207.01848.
+Noah Hollmann, Samuel Müller, Lennart Purucker, Arjun Krishnakumar, Max Körfer, Shi Bin Hoo,
+Robin Tibor Schirrmeister, and Frank Hutter. Accurate predictions on small data with a tabular
+foundation model.Nature, 637(8045):319–326, 2025. doi: 10.1038/s41586-024-08328-6.
+Gregory Holste, Savannah C. Partridge, Habib Rahbar, Debosmita Biswas, Christoph I. Lee, and
+Adam M. Alessio. End-to-end learning of fused image and non-image features for improved breast
+cancer classification from MRI. InIEEE/CVF International Conference on Computer Vision Workshops
+(ICCVW), pages 3287–3296, 2021. doi: 10.1109/ICCVW54120.2021.00368.
+Alfred Horn. Doubly stochastic matrices and the diagonal of a rotation matrix.American Journal of
+Mathematics, 76(3):620–630, 1954. doi: 10.2307/2372705.
+Shih-Cheng Huang, Anuj Pareek, Saeed Seyyedi, Imon Banerjee, and Matthew P. Lungren. Fusion
+of medical imaging and electronic health records using deep learning: A systematic review and
+implementation guidelines.npj Digital Medicine, 3:136, 2020. doi: 10.1038/s41746-020-00341-z.
+Jeremy Irvin, Pranav Rajpurkar, Michael Ko, Yifan Yu, Silviana Ciurea-Ilcus, Chris Chute, Henrik
+Marklund,BehzadHaghgoo,RobynBall,KatieShpanskaya,JayneSeekins,DavidA.Mong,SafwanS.
+Halabi, Jesse K. Sandberg, Ricky Jones, David B. Larson, Curtis P. Langlotz, Bhavik N. Patel,
+MatthewP.Lungren,andAndrewY.Ng. CheXpert: Alargechestradiographdatasetwithuncertainty
+labels and expert comparison. InAAAI Conference on Artificial Intelligence, volume 33, pages 590–
+597, 2019. doi: 10.1609/aaai.v33i01.3301590.
+Stefan Jaeger, Sema Candemir, Sameer Antani, Yì-Xiáng J. Wáng, Pu-Xuan Lu, and George Thoma.
+Two public chest X-ray datasets for computer-aided screening of pulmonary diseases.Quantitative
+Imaging in Medicine and Surgery, 4(6):475–477, 2014.
+Benjamin Jäger, Nick Erickson, Léo Grinsztajn, Felix Birkel, Klemens Flöge, Oscar Key, Kürşat Kaya,
+Jonas Kübler, Adèle Frankel, Tobias Schröder, Anurag Garg, Jan Hendrik Metzen, David Salinas,
+SimonBing, KristinaCollins, TuanaÇelik, VahidBalazadeh, LydiaSidhoum, TomásPereda, Brendan
+Roof, AndrejTschalzev,SiyuanGuo, PhilippSinger,LennartPurucker, JakeRobertson,MarieSalmon,
+Philipp Jund, Jerry Chen, Diana Kriuchkova, Arthur Cahu, Eliott Kalfon, Adrian Hayler, Georg Grab,
+Vitor Monteiro, Lilly Wehrhahn, Dominik Safaric, Clara Cornu, Alan Arazi, Rylee Grace, Simone
+Alessi, Mihir Manium, Bernhard Schölkopf, Yann LeCun, Madelon Hulsebos, Sauraj Gambhir, Noah
+14
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Hollmann, and Frank Hutter. TabPFN-3.5: Technical report.arXiv preprint arXiv:2609.17895,
+2026.
+Yashvardhan Jain, Leah L. Godwin, Sripad Joshi, Shriya Mandarapu, Trang Le, Cecilia Lindskog,
+Emma Lundberg, and Katy Börner. Segmenting functional tissue units across human organs
+using community-driven development of generalizable machine learning algorithms.Nature
+Communications, 14:4656, 2023. doi: 10.1038/s41467-023-40291-0.
+Iain M. Johnstone and Arthur Yu Lu. On consistency and sparsity for principal components analysis
+in high dimensions.Journal of the American Statistical Association, 104(486):682–693, 2009. doi:
+10.1198/jasa.2009.0121.
+Kaggle. PetFinder.my adoption prediction. Kaggle competition, 2019. URLhttps://www.kaggle.
+com/competitions/petfinder-adoption-prediction.
+Agnan Kessy, Alex Lewin, and Korbinian Strimmer. Optimal whitening and decorrelation.The
+American Statistician, 72(4):309–314, 2018.
+Douwe Kiela, Hamed Firooz, Aravind Mohan, Vedanuj Goswami, Amanpreet Singh, Pratik Ringshia,
+and Davide Testuggine. The hateful memes challenge: Detecting hate speech in multimodal
+memes. InAdvances in Neural Information Processing Systems, volume 33, pages 2611–2624, 2020.
+arXiv:2005.04790.
+Wall Kim, Chaeyoung Song, and Hanul Kim. MultiModalPFN: Extending prior-data fitted networks for
+multimodal tabular learning. InIEEE/CVF Conference on Computer Vision and Pattern Recognition
+(CVPR), 2026. arXiv:2602.20223.
+Rebecca Sawyer Lee, Francisco Gimenez, Assaf Hoogi, Kanae Kawai Miyake, Mia Gorovoy, and
+Daniel L. Rubin. A curated mammography data set for use in computer-aided detection and
+diagnosis research.Scientific Data, 4:170177, 2017. doi: 10.1038/sdata.2017.177.
+Ziwei Liu, Ping Luo, Xiaogang Wang, and Xiaoou Tang. Deep learning face attributes in the wild. In
+IEEE International Conference on Computer Vision (ICCV), pages 3730–3738, 2015. doi: 10.1109/
+ICCV.2015.425.
+Jiaying Lu, Yongchen Qian, Shifan Zhao, Yuanzhe Xi, and Carl Yang. MuG: A multimodal classification
+benchmark on game data with tabular, textual, and visual fields. InFindings of the Association for
+Computational Linguistics: EMNLP 2023, pages 5332–5346, 2023. doi: 10.18653/v1/2023.findings-
+emnlp.354.
+Daniel S. Marcus, Tracy H. Wang, Jamie Parker, John G. Csernansky, John C. Morris, and Randy L.
+Buckner. Open access series of imaging studies (OASIS): Cross-sectional MRI data in young,
+middle aged, nondemented, and demented older adults.Journal of Cognitive Neuroscience, 19(9):
+1498–1507, 2007. doi: 10.1162/jocn.2007.19.9.1498.
+Daniel S. Marcus, Anthony F. Fotenos, John G. Csernansky, John C. Morris, and Randy L. Buckner.
+Open access series of imaging studies: Longitudinal MRI data in nondemented and demented older
+adults.Journal of Cognitive Neuroscience, 22(12):2677–2684, 2010.
+Francesco Mezzadri. How to generate random matrices from the classical compact groups.Notices of
+the American Mathematical Society, 54(5):592–604, 2007.
+Samuel Müller, Noah Hollmann, Sebastian Pineda Arango, Josif Grabocka, and Frank Hutter. Trans-
+formers can do Bayesian inference. InInternational Conference on Learning Representations (ICLR),
+2022. arXiv:2112.10510.
+15
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Andrew Y. Ng. Feature selection,𝐿1 vs. 𝐿2 regularization, and rotational invariance. InInternational
+Conference on Machine Learning (ICML), page 78, 2004. doi: 10.1145/1015330.1015435.
+Andre G. C. Pacheco and Renato A. Krohling. An attention-based mechanism to combine images and
+metadata in deep learning models applied to skin cancer classification.IEEE Journal of Biomedical
+and Health Informatics, 25(9):3554–3563, 2021. doi: 10.1109/JBHI.2021.3062002.
+Andre G. C. Pacheco, Gustavo R. Lima, Amanda S. Salomão, Breno Krohling, Igor P. Biral, Gabriel G.
+de Angelo, Fábio C. R. Alves Jr, José G. M. Esgario, Alana C. Simora, Pedro B. C. Castro, Felipe B.
+Rodrigues, Patricia H. L. Frasson, Renato A. Krohling, Helder Knidel, Maria C. S. Santos, Rachel B.
+do Espírito Santo, Telma L. S. G. Macedo, Tania R. P. Canuto, and Luíz F. S. de Barros. PAD-UFES-20:
+A skin lesion dataset composed of patient data and clinical images collected from smartphones.
+Data in Brief, 32:106221, 2020. doi: 10.1016/j.dib.2020.106221.
+A. M. Pires and J. A. Branco. High dimensionality: The latest challenge to data analysis.arXiv preprint
+arXiv:1902.04679, 2019.
+Sebastian Pölsterl, Tom Nuno Wolf, and Christian Wachinger. Combining 3D image and tabular
+data via the dynamic affine feature map transform. InMedical Image Computing and Computer
+Assisted Intervention (MICCAI), Lecture Notes in Computer Science, pages 688–698, 2021. doi:
+10.1007/978-3-030-87240-3_66.
+Liudmila Prokhorenkova, Gleb Gusev, Aleksandr Vorobev, Anna Veronika Dorogush, and Andrey
+Gulin. CatBoost: Unbiased boosting with categorical features. InAdvances in Neural Information
+Processing Systems, volume 31, 2018.
+Jingang Qu, David Holzmüller, Gaël Varoquaux, and Marine Le Morvan. TabICL: A tabular foundation
+model for in-context learning on large data. InInternational Conference on Machine Learning (ICML),
+2025. arXiv:2502.05564.
+Jingang Qu, David Holzmüller, Gaël Varoquaux, and Marine Le Morvan. TabICLv2: A better, faster,
+scalable, and open tabular foundation model. InInternational Conference on Machine Learning
+(ICML), 2026. arXiv:2602.11139.
+Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh, Sandhini Agarwal, Girish
+Sastry, Amanda Askell, Pamela Mishkin, Jack Clark, Gretchen Krueger, and Ilya Sutskever. Learning
+transferable visual models from natural language supervision. InInternational Conference on
+Machine Learning (ICML), pages 8748–8763, 2021.
+Juan J. Rodríguez, Ludmila I. Kuncheva, and Carlos J. Alonso. Rotation forest: A new classifier
+ensemble method.IEEE Transactions on Pattern Analysis and Machine Intelligence, 28(10):1619–
+1630, 2006. doi: 10.1109/TPAMI.2006.211.
+Olga Russakovsky, Jia Deng, Hao Su, Jonathan Krause, Sanjeev Satheesh, Sean Ma, Zhiheng Huang,
+Andrej Karpathy, Aditya Khosla, Michael Bernstein, Alexander C. Berg, and Li Fei-Fei. ImageNet
+large scale visual recognition challenge.International Journal of Computer Vision, 115(3):211–252,
+2015. doi: 10.1007/s11263-015-0816-y.
+Xingjian Shi, Jonas Mueller, Nick Erickson, Mu Li, and Alexander J. Smola. Benchmarking multimodal
+AutoML for tabular data with text fields. InAdvances in Neural Information Processing Systems,
+Datasets and Benchmarks Track, 2021. arXiv:2111.02705.
+16
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Oriane Siméoni, Huy V. Vo, Maximilian Seitzer, Federico Baldassarre, Maxime Oquab, Cijo Jose,
+Vasil Khalidov, Marc Szafraniec, Seungeun Yi, Michaël Ramamonjisoa, Francisco Massa, Daniel
+Haziza, Luca Wehrstedt, Jianyuan Wang, Timothée Darcet, Théo Moutakanni, Leonel Sentana,
+Claire Roberts, Andrea Vedaldi, Jamie Tolan, John Brandt, Camille Couprie, Julien Mairal, Hervé
+Jégou, Patrick Labatut, and Piotr Bojanowski. DINOv3.Transactions on Machine Learning Research,
+2026. arXiv:2508.10104.
+Marco Spinaci, Marek Polewczyk, Maximilian Schambach, and Sam Thelin. ConTextTab: A semantics-
+aware tabular in-context learner. InAdvances in Neural Information Processing Systems, volume 38,
+pages 163185–163220, 2025. doi: 10.52202/085713-4918. arXiv:2506.10707.
+Mustafa Tajjar, Alexander Pfefferle, Lennart Purucker, and Frank Hutter. Towards pretraining text
+encoders for TabPFN.arXiv preprint arXiv:2606.04876, 2026.
+ZhiqiangTang, HaoyangFang, SuZhou, TaojiannanYang, ZihanZhong, CuixiongHu, KatrinKirchhoff,
+and George Karypis. AutoGluon-Multimodal (AutoMM): Supercharging multimodal AutoML with
+foundation models. InProceedings of the Third International Conference on Automated Machine
+Learning, volume 256 ofProceedings of Machine Learning Research, pages 15/1–35, 2024.
+Yonglong Tian, Yue Wang, Dilip Krishnan, Joshua B. Tenenbaum, and Phillip Isola. Rethinking
+few-shot image classification: A good embedding is all you need? InEuropean Conference on
+Computer Vision (ECCV), pages 266–282, 2020. doi: 10.1007/978-3-030-58568-6_16.
+Philipp Tschandl, Cliff Rosendahl, and Harald Kittler. The HAM10000 dataset, a large collection of
+multi-source dermatoscopic images of common pigmented skin lesions.Scientific Data, 5:180161,
+2018. doi: 10.1038/sdata.2018.161.
+Neha S. Wadia, Daniel Duckworth, Samuel S. Schoenholz, Ethan Dyer, and Jascha Sohl-Dickstein.
+Whitening and second order optimization both make information in the dataset unusable during
+training,andcanreduceorpreventgeneralization. InProceedingsofthe38thInternationalConference
+on Machine Learning (ICML), volume 139 ofProceedings of Machine Learning Research, pages 10617–
+10629, 2021.
+Liang Wang, Nan Yang, Xiaolong Huang, Binxing Jiao, Linjun Yang, Daxin Jiang, Rangan Majumder,
+and Furu Wei. Text embeddings by weakly-supervised contrastive pre-training.arXiv preprint
+arXiv:2212.03533, 2022.
+Yan Wang, Wei-Lun Chao, Kilian Q. Weinberger, and Laurens van der Maaten. SimpleShot: Revisiting
+nearest-neighbor classification for few-shot learning.arXiv preprint arXiv:1911.04623, 2019.
+Xiaohua Zhai, Basil Mustafa, Alexander Kolesnikov, and Lucas Beyer. Sigmoid loss for language image
+pre-training. InIEEE/CVF International Conference on Computer Vision (ICCV), pages 11941–11952,
+2023. doi: 10.1109/ICCV51070.2023.01100.
+Jingxiang Zhang, Lujia Zhong, Zijie Zhu, Shuo Huang, and Yuang Xu. TabPFN beyond tabular data:
+Calibration and accuracy on multimodal embeddings.arXiv preprint arXiv:2607.11007, 2026.
+17
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Appendix Contents
+A Proofs 18
+A.1 Proof of Proposition 3.1 . . . . . . . . . . . . . . . . . . . . . . . . 19
+A.2 Proof of Propositions 3.2 and 3.3 . . . . . . . . . . . . . . . . . . . . 19
+A.3 Proof of Proposition 4.1 . . . . . . . . . . . . . . . . . . . . . . . . 19
+A.4 Proof of Proposition 4.2 . . . . . . . . . . . . . . . . . . . . . . . . 19
+A.5 Proof of Proposition 4.3 . . . . . . . . . . . . . . . . . . . . . . . . 20
+B Column Variances under Orthogonal Maps 20
+C Experimental Details 21
+D Additional Results 24
+D.1 Gain for Each Encoder . . . . . . . . . . . . . . . . . . . . . . . . 24
+D.2 Other PFNs . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+D.3 Column Variances on Every Task . . . . . . . . . . . . . . . . . . . . 26
+D.4 Other Heads . . . . . . . . . . . . . . . . . . . . . . . . . . . . 27
+D.5 Trained Baselines . . . . . . . . . . . . . . . . . . . . . . . . . . 30
+D.6 PCA on Standardized Dimensions . . . . . . . . . . . . . . . . . . . . 33
+D.7 Number of Rotations . . . . . . . . . . . . . . . . . . . . . . . . . 36
+D.8 Dense Rotation and Standardization . . . . . . . . . . . . . . . . . . . 36
+D.9 Fewer PCA Columns . . . . . . . . . . . . . . . . . . . . . . . . . 38
+D.10 Where the PCA Is Fitted . . . . . . . . . . . . . . . . . . . . . . . . 41
+D.11 Rotating Other Inputs. . . . . . . . . . . . . . . . . . . . . . . . . 45
+D.12 CoMET’s Benchmarks . . . . . . . . . . . . . . . . . . . . . . . . . 45
+D.13 CoMET with Patch Pooling . . . . . . . . . . . . . . . . . . . . . . . 46
+D.14 Many Classes . . . . . . . . . . . . . . . . . . . . . . . . . . . . 46
+D.15 Regression . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 46
+A. Proofs
+Throughout, standardization uses the mean and the standard deviation with divisor𝑛 of the labeled
+rows, as TabICL does, and we ignore the constant10−6 that TabICL adds to each standard deviation.
+In the labeled sets of the image tasks with 10 to 100 labels per class, every principal column has a
+standarddeviationofatleast0.016, exceptin176sets, allfromtaskswhosedatacontainbyte-identical
+images. Such sets can repeat an embedding and then have rank below𝑛− 1, outside Proposition 3.2.
+18
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+After one rotation no column has a standard deviation below 0.16.
+A.1. Proof of Proposition 3.1
+TabICL first casts numeric inputs to floating point and removes columns with a single distinct value
+on the labeled rows. Write 𝐷=diag(𝑐 1, . . . , 𝑐 𝑝) with 𝑐 𝑗 > 0. The map 𝑡↦→𝑐 𝑗𝑡+𝑏 𝑗 is injective
+and keeps the number of distinct values in every column. Hence the same columns are removed.
+Each ensemble member then fits its preprocessing pipeline on the labeled rows, and its first step
+standardizes column 𝑗 with the labeled-row mean𝑚 𝑗 and standard deviation𝑠 𝑗. After the map, the
+column has mean𝑐 𝑗𝑚 𝑗 +𝑏 𝑗 and standard deviation𝑐 𝑗𝑠 𝑗. Every standardized value, labeled or query, is
+thus (𝑐 𝑗𝑡+𝑏 𝑗) − (𝑐𝑗𝑚 𝑗 +𝑏 𝑗)/(𝑐 𝑗𝑠 𝑗)=(𝑡−𝑚 𝑗)/𝑠 𝑗, as before. The remaining steps, clipping to[−100, 100],
+the power transform, the removal of outliers, the feature shuffles and the class permutations, are
+fitted on or applied to these standardized values or depend only on the random state. The network
+receives only their output.□
+A.2. Proof of Propositions 3.2 and 3.3
+Column 𝑗 of 𝑍=𝑈 𝑤 Σ𝑤 is 𝜎 𝑗𝑢 𝑗. Since1 ⊤𝑋= 0, we have1 ⊤𝑈= 0, so the column has mean zero
+and variance 𝜎2
+𝑗 /𝑛 on the labeled rows, and standardization gives˜𝑍= √𝑛 𝑈𝑤. For 𝑤=𝑛− 1and
+rank𝑋=𝑛− 1, 𝑈𝑤 =𝑈 has 𝑛− 1orthonormal columns orthogonal to1. Hence𝑈𝑈 ⊤ is the projector
+onto1 ⊥:
+˜𝑍 ˜𝑍⊤ =𝑛 𝑈𝑈 ⊤ =𝑛
+
+𝐼𝑛 − 1
+𝑛 11⊤
+.
+This gives Proposition 3.2. The diagonal entries are𝑛− 1and the off-diagonal ones−1, so ∥˜𝑧𝑖 −˜𝑧𝑘 ∥2 =
+2(𝑛−1) +2=2𝑛.
+For Proposition 3.3, a query’s standardized scores are˜𝑧(𝑥)= √𝑛Σ −1𝑉 ⊤(𝑥−𝜇) . Hence, with 𝑋 + =
+𝑉Σ −1𝑈⊤,
+˜𝑍˜𝑧(𝑥)=𝑛 𝑈Σ −1𝑉 ⊤(𝑥−𝜇)=𝑛(𝑋 +)⊤(𝑥−𝜇).
+Since (𝑋 +)⊤ =(𝑋 ⊤)+, 𝑎(𝑥) is the minimum-norm least-squares solution of𝑋 ⊤𝑎=𝑥−𝜇 . Equation (2)
+follows from∥˜𝑧𝑖 ∥2 =𝑛−1.□
+A.3. Proof of Proposition 4.1
+Because1 ⊤𝑍= 0, the rotated labeled scores𝑍𝑅 have column means zero and column variances
+𝑑 𝑗. Hence the standardized rotated scores of a row with scores𝑎 are ˜𝑎=𝐷 −1/2 𝑅⊤𝑎 with 𝐷=
+diag(𝑑 1, . . . , 𝑑 𝑚). Since𝑅𝑅 ⊤ =𝐼 𝑤,
+⟨˜𝑎,˜𝑏⟩ − ⟨𝑎, 𝑏⟩/ ¯𝑑=𝑎 ⊤𝑅
+
+𝐷−1 − ¯𝑑 −1 𝐼𝑚
+
+𝑅⊤𝑏,
+and∥𝑅 ⊤𝑎∥=∥𝑎∥, so its absolute value is at most∥𝑎∥ ∥𝑏∥max 𝑗 |1/𝑑 𝑗 −1/ ¯𝑑|=∥𝑎∥ ∥𝑏∥𝛿(𝑅)/ ¯𝑑.□
+A.4. Proof of Proposition 4.2
+The Haar measure is invariant under left multiplication by orthogonal matrices. Hence each column
+𝑢=𝑟 𝑗 is uniformly distributed on the unit sphere ofℝ𝑤. Write 𝑢=𝑔/∥𝑔∥ with 𝑔∼𝑁( 0, 𝐼𝑤). Since 𝑢 is
+independent of ∥𝑔∥, 𝔼𝑔2
+𝑖 𝑔2
+𝑘 =𝔼∥𝑔∥ 4 𝔼𝑢2
+𝑖 𝑢2
+𝑘 for all𝑖, 𝑘, and withÍ
+𝑖 𝑢2
+𝑖 = 1, 𝔼∥𝑔∥ 4 =𝑤(𝑤+ 2), 𝔼𝑔4
+𝑖 = 3
+and𝔼𝑔 2
+𝑖 𝑔2
+𝑘 =1for𝑖≠𝑘,
+𝔼𝑢2
+𝑖 = 1
+𝑤 ,𝔼𝑢 4
+𝑖 = 3
+𝑤(𝑤+2) ,𝔼𝑢 2
+𝑖 𝑢2
+𝑘 = 1
+𝑤(𝑤+2) .
+19
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Hence𝔼𝑑 𝑗 = Í
+𝑖 𝜆 𝑖/𝑤= ¯𝜆,Var𝑢 2
+𝑖 = 2(𝑤−1)
+𝑤2 (𝑤+2) ,Cov(𝑢 2
+𝑖 , 𝑢2
+𝑘)=− 2
+𝑤2 (𝑤+2) , and
+Var𝑑 𝑗 = 2(𝑤−1) Í
+𝑖 𝜆2
+𝑖 −2 Í
+𝑖≠𝑘 𝜆 𝑖𝜆 𝑘
+𝑤2(𝑤+2)
+= 2
+𝑤 Í
+𝑖 𝜆2
+𝑖 − (Í
+𝑖 𝜆 𝑖)2
+𝑤2(𝑤+2) =
+2𝑠 2
+𝜆
+𝑤+2 ,
+since𝑤 Í
+𝑖 𝜆2
+𝑖 − (Í
+𝑖 𝜆 𝑖)2 =𝑤 2𝑠2
+𝜆.□
+A.5. Proof of Proposition 4.3
+With𝐷as in Appendix A.3,𝐺(𝑅)=𝑍𝑅𝐷 −1 𝑅⊤𝑍⊤ and𝑍=𝑈 𝑤 Σ𝑤, so
+𝑈⊤
+𝐵 𝐺(𝑅)𝑈 𝐵 =Σ 𝐵 [𝑅𝐷 −1 𝑅⊤] 𝐵𝐵 Σ𝐵,
+tr𝐺(𝑅)=
+𝑚∑︁
+𝑗=1
+𝑑 −1
+𝑗 𝑟⊤
+𝑗 Σ2
+𝑤𝑟 𝑗 =
+𝑚∑︁
+𝑗=1
+𝑑 −1
+𝑗 𝑛 𝑑 𝑗 =𝑛𝑚,
+whereΣ 𝐵 holds the singular values indexed by𝐵.
+If 𝑅 does not mix𝐴 with 𝐵, then 𝑚=𝑤 and [𝑅𝐷 −1 𝑅⊤] 𝐵𝐵 =𝑅 𝐵 𝐷−1
+𝐵 𝑅⊤
+𝐵. For 𝑗∈𝐵 , column 𝜌 𝑗 of 𝑅𝐵 gives
+𝑑 𝑗 = 1
+𝑛 𝜌⊤
+𝑗 Σ2
+𝐵 𝜌 𝑗, and hence
+tr
+𝑈⊤
+𝐵 𝐺(𝑅)𝑈 𝐵
+ =
+∑︁
+𝑗∈𝐵
+𝑑 −1
+𝑗 𝜌⊤
+𝑗 Σ2
+𝐵 𝜌 𝑗 =𝑛|𝐵|,
+and the share is|𝐵|/𝑤.
+If all𝑑 𝑗 are equal, then𝐷= ¯𝑑 𝐼 𝑚, and with𝑅𝐵· ∈ℝ |𝐵| ×𝑚 the rows of𝑅 indexed by𝐵, so that𝑅𝐵·𝑅⊤
+𝐵· =𝐼 |𝐵| ,
+tr
+𝑈⊤
+𝐵 𝐺(𝑅)𝑈 𝐵
+ =trΣ 2
+𝐵/¯𝑑=𝑛
+∑︁
+𝑖∈𝐵
+𝜆 𝑖/¯𝑑,
+tr𝐺(𝑅)=𝑛
+∑︁
+𝑖
+𝜆 𝑖/¯𝑑.
+□
+B. Column Variances under Orthogonal Maps
+Figure 6 shows the column covariance of the labeled rows of Figure 3 before and after RoFE’s first
+rotation, and Figure 7 compares three orthogonal maps on the same spectrum.
+A product of Givens rotations, each mixing two columns, can also make all column variances equal.
+Such a product exists by the Schur–Horn theorem (Horn, 1954), and we build it column pair by
+column pair (Appendix D.8). It tests whether equal variances alone carry the gain. With TabICL,
+Givens rotations stay within half a point of AUROC of random rotations at ten labels per class and
+underperform them as the labels grow, and with TabPFN they underperform from ten labels per class
+(Table 16). RoFE therefore uses dense rotations. One possible reason is that TabICL first embeds each
+column on its own (Qu et al., 2025). A sparse mix leaves some columns with mostly signal and others
+with mostly noise at the same variance, while a dense mix gives every column about the same share
+of each principal direction (Figure 7).
+20
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+CoMET
+𝚲
+Scale each
+column
+𝑰
+RoFE
+𝑹⊤
+Rotate
+·
+𝚲
+·
+𝑹
+=
+𝑹⊤𝚲𝑹
+Scale each
+column
+≈𝑹⊤𝚲𝑹/𝑐
+Figure 6| Where the spectrum sits.Leading8× 8block of the column covariance of the labeled rows
+of Figure 3; shade: absolute value relative to the largest entry of the block; gray: absolute entries
+of 𝑅. The per-column scaling removes the diagonal𝚲; after 𝑅 the diagonal is nearly constant, the
+scaling divides it by about one common factor𝑐, the mean column variance, and the spectrum stays
+in the correlations.
+Principal
+variances𝜆 𝑖
+Column
+variances𝑑 𝑗
+|𝑀 𝑖 𝑗|
+Haar rotation (RoFE)
+Dense, 64/64 nonzero
+CV of the𝑑 𝑗: 0.28
+|𝑀 𝑖 𝑗|
+Hadamard
+Dense, 64/64 nonzero
+CV of the𝑑 𝑗: 0.00
+|𝑀 𝑖 𝑗|
+Givens
+Sparse, 35/64 nonzero
+CV of the𝑑 𝑗: 0.00
+Mean𝜆
+Figure 7 | Three orthogonal maps on one spectrum.Left: the first eight principal variances𝜆 𝑖 of
+the labeled rows of Figure 3. Grids: absolute entries of each map; bars: the column variances𝑑 𝑗 after
+it, with their mean as a dashed line. Hadamard and Givens give equal variances and Haar nearly
+equal ones, but Givens leaves many entries zero.
+C. Experimental Details
+Algorithm.Algorithm 1 lists the steps of RoFE for one set of labeled rows. The rotations are drawn
+once for the set and shared by every query row, and with several embeddings, lines 1 to 4 and the
+rotations of lines 6 and 7 are applied to each embedding separately. In lines 8 and 9,[𝑎; 𝑏] stacks 𝑎
+above𝑏. The rotated scores of a row are thus followed by its table columns.
+Image Tasks.Table 5 lists the 24 image tasks. The MulTaBench tasks use the benchmark’s loader
+and its first five splits, and, as in MulTaBench, at most 10,000 training rows per fold. The 8 datasets
+released with MulTaBench outside its 40 datasets are marked†. The MultiModalPFN tasks use the
+21
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Algorithm 1RoFE: predictions for the query rows
+Require: labeled embeddings 𝑥1, . . . , 𝑥 𝑛 ∈ℝ 𝑝 with labels 𝑦1, . . . , 𝑦 𝑛; query embeddings𝑥′
+1, . . . , 𝑥 ′
+𝑛𝑞;
+table columns𝑡 𝑖,𝑡 ′
+𝑞 (optional); a PFN𝑓; the number of rotations𝐾(we use4)
+Ensure:class probabilitiesˆ𝑝 𝑞 for every query row𝑞
+1:𝜇← 1
+𝑛
+Í
+𝑖 𝑥𝑖 ⊲labeled rows only
+2:𝑋← [𝑥 1 −𝜇, . . . , 𝑥 𝑛 −𝜇] ⊤
+3:𝑈Σ𝑉 ⊤ ←SVD(𝑋);𝑤←min(𝑛−1,256)
+4:𝑧 𝑖 ←𝑉 ⊤
+𝑤 (𝑥 𝑖 −𝜇),𝑧 ′
+𝑞 ←𝑉 ⊤
+𝑤 (𝑥 ′
+𝑞 −𝜇)⊲Equation(1)
+5:for𝑘=1, . . . , 𝐾do
+6:𝐺∈ℝ 𝑤×𝑤 with i.i.d.N (0,1)entries;(𝑄, 𝐵) ←QR(𝐺),𝐵upper triangular
+7:𝑅 𝑘 ←𝑄diag sign(𝐵 11), . . . ,sign(𝐵 𝑤𝑤 ),sign(0)=1⊲Haar
+8:𝑆 𝑘 ← {( [𝑅 ⊤
+𝑘 𝑧𝑖;𝑡 𝑖], 𝑦 𝑖):𝑖=1, . . . , 𝑛}⊲context
+9:ˆ𝑝 𝑞,𝑘 ←𝑓
+
+𝑆𝑘,[𝑅 ⊤
+𝑘 𝑧′
+𝑞;𝑡 ′
+𝑞] for all𝑞 ⊲one pass
+10:end for
+11:returnˆ𝑝 𝑞 = 1
+𝐾
+Í𝐾
+𝑘=1 ˆ𝑝𝑞,𝑘 for all𝑞
+Table 4| Tasks by source. Ranges over the tasks of a row; pool and query: rows in one fold, classes:
+classes per fold, columns: table columns.
+Source Tasks Classes Pool Query Columns
+MulTaBench 12 2–10 540–10,000 60–2,000 3–39
+Released with MulTaBench 8 2–10 391–6,723 45–747 3–27
+MultiModalPFN 4 2–6 1,318–11,721 326–2,931 8–21
+MulTaBench 10 2–10 878–10,000 175–2,000 1–35
+Released with MulTaBench 10 2–10 718–10,000 82–2,000 3–65
+Image tasks
+Text tasks
+splits of its authors’ code.
+Seven tasks come from three datasets that both benchmarks use: PAD-UFES-20 (the same label
+and patients, different preprocessing), PetFinder (age bin in MulTaBench, adoption speed in Multi-
+ModalPFN) and CBIS-DDSM (breast density in MulTaBench, pathology of masses and of calcifications
+in MultiModalPFN). We keep each benchmark’s tasks as they are. Resampling the 20 datasets instead
+of the 24 tasks widens the 95% intervals of RoFE− CoMET and of RoFE− the linear probe by at most
+0.3 points and changes for none of them whether it includes zero. The 20 tasks of the MulTaBench
+release, which hold each dataset once, give the same sign of the mean difference wherever it is more
+than 0.1 points from zero.
+The two CBIS-DDSM tasks of MultiModalPFN have three images per row, and their embeddings are
+concatenated before the PCA. One PCA and one rotation therefore cover the three views.
+The tasks come from CelebA (Liu et al., 2015), Hateful Memes (Kiela et al., 2020), CMMD (Cai et al.,
+2023), CBIS-DDSM (Lee et al., 2017), CheXpert (Irvin et al., 2019), HuBMAP (Jain et al., 2023), the
+ZooScan data of Grandremy et al. (2024), OASIS (Marcus et al., 2007), HAM10000 (Tschandl et al.,
+2018), PAD-UFES-20 (Pacheco et al., 2020), PetFinder (Kaggle, 2019) and the game data of MuG (Lu
+et al., 2023). The others come from public Kaggle uploads listed by MulTaBench.
+Text Tasks.The 20 text tasks of Table 6 are the ten text classification tasks of MulTaBench and
+the ten released with it, and 12 of these 20 come from the benchmark of Shi et al. (2021). The text
+22
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 5| The 24 image tasks. MulTaBench names drop the prefix MUL_IMAGE_ or BIN_IMAGE_.†:
+released with MulTaBench outside its 40 datasets. Pool and query: rows in one fold. Columns: table
+columns. Images: images per row. PETFINDER and petfinder, CBIS_DDSM, cbis_mass and cbis_calc,
+and PAD_UFES_LESION and pad_ufes_20 come from the same three datasets.
+Task Source Classes Pool Query Columns Images
+CELEB_ATTRACTIVENESS MulTaBench 2 9,998 2,000 39 1
+HATEFUL_MEME MulTaBench 2 8,098 902 20 1
+MAMMOGRAPHY_CMMD MulTaBench 2 4,680 522 4 1
+CBIS_DDSM MulTaBench 4 1,527 169 8 1
+CHEXPERT MulTaBench 3 10,000 2,000 17 1
+CSGO_SKIN_PRICE MulTaBench 10 861 95 3 1
+FLOWER_BOUQUETS MulTaBench 5 540 60 3 1
+GLAUCOMA_SMDG MulTaBench 3 10,000 1,244 8 1
+HUBMAP_HPA MulTaBench 10 10,000 1,258 5 1
+JUSTIN_INSTAGRAM MulTaBench 5 10,000 319 6 1
+PETFINDER MulTaBench 8 10,000 1,465 17 1
+ZOOSCAN_ZOOPLANKTON MulTaBench 10 10,000 2,000 28 1
+OASIS_ALZHEIMERS† MulTaBench 2 391 45 7 1
+PINTEREST_POPULAR† MulTaBench 2 1,352 152 15 1
+HAM10000_LESION† MulTaBench 7 6,723 747 3 1
+HEARTHSTONE_CLASS† MulTaBench 10 of 11 3,581 398 11 1
+MINECRAFT† MulTaBench 7 5,481 608 7 1
+PAD_UFES_LESION† MulTaBench 6 1,477 164 21 1
+POKEMON_HEIGHT† MulTaBench 10 970 107 27 1
+REDDIT_MEMES† MulTaBench 7 4,339 482 5 1
+cbis_calc MultiModalPFN 2 1,545 326 8 3
+cbis_mass MultiModalPFN 2 1,318 378 8 3
+pad_ufes_20 MultiModalPFN 6 1,838 460 21 1
+petfinder MultiModalPFN 5 11,721 2,931 19 1
+columns are those MulTaBench’s loader marks as text. Each is written as “name: value”, and they are
+joined into one string with “; ”, shortest field first by median length over the task, and truncated to
+512 tokens. E5 receives the prefix “query: ”.
+Classes.Hearthstone (11 classes), Spotify genres (114) and wine reviews (30) keep ten classes per
+fold, drawn uniformly at random from the classes of the labeled pool with a fixed seed per task and
+fold. In every task, a class with fewer rows in the labeled pool than the number drawn enters with all
+of its rows.
+Models.TabICLv2 runs with its default eight ensemble members. TabPFN 2.5 and TabPFN 3.5 run
+with the defaults of thetabpfn package, eight members, under their non-commercial licenses, and
+TabPFN v2 runs with four members. The feature “rotation” of the TabPFN implementation shifts the
+column order cyclically and does not mix the columns.
+CoMET and RoFE use the same PFN, the same members and the same random state. RoFE’s rotations
+are drawn from fixed seeds. Every run uses a single NVIDIA A100 or L40S GPU, and the linear probe
+and the other heads run on CPUs.
+The linear probe standardizes the embedding on the labeled rows and fits a logistic regression with
+an 𝐿2 penalty (scikit-learn, at most 2000 iterations), its inverse strength chosen among 0.01, 0.1,
+1 and 10 by stratified three-fold cross-validation of the log-loss on the labeled rows. Missing table
+values are imputed, numbers by their median and categories as a category of their own. Numbers are
+then standardized and categories one-hot encoded, with unseen categories ignored.
+23
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 6| The 20 text tasks. Names drop the prefix MUL_TEXT_ or BIN_TEXT_.†: released with
+MulTaBench outside its 40 datasets. Pool and query: rows in one fold. Columns: table columns. Text
+fields: text columns joined into the embedded string.
+Task Source Classes Pool Query Columns Text fields
+FAKE_JOB_POSTING MulTaBench 2 9,998 1,272 2 3
+JIGSAW_TOXICITY MulTaBench 2 9,998 2,000 29 2
+KICKSTARTER_FUNDING MulTaBench 2 9,998 2,000 4 5
+DATA_SCIENTIST_SALARY MulTaBench 6 10,000 1,584 1 5
+MICHELIN_RESTAURANTS MulTaBench 5 10,000 1,884 5 6
+PRODUCT_SENTIMENT MulTaBench 4 4,582 509 1 1
+SPOTIFY_GENRES MulTaBench 10 of 114 878 175 15 3
+US_ACCIDENTS MulTaBench 4 10,000 2,000 35 9
+WINE_REVIEW MulTaBench 10 of 30 3,216 643 3 2
+WOMEN_CLOTHING_REVIEW MulTaBench 5 10,000 1,878 8 2
+CALIFORNIA_PRICES† MulTaBench 2 9,998 2,000 19 20
+IMDB_GENRE† MulTaBench 2 718 82 7 4
+OSHA_INJURY† MulTaBench 2 4,361 486 12 4
+AMERICAN_EAGLE_PRICES† MulTaBench 5 10,000 2,000 8 5
+BOOKS_GOODREADS† MulTaBench 3 3,571 396 5 9
+BOX_OFFICE† MulTaBench 5 6,668 740 9 10
+CONSUMER_COMPLAINT† MulTaBench 8 10,000 2,000 9 7
+KOREAN_DRAMA† MulTaBench 10 1,483 164 3 6
+MELBOURNE_AIRBNB† MulTaBench 10 10,000 1,831 65 23
+NEWS_CHANNEL† MulTaBench 6 10,000 2,000 16 1
+CoMET.CoMET releases no code for its pipeline, so we implement it from the description in its
+Sections 4 and 6.1. It takes the class token of DINOv3 or the mean-pooled ELECTRA embedding and
+fits a PCA on the labeled rows withmin(𝑛− 1, 256) components, without whitening. TabICLv2 then
+runs on the scores and the table columns. The authors’ research repository, which holds their PAL
+(Pseudo Attention Labels) pooling, uses the same settings.
+Three choices are ours and are shared with RoFE, so that the two differ only in the interface. The
+text embedding averages over all tokens, the table columns reach the PFN as they are, without a table
+vectorizer, and TabICLv2 runs with its default eight members. TabICLv2 then turns each categorical
+column into integer codes learned on the labeled rows, with one extra code for missing and unseen
+values, and fills missing numbers with their mean on the labeled rows. TabPFN receives integer codes
+learned on the fold’s pool, with the categorical columns marked as such, and leaves out columns that
+have no value on the labeled rows.
+D. Additional Results
+D.1. Gain for Each Encoder
+Figure 8 puts the four encoders side by side. With and without the table, the gain over CoMET is
+positive for every encoder at every number of labels from 10 to 100 per class. With the whole pool
+the two are comparable with the embedding alone, and CoMET is slightly higher with the table
+(difference−0.5 to−0.2 points).
+24
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+10 25 50 100 250 500 All
+−1
+0
+1
+2
+3
+4
+Labeled rows per class
+RoFE−CoMET (points)
+Embedding only
+10 25 50 100 250 500 All
+Labeled rows per class
+Embedding + table
+DINOv3 (image) SigLIP (image) ELECTRA (text) E5 (text)
+Figure 8 | Gain over CoMET for four encoders.RoFE minus CoMET in AUROC on the 24 image and
+20 text tasks. Points: means over tasks; shaded bands: 95% intervals over tasks.
+D.2. Other PFNs
+Table 7 is Table 2 with both encoders of each modality, with the table, and with the 95% intervals.
+25
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 7| Gain from the rotation with the same PFN, 24 image and 20 text tasks.Δ: RoFE− CoMET
+with the same PFN,±the half-width of its 95% bootstrap interval over tasks.
+10 25 50 100
+TabICLv2 +2.1±0.5 +2.8±0.9 +2.7±0.7 +1.9±0.7
+TabPFN v2 +2.8±0.6 +2.4±0.5 +2.0±0.6 +1.5±0.6
+TabPFN 2.5 +2.6±0.6 +2.1±0.5 +1.7±0.6 +0.9±0.3
+TabPFN 3.5 +2.4±0.5 +2.3±0.5 +1.8±0.4 +1.4±0.5
+TabICLv2 +1.3±0.4 +1.6±0.6 +1.5±0.7 +1.2±0.9
+TabPFN v2 +1.2±0.6 +1.1±0.4 +1.1±0.5 +0.8±0.5
+TabPFN 2.5 +1.0±0.6 +0.8±0.3 +0.8±0.5 +0.5±0.4
+TabPFN 3.5 +0.8±0.4 +0.7±0.4 +0.7±0.4 +0.6±0.5
+TabICLv2 +2.1±0.6 +2.5±0.8 +2.5±0.7 +2.0±0.9
+TabPFN v2 +2.5±0.6 +2.7±0.7 +2.0±0.6 +1.5±0.6
+TabPFN 2.5 +2.5±0.5 +2.3±0.7 +1.6±0.6 +1.0±0.4
+TabPFN 3.5 +2.3±0.5 +2.4±0.6 +1.8±0.6 +1.4±0.7
+TabICLv2 +1.3±0.5 +1.6±0.7 +1.5±0.7 +1.4±1.0
+TabPFN v2 +1.3±0.5 +1.4±0.6 +1.1±0.5 +0.9±0.5
+TabPFN 2.5 +0.9±0.5 +1.0±0.5 +0.7±0.5 +0.6±0.4
+TabPFN 3.5 +0.8±0.4 +0.9±0.5 +0.7±0.4 +0.6±0.5
+TabICLv2 +1.8±0.6 +2.3±0.8 +2.5±0.9 +1.5±0.7
+TabPFN v2 +2.4±1.0 +3.0±0.8 +2.6±0.7 +1.8±0.7
+TabPFN 2.5 +2.4±1.0 +2.8±0.7 +1.9±0.5 +1.1±0.3
+TabPFN 3.5 +1.9±0.8 +2.8±0.7 +2.0±0.4 +1.3±0.4
+TabICLv2 +0.9±0.4 +1.8±0.6 +2.5±1.1 +1.2±0.7
+TabPFN v2 +0.9±0.5 +1.4±0.8 +1.6±0.7 +1.0±0.4
+TabPFN 2.5 +0.3±0.5 +1.1±0.7 +0.8±0.5 +0.7±0.3
+TabPFN 3.5 +0.1±0.5 +0.9±0.6 +0.9±0.4 +0.7±0.5
+TabICLv2 +1.5±0.4 +2.2±0.7 +2.7±0.8 +2.3±0.9
+TabPFN v2 +1.8±0.7 +2.3±0.8 +1.9±0.6 +1.4±0.5
+TabPFN 2.5 +2.0±0.8 +2.1±0.7 +1.5±0.5 +0.7±0.4
+TabPFN 3.5 +1.8±0.5 +1.9±0.6 +1.6±0.5 +1.4±0.6
+TabICLv2 +1.0±0.3 +1.6±0.7 +2.4±1.1 +1.5±0.8
+TabPFN v2 +0.8±0.6 +0.9±0.4 +0.9±0.4 +0.8±0.4
+TabPFN 2.5 +0.8±0.5 +0.7±0.4 +0.7±0.4 +0.6±0.4
+TabPFN 3.5 +0.7±0.4 +0.6±0.3 +0.6±0.3 +0.8±0.5
+PFN ΔAUROCby labeled rows per class
+Image only, DINOv3
+Image + table, DINOv3
+Image only, SigLIP
+Image + table, SigLIP
+Text only, ELECTRA
+Text + table, ELECTRA
+Text only, E5
+Text + table, E5
+D.3. Column Variances on Every Task
+Figure 9 repeats Figure 3 on every image task. On the principal axes the largest column variance is
+45 times the smallest at the median over tasks, and after one rotation it is 2.8 times.
+26
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+0.1
+1
+10
+Celeb attractiveness Hateful memes CMMD CBIS-DDSM CheXpert CS:GO skins
+0.1
+1
+10
+Flower bouquets Glaucoma HuBMAP Instagram PetFinder (MTB) ZooScan
+0.1
+1
+10
+OASIS Pinterest HAM10000 Hearthstone Minecraft PAD-UFES-20 (MTB)
+0 0.5 1
+0.1
+1
+10
+Pokémon
+0 0.5 1
+Reddit memes
+0 0.5 1
+CBIS calc. (MM)
+0 0.5 1
+CBIS mass (MM)
+0 0.5 1
+PAD-UFES-20 (MM)
+0 0.5 1
+PetFinder (MM)
+Principal axes (CoMET) After RoFE’s first rotation Median over the 30 labeled sets of each task, band 10th–90th percentile
+Relative column position, columns in decreasing order of variance
+Column variance / its mean
+Figure 9 | Column variances on every image task.The 30 labeled sets of each task with ten labeled
+rows per class (DINOv3 and SigLIP, five folds, three draws), in the order of Table 5; MTB: MulTaBench,
+MM: MultiModalPFN.
+D.4. Other Heads
+Tables 8 and 9 add three heads with the settings of Zhang et al. (2026), on the inputs of the linear
+probe (Appendix C), standardized on the labeled rows:
+•five nearest neighbors with cosine distance, weighted by distance;
+• a linear support vector machine with𝐶= 1and Platt scaling, its solver stopped after106 itera-
+tions; and
+•a perceptron with hidden layers of 100 and 50 units, trained for at most 2000 iterations.
+On the image and the text tasks, the linear probe is the strongest of them.
+27
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 8|Other heads on the image tasks. Mean over the 24 tasks. Bold: best in each block.
+10 25 50 100
+𝑘-NN 66.9 69.6 71.5 72.9
+Linear SVM 66.2 72.9 75.5 77.2
+MLP 68.3 72.7 75.1 77.2
+Linear probe 70.1 74.0 76.3 78.2
+CoMET 68.0 72.0 75.2 78.3
+RoFE 70.1 74.8 77.9 80.2
+𝑘-NN 67.7 70.5 72.3 73.7
+Linear SVM 67.1 74.4 77.2 79.4
+MLP 68.9 73.4 76.2 78.5
+Linear probe 71.2 75.3 77.8 80.0
+CoMET 73.9 78.2 80.9 83.5
+RoFE 75.2 79.7 82.4 84.7
+𝑘-NN 69.7 72.5 74.5 76.0
+Linear SVM 70.1 75.4 78.3 80.0
+MLP 71.3 75.6 78.4 80.4
+Linear probe 72.9 76.7 79.2 80.9
+CoMET 71.0 75.1 78.3 80.9
+RoFE 73.1 77.6 80.8 82.9
+𝑘-NN 70.0 73.0 75.0 76.5
+Linear SVM 70.7 76.4 79.6 81.6
+MLP 71.9 76.1 79.2 81.3
+Linear probe 73.5 77.5 80.2 82.2
+CoMET 75.7 80.0 82.7 84.8
+RoFE 77.0 81.5 84.2 86.2
+Head
+AUROC(↑)
+by labeled rows per class
+Image only, DINOv3
+Image + table, DINOv3
+Image only, SigLIP
+Image + table, SigLIP
+28
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 9|Other heads on the text tasks. Mean over the 20 tasks. Bold: best in each block.
+10 25 50 100
+𝑘-NN 61.3 63.3 65.0 66.3
+Linear SVM 61.2 67.0 70.4 72.6
+MLP 62.7 66.6 69.7 72.1
+Linear probe 64.2 68.1 71.0 73.5
+CoMET 62.8 66.7 69.7 73.3
+RoFE 64.5 68.9 72.2 74.8
+𝑘-NN 62.0 64.1 65.8 67.2
+Linear SVM 62.2 69.3 73.0 75.7
+MLP 63.5 67.9 71.2 74.1
+Linear probe 65.5 70.0 73.4 76.3
+CoMET 71.5 75.0 77.3 80.7
+RoFE 72.4 76.8 79.8 81.8
+𝑘-NN 66.8 69.1 70.9 72.5
+Linear SVM 65.8 71.4 73.5 75.0
+MLP 67.2 70.7 73.3 75.3
+Linear probe 69.3 72.1 74.2 75.9
+CoMET 67.4 70.5 73.0 75.7
+RoFE 68.9 72.7 75.8 78.0
+𝑘-NN 67.4 69.7 71.4 73.1
+Linear SVM 66.8 72.8 75.2 77.2
+MLP 67.8 71.5 74.2 76.5
+Linear probe 70.3 73.3 75.8 77.8
+CoMET 74.2 77.4 79.5 82.1
+RoFE 75.2 79.0 81.9 83.6
+Head
+AUROC(↑)
+by labeled rows per class
+Text only, ELECTRA
+Text + table, ELECTRA
+Text only, E5
+Text + table, E5
+29
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+D.5. Trained Baselines
+MultiModalPFN (Kim et al., 2026) fine-tunes TabPFN v2 on the labeled rows together with learned
+projectors for the image embedding. We run the authors’ code and model with DINOv3 on the 24
+image tasks (SigLIP’s 1152 dimensions would need a change of the authors’ model). Each task uses
+one of the authors’ 39 configurations, the one their grid selects on the whole pool by test accuracy,
+and with fewer labels the same configuration is fine-tuned on the labeled rows. The runs with the
+image alone use the authors’ code path without table columns. CatBoost (Prokhorenkova et al., 2018)
+follows MulTaBench’s baseline (Arazi et al., 2026): 2000 iterations with early stopping on 10% of
+the labeled rows, the table’s categorical columns handled natively, and each embedding reduced
+to 30 principal components, image embeddings standardized first. With few labels the PCA keeps
+min(30, 𝑛train − 1) components and the validation part holds at least one row per class. Both baselines
+use the labeled and query rows of the RoFE runs. On the text tasks CatBoost is the only trained
+baseline. ConTextTab (Spinaci et al., 2025) and TabSTAR (Arazi et al., 2025) encode the text cells
+inside a model of their own and lie outside the interface studied here.
+Tables 10 and 11 give the results. RoFE outperforms MultiModalPFN at every number of labels, by 2.1
+to 3.7 points with the table and 3.7 to 9.6 with the image alone. It also outperforms CatBoost with
+every encoder and setting, by 1.6 to 5.2. Every 95% interval lies above zero. CatBoost underperforms
+CoMET throughout, and with the table MultiModalPFN is within two points of the linear probe
+(Table 1). Refitting CatBoost on all labeled rows, with the number of trees and the learning rate of
+the early-stopped fit, raises it by 0.0 to +0.8 points, and RoFE still outperforms it, by +1.5 to +5.1
+points, every 95% interval above zero.
+The authors’ fine-tuning keeps the checkpoint with the lowest loss on a fifth of the labeled rows.
+Choosing the configuration by this loss as well (Table 12, 10 to 100 labels per class) lowers Multi-
+ModalPFN by 0.1 to 1.6 points with the table and raises it by 1.2 to 2.5 with the image alone. RoFE
+still outperforms it, by 3.5 to 4.5 and 5.9 to 7.0 points. Even the best of the 39 configurations for
+each task and number of labels, chosen by its test AUROC, underperforms RoFE, by 1.7 to 2.5 points
+with the table and 4.9 to 6.1 with the image alone. In both cases every 95% interval lies above zero.
+30
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 10| Trained baselines on the image tasks. Mean over the 24 tasks; MultiModalPFN runs with
+DINOv3 only. Bold: best in each block.Δ X: RoFE− X, with the half-width of the 95% interval over
+tasks.
+10 25 50 100 250 500 All
+MultiModalPFN 60.6 65.7 68.7 73.0 77.6 79.8 80.6
+CatBoost 65.0 70.4 73.8 76.1 79.2 80.6 80.7
+CoMET 68.0 72.0 75.2 78.3 82.0 83.3 84.3
+RoFE 70.1 74.8 77.9 80.2 82.8 83.8 84.3
+ΔMultiModalPFN +9.6±2.2 +9.1±2.3 +9.2±2.4 +7.2±1.7 +5.2±1.4 +4.0±1.2 +3.7±1.0
+ΔCatBoost +5.1±1.2 +4.4±0.8 +4.1±0.7 +4.1±0.7 +3.6±0.7 +3.2±0.6 +3.6±0.8
+MultiModalPFN 72.3 76.0 78.8 81.4 84.4 85.5 86.5
+CatBoost 71.2 76.4 79.6 81.9 85.2 86.0 86.2
+CoMET 73.9 78.2 80.9 83.5 86.8 88.0 89.0
+RoFE 75.2 79.7 82.4 84.7 87.1 87.8 88.6
+ΔMultiModalPFN +2.9±1.4 +3.7±1.2 +3.6±1.2 +3.3±1.2 +2.7±1.1 +2.3±1.2 +2.1±1.3
+ΔCatBoost +4.0±1.1 +3.3±1.0 +2.8±0.8 +2.8±0.8 +1.9±0.8 +1.8±0.6 +2.4±0.8
+CatBoost 68.8 73.2 76.5 78.9 82.2 83.4 83.3
+CoMET 71.0 75.1 78.3 80.9 84.7 86.1 86.6
+RoFE 73.1 77.6 80.8 82.9 85.5 86.4 86.6
+ΔCatBoost +4.3±1.0 +4.4±1.0 +4.2±0.8 +4.0±0.9 +3.3±0.9 +3.0±0.8 +3.3±0.9
+CatBoost 73.2 78.2 81.4 83.7 86.7 87.4 87.6
+CoMET 75.7 80.0 82.7 84.8 88.2 89.3 90.0
+RoFE 77.0 81.5 84.2 86.2 88.5 89.1 89.5
+ΔCatBoost +3.8±1.0 +3.3±0.9 +2.8±0.8 +2.5±0.7 +1.8±0.5 +1.6±0.6 +1.9±0.5
+Method AUROC(↑) by labeled rows per class
+Image only, DINOv3
+Image + table, DINOv3
+Image only, SigLIP
+Image + table, SigLIP
+31
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 11|Trained baselines on the text tasks. Mean over the 20 tasks, as in Table 10.
+10 25 50 100 250 500 All
+CatBoost 60.4 63.8 67.2 69.7 72.1 73.9 76.0
+CoMET 62.8 66.7 69.7 73.3 76.5 78.7 81.3
+RoFE 64.5 68.9 72.2 74.8 77.1 78.6 81.1
+ΔCatBoost +4.2±1.0 +5.2±1.2 +5.0±1.1 +5.1±0.8 +5.0±0.9 +4.7±1.0 +5.2±0.9
+CatBoost 69.8 73.5 76.6 78.9 81.0 82.4 83.9
+CoMET 71.5 75.0 77.3 80.7 83.7 85.1 86.8
+RoFE 72.4 76.8 79.8 81.8 84.0 85.1 86.6
+ΔCatBoost +2.6±0.5 +3.3±1.0 +3.2±0.8 +2.9±0.8 +3.0±0.8 +2.7±0.8 +2.7±0.8
+CatBoost 64.8 68.8 72.2 74.5 77.0 78.4 79.8
+CoMET 67.4 70.5 73.0 75.7 79.0 81.0 83.5
+RoFE 68.9 72.7 75.8 78.0 79.8 81.3 83.4
+ΔCatBoost +4.0±1.1 +3.9±1.0 +3.6±0.8 +3.5±0.8 +2.8±0.7 +2.9±0.8 +3.7±0.9
+CatBoost 72.4 76.5 79.5 81.3 83.5 84.6 85.6
+CoMET 74.2 77.4 79.5 82.1 84.9 86.4 88.0
+RoFE 75.2 79.0 81.9 83.6 85.3 86.5 87.8
+ΔCatBoost +2.8±1.1 +2.5±0.9 +2.4±0.6 +2.3±0.6 +1.8±0.5 +1.8±0.5 +2.2±0.7
+Method AUROC(↑) by labeled rows per class
+Text only, ELECTRA
+Text + table, ELECTRA
+Text only, E5
+Text + table, E5
+Table 12| MultiModalPFN with three choices of its configuration among the authors’ 39, with DINOv3.
+Mean over the 24 image tasks. Authors: chosen on the whole pool by test accuracy, as in Table 10.
+Val. loss: lowest validation loss of the fine-tuning on each set of labeled rows. Best per task: highest
+test AUROC for each task and number of labels. Bold: best in each block.Δ X: RoFE− X, with the
+half-width of the 95% interval over tasks.
+10 25 50 100
+MultiModalPFN (authors) 60.6 65.7 68.7 73.0
+MultiModalPFN (val. loss) 63.1 67.9 71.0 74.2
+MultiModalPFN (best per task) 64.1 68.7 72.0 75.3
+RoFE 70.1 74.8 77.9 80.2
+Δval. loss +7.0±1.9 +6.8±1.9 +6.9±1.6 +5.9±1.4
+Δbest per task +6.1±2.0 +6.0±1.9 +5.9±1.7 +4.9±1.5
+MultiModalPFN (authors) 72.3 76.0 78.8 81.4
+MultiModalPFN (val. loss) 70.7 75.6 78.8 81.1
+MultiModalPFN (best per task) 73.5 77.5 80.2 82.2
+RoFE 75.2 79.7 82.4 84.7
+Δval. loss +4.5±1.3 +4.1±1.2 +3.7±1.0 +3.5±1.1
+Δbest per task +1.7±1.5 +2.2±1.3 +2.3±1.2 +2.5±1.1
+Method AUROC(↑) by labeled rows per class
+Image only, DINOv3
+Image + table, DINOv3
+32
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+D.6. PCA on Standardized Dimensions
+A variant of the interface standardizes each embedding dimension on the labeled rows, fits a PCA
+with 𝑑 components (here𝑑 is a number of components, not a column variance𝑑 𝑗), and passes the
+scores to TabPFN 2.5 or to a classical head (Zhang et al., 2026). We follow their settings with𝑑
+among 8, 16, 32, 48, 64, 96 and all components, and with TabPFN 2.5, TabPFN 3.5 and six heads
+(𝑘-nearest neighbors, logistic regression, a linear support vector machine, a perceptron, a random
+forest and XGBoost).
+At each number of labels, Table 13 gives three choices: the𝑑 with the highest mean AUROC over the
+tasks with TabPFN 2.5, the PFN or head and𝑑 with the highest mean, and each task’s highest value
+over all of them. The table sets them against CoMET with TabPFN 2.5 and RoFE with three PFNs.
+The best 𝑑 with TabPFN 2.5 is 16 at ten labels per class and 48 or 64 at 100. The best PFN or head is
+TabPFN 3.5 with 16 to 48 components, except logistic regression on all components with DINOv3
+and the image alone at ten labels per class.
+With TabPFN 2.5 on both sides and the image alone, RoFE outperforms the best fixed𝑑 at every
+number of labels from 10 to 100 per class with both encoders, by +0.5 to +1.6 points. RoFE with
+TabPFN 3.5 is at least as high as all three choices, the best per task included. With the table and the
+same PFN, RoFE is higher at ten labels per class. From 25, a PCA on 32 to 64 standardized dimensions
+is comparable to it and slightly higher in one case (TabPFN 3.5, SigLIP, 100 labels per class; 95%
+interval of the difference−0.39 to−0.03), since with the table the rotation gains less (Appendix D.9).
+On the 20 text tasks (Table 14), RoFE with TabPFN 2.5 outperforms the best fixed𝑑 with the text
+alone by +0.7 to +1.7 points, and the two are comparable only with E5 at 100 labels per class. RoFE
+with TabPFN 3.5 is comparable to the best per task (difference−0.2 to +0.2 points). With the table,
+a PCA on standardized dimensions is comparable to RoFE already at ten labels per class and slightly
+higher in one case (TabPFN 2.5, E5, 100 labels per class; 95% interval of the difference−0.83 to
+−0.03).
+33
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 13| PCA on standardized dimensions. Mean over the 24 image tasks. Bold: best in each block.
+Δ best fixed𝑑: RoFE with TabPFN 2.5− the best fixed𝑑; Δ best PFN or head: RoFE with TabPFN 3.5
+−the best PFN or head and𝑑;±the half-width of the 95% bootstrap interval over tasks.
+10 25 50 100
+CoMET, TabPFN 2.5 68.1 73.0 75.9 78.5
+Best fixed𝑑, TabPFN 2.5 69.1 73.8 76.7 78.8
+Best PFN or head and𝑑 69.6 74.6 77.7 79.9
+Best per task 70.8 75.2 78.1 80.2
+RoFE, TabPFN 2.5 70.7 75.1 77.6 79.4
+RoFE, TabICLv2 70.1 74.8 77.9 80.2
+RoFE, TabPFN 3.5 71.1 75.6 78.2 80.3
+Δbest fixed𝑑 +1.6±0.4 +1.3±0.4 +0.8±0.5 +0.6±0.5
+Δbest PFN or head +1.6±0.8 +1.0±0.4 +0.5±0.4 +0.4±0.3
+CoMET, TabPFN 2.5 74.9 79.4 81.6 83.6
+Best fixed𝑑, TabPFN 2.5 75.6 80.0 82.5 84.4
+Best PFN or head and𝑑 76.5 81.2 83.5 85.4
+Best per task 77.0 81.5 83.8 85.6
+RoFE, TabPFN 2.5 76.0 80.2 82.4 84.1
+RoFE, TabICLv2 75.2 79.7 82.4 84.7
+RoFE, TabPFN 3.5 76.9 81.1 83.2 85.2
+Δbest fixed𝑑 +0.4±0.4 +0.2±0.3 −0.1±0.5 −0.3±0.5
+Δbest PFN or head +0.4±0.3 −0.1±0.3 −0.3±0.5 −0.2±0.4
+CoMET, TabPFN 2.5 71.1 75.6 78.8 81.2
+Best fixed𝑑, TabPFN 2.5 72.4 76.7 79.6 81.7
+Best PFN or head and𝑑 72.4 77.4 80.5 82.7
+Best per task 73.7 78.1 80.8 83.0
+RoFE, TabPFN 2.5 73.6 77.9 80.4 82.2
+RoFE, TabICLv2 73.1 77.6 80.8 82.9
+RoFE, TabPFN 3.5 74.0 78.3 81.0 83.0
+Δbest fixed𝑑 +1.3±0.3 +1.3±0.5 +0.9±0.4 +0.5±0.4
+Δbest PFN or head +1.5±0.5 +1.0±0.4 +0.5±0.3 +0.3±0.2
+CoMET, TabPFN 2.5 76.8 81.0 83.4 85.1
+Best fixed𝑑, TabPFN 2.5 77.3 81.6 84.1 85.9
+Best PFN or head and𝑑 78.1 82.7 84.9 86.8
+Best per task 78.6 82.9 85.1 86.9
+RoFE, TabPFN 2.5 77.8 82.0 84.1 85.7
+RoFE, TabICLv2 77.0 81.5 84.2 86.2
+RoFE, TabPFN 3.5 78.5 82.6 84.7 86.6
+Δbest fixed𝑑 +0.5±0.4 +0.3±0.4 −0.1±0.3 −0.2±0.3
+Δbest PFN or head +0.4±0.3 −0.1±0.4 −0.2±0.3 −0.2±0.2
+Method AUROC(↑) by labeled rows per class
+Image only, DINOv3
+Image + table, DINOv3
+Image only, SigLIP
+Image + table, SigLIP
+34
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 14| PCA on standardized dimensions on the text tasks. Mean over the 20 text tasks. Rows, bold
+andΔas in Table 13.
+10 25 50 100
+CoMET, TabPFN 2.5 62.0 66.5 70.5 73.6
+Best fixed𝑑, TabPFN 2.5 63.4 67.7 70.6 73.6
+Best PFN or head and𝑑 64.1 68.5 71.7 74.5
+Best per task 64.8 69.1 72.3 74.8
+RoFE, TabPFN 2.5 64.4 69.2 72.3 74.7
+RoFE, TabICLv2 64.5 68.9 72.2 74.8
+RoFE, TabPFN 3.5 64.6 69.3 72.4 74.8
+Δbest fixed𝑑 +1.0±0.5 +1.5±0.5 +1.7±0.6 +1.1±0.3
+Δbest PFN or head +0.5±0.7 +0.8±0.3 +0.8±0.3 +0.4±0.2
+CoMET, TabPFN 2.5 72.3 75.9 78.9 80.9
+Best fixed𝑑, TabPFN 2.5 73.0 76.7 79.4 81.6
+Best PFN or head and𝑑 73.6 77.5 80.0 82.1
+Best per task 74.2 78.0 80.4 82.3
+RoFE, TabPFN 2.5 72.6 76.9 79.7 81.6
+RoFE, TabICLv2 72.4 76.8 79.8 81.8
+RoFE, TabPFN 3.5 73.3 77.5 80.2 82.0
+Δbest fixed𝑑 −0.4±0.7 +0.2±0.7 +0.3±0.8 0.0±0.4
+Δbest PFN or head −0.3±0.6 0.0±0.5 +0.1±0.4 −0.1±0.3
+CoMET, TabPFN 2.5 67.4 70.9 73.8 76.3
+Best fixed𝑑, TabPFN 2.5 68.3 72.0 74.7 76.8
+Best PFN or head and𝑑 68.8 72.6 75.5 77.7
+Best per task 69.6 73.2 75.8 77.9
+RoFE, TabPFN 2.5 69.4 73.0 75.3 77.1
+RoFE, TabICLv2 68.9 72.7 75.8 78.0
+RoFE, TabPFN 3.5 69.6 73.4 75.9 77.9
+Δbest fixed𝑑 +1.1±0.4 +1.0±0.4 +0.7±0.4 +0.2±0.4
+Δbest PFN or head +0.8±0.6 +0.8±0.3 +0.5±0.3 +0.2±0.2
+CoMET, TabPFN 2.5 75.3 78.8 80.9 82.4
+Best fixed𝑑, TabPFN 2.5 75.8 79.4 81.8 83.4
+Best PFN or head and𝑑 76.3 80.1 82.2 83.9
+Best per task 77.1 80.5 82.5 84.0
+RoFE, TabPFN 2.5 76.0 79.5 81.7 83.0
+RoFE, TabICLv2 75.2 79.0 81.9 83.6
+RoFE, TabPFN 3.5 76.5 80.1 82.2 83.6
+Δbest fixed𝑑 +0.2±0.4 +0.1±0.3 −0.1±0.3 −0.4±0.4
+Δbest PFN or head +0.2±0.3 0.0±0.3 −0.1±0.3 −0.3±0.3
+Method AUROC(↑) by labeled rows per class
+Text only, ELECTRA
+Text + table, ELECTRA
+Text only, E5
+Text + table, E5
+35
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+D.7. Number of Rotations
+Table 15 compares 1, 2, 4, 8 and 16 rotations with TabICLv2. One rotation underperforms four with
+the image alone (DINOv3; difference−0.4 to−0.3 points) and with the table (−0.4 to−0.2). On the
+text tasks with the text alone, the difference is−0.6 to−0.3 (ELECTRA and E5, one and four rotations
+in the same runs). Eight or sixteen rotations add +0.1 points. RoFE therefore uses four. With TabPFN
+v2 the four rotations carry a larger share of the gain: with the image alone and DINOv3, one rotation
+gains +0.7 to +1.7 points over CoMET and four gain +1.5 to +2.8 (Table 16).
+Table 15 | Number of rotations, 24 image tasks.Δ: the given number of rotations− four, ± the
+half-width of its 95% bootstrap interval over tasks.
+10 25 50 100
+1 rotation −0.4±0.1 −0.4±0.1 −0.3±0.1 −0.3±0.1
+8 rotations +0.1±0.0 +0.1±0.0 +0.1±0.0 +0.1±0.0
+16 rotations +0.1±0.1 +0.1±0.0 +0.1±0.0 +0.1±0.0
+1 rotation −0.4±0.1 −0.4±0.1 −0.2±0.1 −0.2±0.1
+8 rotations +0.1±0.1 +0.1±0.0 +0.1±0.0 0.0±0.0
+16 rotations +0.1±0.1 +0.1±0.0 +0.1±0.0 +0.1±0.0
+1 rotation −0.3±0.1 −0.3±0.1 −0.3±0.1 −0.3±0.1
+8 rotations 0.0±0.0 +0.1±0.0 0.0±0.0 +0.1±0.0
+16 rotations 0.0±0.1 +0.1±0.1 0.0±0.1 +0.1±0.0
+1 rotation −0.4±0.1 −0.4±0.1 −0.2±0.1 −0.2±0.1
+8 rotations 0.0±0.0 +0.1±0.0 +0.1±0.0 +0.1±0.0
+16 rotations +0.1±0.0 +0.1±0.1 +0.1±0.0 +0.1±0.0
+Rotations ΔAUROCby labeled rows per class
+Image only, DINOv3
+Image + table, DINOv3
+Image only, SigLIP
+Image + table, SigLIP
+D.8. Dense Rotation and Standardization
+Table 16 gives the numbers behind Figure 4.
+• The strong directions are the first𝑘 principal directions, with𝑘 the Gavish–Donoho rank (Gavish
+and Donoho, 2014) of the labeled rows, and the weak directions are the other𝑤−𝑘.
+• The Hadamard transform pads the scores with zero columns to𝑚= 2⌈log2 𝑤⌉ and multiplies them by
+the normalized Sylvester–Hadamard matrix of order𝑚. The PFN thus receives𝑚 columns. These
+span the same𝑤 directions, and𝑚≤ 256since 𝑤≤ 256. With both PFNs the Hadamard transform
+is within 0.4 points of one random rotation, which keeps𝑤columns.
+• The Givens rotations equalize the column variances in at most𝑤− 1steps: each step rotates the
+two columns that are not yet fixed and have the largest and the smallest variance, so that the first
+reaches the mean variance.
+•The first row runs the PFN with four random states on the principal axes, as many runs as RoFE.
+Table 17 repeats Table 3 with TabPFN v2, whose network standardizes each column on the labeled
+rows. Every ensemble member runs without TabPFN’s column transforms and SVD features, which
+remove the column scales themselves. With the principal axes the global scale changes the score by
+−0.6 to +0.5 points, and at the same global scale rotated axes outperform principal axes by +0.9
+36
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 16| Change of basis, the numbers behind Figure 4, 24 image tasks. Strong and weak directions
+are those of Proposition 4.3, and column variances are those of the labeled rows after the change of
+basis. Δ: each change of basis− CoMET with the same PFN,± the half-width of its 95% bootstrap
+interval over tasks. Bold: largest gain in each block. The RoFE rows of TabPFN v2 are those of Table 7.
+10 25 50 100
+No rotation, four PFN seeds averaged ✗ unequal +0.1±0.1 +0.2±0.1 +0.2±0.1 +0.1±0.0
+Rotation within the strong directions ✗ unequal +0.3±0.2 +1.1±0.5 +1.4±0.5 +1.0±0.4
+Rotation within the weak directions ✗ unequal +0.6±0.3 +1.1±0.5 +1.0±0.4 +0.7±0.3
+Givens rotations (sparse) ✓ equal +1.5±0.5 +2.0±0.9 +1.1±0.6 +0.6±0.6
+Hadamard transform (dense) ✓ equal +1.9±0.6 +2.5±0.9 +2.4±0.7 +1.5±0.7
+One random rotation ✓ near equal +1.7±0.5 +2.4±0.9 +2.4±0.7 +1.6±0.7
+RoFE: four random rotations averaged ✓ near equal +2.1±0.5 +2.8±0.9 +2.7±0.7 +1.9±0.7
+No rotation, four PFN seeds averaged ✗ unequal +0.1±0.1 +0.2±0.1 +0.1±0.1 +0.1±0.1
+Rotation within the strong directions ✗ unequal +0.2±0.3 +1.1±0.5 +1.1±0.5 +1.0±0.5
+Rotation within the weak directions ✗ unequal +0.4±0.3 +0.8±0.3 +0.8±0.4 +0.6±0.4
+Givens rotations (sparse) ✓ equal +1.5±0.7 +1.7±0.9 +1.2±0.6 +1.0±0.8
+Hadamard transform (dense) ✓ equal +1.9±0.7 +2.3±0.8 +2.1±0.7 +1.7±0.8
+One random rotation ✓ near equal +1.8±0.6 +2.2±0.8 +2.2±0.7 +1.7±0.8
+RoFE: four random rotations averaged ✓ near equal +2.1±0.6 +2.5±0.8 +2.5±0.7 +2.0±0.9
+No rotation, four PFN seeds averaged ✗ unequal +0.3±0.1 +0.3±0.2 +0.4±0.2 +0.3±0.1
+Rotation within the strong directions ✗ unequal +0.5±0.4 +0.7±0.4 +0.5±0.3 +0.5±0.3
+Rotation within the weak directions ✗ unequal +0.5±0.3 +0.3±0.2 +0.4±0.3 +0.4±0.2
+Givens rotations (sparse) ✓ equal +1.2±0.4 +0.9±0.5 +0.5±0.5 +0.2±0.5
+Hadamard transform (dense) ✓ equal +1.5±0.4 +1.1±0.5 +0.8±0.5 +0.6±0.5
+One random rotation ✓ near equal +1.7±0.5 +1.2±0.5 +1.1±0.6 +0.7±0.5
+RoFE: four random rotations averaged ✓ near equal +2.8±0.6 +2.4±0.5 +2.0±0.6 +1.5±0.6
+No rotation, four PFN seeds averaged ✗ unequal +0.2±0.1 +0.3±0.2 +0.4±0.2 +0.3±0.1
+Rotation within the strong directions ✗ unequal +0.6±0.5 +0.9±0.5 +0.5±0.3 +0.5±0.2
+Rotation within the weak directions ✗ unequal +0.2±0.2 +0.3±0.3 +0.3±0.2 +0.2±0.2
+Givens rotations (sparse) ✓ equal +1.1±0.5 +1.3±0.6 +0.6±0.5 +0.3±0.4
+Hadamard transform (dense) ✓ equal +1.6±0.5 +1.4±0.5 +0.9±0.5 +0.6±0.4
+One random rotation ✓ near equal +1.6±0.5 +1.8±0.7 +1.2±0.6 +0.7±0.4
+RoFE: four random rotations averaged ✓ near equal +2.5±0.6 +2.7±0.7 +2.0±0.6 +1.5±0.6
+Change of basis Mixes strong
+and weak
+Column
+variances
+ΔAUROCby labeled rows per class
+TabICLv2, image only, DINOv3
+TabICLv2, image only, SigLIP
+TabPFN v2, image only, DINOv3
+TabPFN v2, image only, SigLIP
+to +1.6 points. TabPFN therefore also uses the spectrum mainly through the correlations between
+columns.
+37
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 17| Per-column scaling and global scaling with TabPFN v2. Mean over the 24 image tasks,
+embedding alone, every member without a column transform, SVD features or fingerprint column.
+Rotated: one random rotation. Standardized: TabPFN’s per-column scaling; otherwise one global
+scale sets the mean column variance of the labeled rows to one.
+10 25 50 100
+– – 68.4 72.3 75.0 77.4
+– ✓ 67.9 72.5 75.2 77.7
+✓ – 69.4 73.6 76.4 78.3
+✓ ✓ 69.4 73.6 76.4 78.3
+– – 71.3 75.1 78.0 80.0
+– ✓ 70.9 75.1 78.1 80.5
+✓ – 72.4 76.7 79.2 81.2
+✓ ✓ 72.3 76.7 79.2 81.2
+Rotated Standardized
+AUROC(↑)
+by labeled rows per class
+Image only, DINOv3
+Image only, SigLIP
+D.9. Fewer PCA Columns
+Table 18 gives CoMET, at each number of labels, encoder and setting, the number of columns
+with the highest mean AUROC over the tasks, among 8, 16, 32, 64,√𝑛 and the Gavish–Donoho
+threshold (Gavish and Donoho, 2014). It also gives the two rules that need no choice,√𝑛 and the
+Gavish–Donoho threshold, on their own. Fewer columns help CoMET by +1.4 to +2.2 points from
+25 labels per class (DINOv3, image alone). With the image alone RoFE still outperforms CoMET with
+its best number of columns, by +0.5 to +0.7 points, and with either rule on its own, by +0.5 to
++3.6 points. With the table and from 25 labels per class, RoFE and CoMET are comparable, whether
+CoMET keeps its best number of columns or follows either rule. CoMET with the Gavish–Donoho
+threshold, its best choice there, is slightly higher in one case (DINOv3, 50 labels per class; 95%
+interval of RoFE− CoMET −1.14 to −0.01). Fewer columns help CoMET about as much with the
+table (+1.5 to +2.1 points), but the rotation helps it less: RoFE− CoMET is +1.2 to +1.6 points
+with the table, against +1.9 to +2.8 with the image alone (Table 1). With the table the two gains are
+therefore about equal. The text tasks follow the same pattern (Table 19): with the text alone RoFE
+outperforms CoMET with its best number of columns, by +0.3 to +1.2 points, and with the table the
+two are comparable at every number of labels from 10 to 100 per class.
+Table 20 rotates fewer columns. The gain shrinks with the number of columns, since the dropped
+directions are mostly weak ones and fewer remain whose share the rotation lowers (Proposition 4.3),
+and with the image alone it stays positive at every width. With TabICLv2 and the PCA cut to 32
+columns, one rotation adds +0.2 to +0.7 points, against +1.6 to +2.4 withmin(𝑛− 1, 256) columns
+(DINOv3). With TabPFN 2.5 on standardized dimensions (Appendix D.6), four rotations add +0.1
+to +0.8 points with𝑑= 8and +1.0 to +2.7 with𝑑= 96. With the table and 32 columns, the gain
+is within 0.1 of zero from 25 labels per class. With four rotations, a PCA cut to 32 columns or to
+the Gavish–Donoho rank gains +0.3 to +1.0 points with the image alone and 0.0 to +0.5 with the
+table. With the table, a 32-column PCA with four rotations outperforms RoFE by 0.2 to 0.7 points
+from 10 to 100 labels per class, as does a Gavish–Donoho PCA with four rotations from 25 labels per
+class. On the text tasks, one rotation adds +0.1 to +0.4 points on 32 columns and +1.0 to +2.0 on
+min(𝑛− 1, 256) columns (ELECTRA, text alone), and with the table and 32 columns it is again within
+0.1 of zero from 25 labels per class.
+38
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 18| CoMET with fewer PCA columns, 24 image tasks, with its best number of columns at each
+number of labels and with the√𝑛 and Gavish–Donoho rules.Δ: the first minus the second,± the
+half-width of its 95% bootstrap interval over tasks.
+10 25 50 100
+CoMET, best columns vs. all +1.4±0.8 +2.2±1.2 +2.0±0.7 +1.4±0.6
+RoFE vs. CoMET, best columns +0.7±0.5 +0.6±0.5 +0.6±0.3 +0.5±0.2
+RoFE vs. CoMET,√𝑛columns +3.6±1.4 +2.1±0.9 +1.7±0.7 +1.4±0.4
+RoFE vs. CoMET, Gavish–Donoho+3.1±1.7 +1.0±0.8 +0.7±0.4 +0.5±0.2
+CoMET, best columns vs. all +1.2±0.7 +2.1±0.9 +2.1±0.8 +1.5±1.1
+RoFE vs. CoMET, best columns +0.1±0.5 −0.5±0.7 −0.5±0.6 −0.3±0.5
+RoFE vs. CoMET,√𝑛columns +0.6±0.7 −0.1±0.8 −0.3±0.7 −0.2±0.6
+RoFE vs. CoMET, Gavish–Donoho+0.3±0.8 −0.5±0.7 −0.5±0.6 −0.3±0.5
+CoMET, best columns vs. all +1.4±0.9 +1.9±1.1 +1.9±0.7 +1.6±0.7
+RoFE vs. CoMET, best columns +0.7±0.5 +0.6±0.4 +0.6±0.4 +0.5±0.3
+RoFE vs. CoMET,√𝑛columns +3.4±1.3 +2.2±1.1 +1.9±0.9 +1.5±0.8
+RoFE vs. CoMET, Gavish–Donoho+2.6±1.4 +1.1±0.9 +0.7±0.4 +0.5±0.2
+CoMET, best columns vs. all +1.2±0.8 +1.7±0.8 +1.7±0.8 +1.6±1.0
+RoFE vs. CoMET, best columns +0.1±0.4 −0.1±0.4 −0.2±0.4 −0.2±0.2
+RoFE vs. CoMET,√𝑛columns +1.1±0.6 +0.2±0.6 +0.2±0.5 +0.1±0.3
+RoFE vs. CoMET, Gavish–Donoho+0.5±0.6 −0.1±0.5 −0.2±0.4 −0.1±0.2
+Comparison ΔAUROCby labeled rows per class
+Image only, DINOv3
+Image + table, DINOv3
+Image only, SigLIP
+Image + table, SigLIP
+Table 19|CoMET with fewer PCA columns on the 20 text tasks, as in Table 18.
+10 25 50 100
+CoMET, best columns vs. all +0.6±0.5 +1.7±0.9 +2.0±1.1 +1.1±0.5
+RoFE vs. CoMET, best columns +1.2±0.3 +0.6±0.3 +0.5±0.3 +0.3±0.4
+RoFE vs. CoMET,√𝑛columns +4.6±1.4 +4.1±1.4 +3.2±1.0 +2.7±0.9
+RoFE vs. CoMET, Gavish–Donoho+3.4±1.3 +1.9±1.2 +0.8±0.5 +0.3±0.4
+CoMET, best columns vs. all +0.7±0.4 +1.7±1.0 +2.6±1.3 +1.3±0.6
+RoFE vs. CoMET, best columns +0.2±0.3 +0.1±0.6 −0.1±0.4 −0.1±0.2
+RoFE vs. CoMET,√𝑛columns +1.2±1.0 +1.0±1.3 +0.7±0.9 +0.8±0.6
+RoFE vs. CoMET, Gavish–Donoho+0.9±0.9 +0.4±1.1 −0.1±0.4 −0.1±0.2
+CoMET, best columns vs. all +0.8±0.6 +1.7±1.0 +2.4±0.9 +1.8±0.9
+RoFE vs. CoMET, best columns +0.7±0.5 +0.5±0.4 +0.4±0.3 +0.4±0.2
+RoFE vs. CoMET,√𝑛columns +3.5±1.7 +2.4±1.4 +1.3±0.6 +1.1±0.3
+RoFE vs. CoMET, Gavish–Donoho+4.5±2.3 +2.1±1.6 +0.8±0.6 +0.5±0.3
+CoMET, best columns vs. all +1.0±0.6 +1.9±1.2 +2.5±1.3 +1.5±0.8
+RoFE vs. CoMET, best columns 0.0±0.5 −0.3±0.8 −0.1±0.3 0.0±0.3
+RoFE vs. CoMET,√𝑛columns +1.2±1.5 +0.3±1.3 +0.1±0.5 +0.1±0.4
+RoFE vs. CoMET, Gavish–Donoho+1.6±1.9 +0.2±1.3 0.0±0.4 0.0±0.4
+Comparison ΔAUROCby labeled rows per class
+Text only, ELECTRA
+Text + table, ELECTRA
+Text only, E5
+Text + table, E5
+39
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 20| The rotation on fewer columns, 24 image and 20 text tasks.Δ: rotated minus principal
+axes, ± the half-width of its 95% bootstrap interval over tasks. TabICLv2: PCA fitted on the labeled
+rows, one rotation unless stated; at ten labels per class 9 of the image tasks have at most 32 principal
+columns, which the 32-column rows rotate in full. TabPFN 2.5: PCA on standardized dimensions
+with𝑑components, at most𝑛−1, four rotations, image tasks only.
+10 25 50 100
+TabICLv2, 32 columns +0.7±0.3 +0.6±0.3 +0.4±0.2 +0.2±0.1
+TabICLv2, 32 columns, four rotations +1.1±0.4 +0.9±0.4 +0.5±0.2 +0.3±0.1
+TabICLv2, Gavish–Donoho, four rotations+0.9±0.5 +0.7±0.3 +0.6±0.2 +0.6±0.1
+TabICLv2,min(𝑛−1,256)columns +1.7±0.5 +2.4±0.9 +2.4±0.7 +1.6±0.7
+TabPFN 2.5,𝑑=8 +0.8±0.2 +0.4±0.2 +0.2±0.1 +0.1±0.1
+TabPFN 2.5,𝑑=16 +1.2±0.3 +0.6±0.2 +0.3±0.1 +0.2±0.1
+TabPFN 2.5,𝑑=32 +1.9±0.4 +1.1±0.3 +0.7±0.2 +0.6±0.2
+TabPFN 2.5,𝑑=48 +2.3±0.5 +1.5±0.4 +0.9±0.3 +0.8±0.3
+TabPFN 2.5,𝑑=64 +2.5±0.6 +1.7±0.5 +1.1±0.4 +0.9±0.3
+TabPFN 2.5,𝑑=96 +2.7±0.6 +1.9±0.5 +1.3±0.5 +1.0±0.4
+TabICLv2, 32 columns +0.4±0.3 0.0±0.3 0.0±0.1 −0.1±0.1
+TabICLv2, 32 columns, four rotations +0.6±0.3 +0.3±0.3 +0.1±0.2 0.0±0.2
+TabICLv2, Gavish–Donoho, four rotations+0.4±0.3 +0.2±0.2 +0.1±0.2 +0.2±0.2
+TabICLv2,min(𝑛−1,256)columns +0.9±0.4 +1.1±0.6 +1.3±0.7 +1.0±0.8
+TabICLv2, 32 columns +0.6±0.3 +0.4±0.2 +0.3±0.2 +0.2±0.1
+TabICLv2, 32 columns, four rotations +0.9±0.4 +0.7±0.4 +0.5±0.2 +0.3±0.2
+TabICLv2, Gavish–Donoho, four rotations+0.8±0.5 +0.8±0.3 +0.7±0.2 +0.6±0.2
+TabICLv2,min(𝑛−1,256)columns +1.8±0.6 +2.2±0.8 +2.2±0.7 +1.7±0.8
+TabPFN 2.5,𝑑=8 +0.5±0.2 +0.5±0.3 +0.3±0.1 +0.3±0.1
+TabPFN 2.5,𝑑=16 +1.0±0.2 +0.7±0.3 +0.4±0.2 +0.3±0.2
+TabPFN 2.5,𝑑=32 +1.7±0.4 +1.2±0.4 +0.8±0.3 +0.5±0.3
+TabPFN 2.5,𝑑=48 +2.0±0.4 +1.5±0.6 +1.0±0.3 +0.6±0.3
+TabPFN 2.5,𝑑=64 +2.2±0.4 +1.6±0.5 +1.1±0.4 +0.8±0.4
+TabPFN 2.5,𝑑=96 +2.4±0.5 +1.8±0.6 +1.3±0.4 +0.8±0.4
+TabICLv2, 32 columns +0.1±0.2 0.0±0.1 0.0±0.2 0.0±0.1
+TabICLv2, 32 columns, four rotations +0.5±0.3 +0.2±0.2 +0.2±0.1 +0.1±0.2
+TabICLv2, Gavish–Donoho, four rotations+0.4±0.2 +0.3±0.1 +0.1±0.1 +0.1±0.2
+TabICLv2,min(𝑛−1,256)columns +0.9±0.6 +1.2±0.7 +1.3±0.7 +1.1±0.9
+TabICLv2, 32 columns +0.4±0.4 +0.1±0.2 +0.2±0.2 +0.1±0.1
+TabICLv2,min(𝑛−1,256)columns +1.3±0.6 +1.8±0.8 +2.0±0.9 +1.0±0.7
+TabICLv2, 32 columns −0.2±0.2 0.0±0.2 0.0±0.2 0.0±0.1
+TabICLv2,min(𝑛−1,256)columns +0.5±0.4 +1.4±0.7 +2.1±1.1 +0.9±0.7
+TabICLv2, 32 columns +0.6±0.3 +0.3±0.2 +0.3±0.2 +0.3±0.2
+TabICLv2,min(𝑛−1,256)columns +0.9±0.5 +1.9±0.7 +2.4±0.8 +2.0±0.9
+TabICLv2, 32 columns +0.1±0.3 0.0±0.2 0.0±0.1 +0.1±0.1
+TabICLv2,min(𝑛−1,256)columns +0.5±0.3 +1.1±0.7 +2.1±1.1 +1.3±0.8
+PFN and columns ΔAUROCby labeled rows per class
+Image only, DINOv3
+Image + table, DINOv3
+Image only, SigLIP
+Image + table, SigLIP
+Text only, ELECTRA
+Text + table, ELECTRA
+Text only, E5
+Text + table, E5
+40
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+D.10. Where the PCA Is Fitted
+Table 21 fits the PCA on the labeled rows, as CoMET and RoFE do, on every row of the fold’s pool
+with the labels unused, or on 100,000 ImageNet training images embedded by the same encoder.
+Each PCA keeps CoMET’s number of columns𝑤=min(𝑛− 1, 256) and runs without and with RoFE’s
+four rotations. On the two MultiModalPFN CBIS tasks, with three images per row, the ImageNet PCA
+projects each view on its own and splits the columns between the views.
+Table 22 keeps 256 columns instead. With the rotation, the pool PCA is then at most 0.4 points above
+RoFE with the image alone and up to 1.3 points below it with the table.
+Tables 23 and 24 repeat the comparison on the text tasks, with the external PCA fitted on the 48,000
+texts of CoMET’s four text classification sets (Appendix D.12), embedded by the same encoder. The
+result is the same as with images, except that at ten labels per class the pool PCA with the rotation is
+slightly below RoFE (difference−0.8 to−0.3 points).
+Table 21| Where the PCA is fitted, with𝑤=min(𝑛− 1, 256) columns as in CoMET. Mean over the 24
+image tasks. Whole pool: every labeled row of the fold, labels unused. Bold: best in each block.
+10 25 50 100
+Labeled rows (CoMET) ✗ 68.0 72.0 75.2 78.3
+Whole pool ✗ 67.2 72.1 75.7 78.6
+ImageNet ✗ 65.5 72.2 76.2 79.1
+Labeled rows (RoFE) ✓ 70.1 74.8 77.9 80.2
+Whole pool ✓ 69.9 74.7 77.9 80.2
+ImageNet ✓ 66.1 72.8 76.7 79.4
+Labeled rows (CoMET) ✗ 73.9 78.2 80.9 83.5
+Whole pool ✗ 73.6 78.7 81.8 84.2
+ImageNet ✗ 72.7 78.5 81.6 84.1
+Labeled rows (RoFE) ✓ 75.2 79.7 82.4 84.7
+Whole pool ✓ 75.0 79.6 82.5 84.6
+ImageNet ✓ 73.3 78.9 81.9 84.3
+Labeled rows (CoMET) ✗ 71.0 75.1 78.3 80.9
+Whole pool ✗ 70.3 75.1 78.8 81.3
+ImageNet ✗ 69.7 75.6 79.4 81.9
+Labeled rows (RoFE) ✓ 73.1 77.6 80.8 82.9
+Whole pool ✓ 72.8 77.6 80.8 83.0
+ImageNet ✓ 70.4 76.2 79.7 82.1
+Labeled rows (CoMET) ✗ 75.7 80.0 82.7 84.8
+Whole pool ✗ 75.6 80.6 83.5 85.5
+ImageNet ✗ 75.0 80.4 83.5 85.7
+Labeled rows (RoFE) ✓ 77.0 81.5 84.2 86.2
+Whole pool ✓ 76.9 81.6 84.3 86.2
+ImageNet ✓ 75.7 80.9 83.8 85.8
+PCA fitted on Rotated
+AUROC(↑)
+by labeled rows per class
+Image only, DINOv3
+Image + table, DINOv3
+Image only, SigLIP
+Image + table, SigLIP
+41
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 22| Where the PCA is fitted, with 256 columns, against RoFE. Mean over the 24 image tasks.
+𝑤=min(𝑛−1,256). Bold: best in each block.
+10 25 50 100
+Labeled rows (RoFE) 𝑤 ✓ 70.1 74.8 77.9 80.2
+Whole pool 256 ✗ 62.6 70.0 74.7 78.4
+Whole pool 256 ✓ 70.3 75.0 78.0 80.2
+ImageNet 256 ✗ 68.9 73.8 76.6 79.2
+ImageNet 256 ✓ 69.7 74.3 77.1 79.4
+Labeled rows (RoFE) 𝑤 ✓ 75.2 79.7 82.4 84.7
+Whole pool 256 ✗ 70.2 77.2 81.0 84.1
+Whole pool 256 ✓ 73.9 79.2 82.3 84.6
+ImageNet 256 ✗ 72.9 78.4 81.6 84.1
+ImageNet 256 ✓ 73.6 78.9 81.9 84.3
+Labeled rows (RoFE) 𝑤 ✓ 73.1 77.6 80.8 82.9
+Whole pool 256 ✗ 66.0 72.7 77.7 80.9
+Whole pool 256 ✓ 73.2 77.9 80.8 82.9
+ImageNet 256 ✗ 72.4 76.9 79.9 82.0
+ImageNet 256 ✓ 73.0 77.4 80.2 82.2
+Labeled rows (RoFE) 𝑤 ✓ 77.0 81.5 84.2 86.2
+Whole pool 256 ✗ 72.3 79.0 82.6 85.2
+Whole pool 256 ✓ 76.1 81.4 84.1 86.1
+ImageNet 256 ✗ 75.5 80.6 83.6 85.7
+ImageNet 256 ✓ 75.9 81.1 83.8 85.9
+PCA fitted on Columns Rotated
+AUROC(↑)
+by labeled rows per class
+Image only, DINOv3
+Image + table, DINOv3
+Image only, SigLIP
+Image + table, SigLIP
+42
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 23| Where the PCA is fitted on the text tasks, with𝑤=min(𝑛− 1, 256) columns. Mean over
+the 20 text tasks. CoMET’s text sets: its four text classification sets, embedded by the same encoder.
+Bold: best in each block.
+10 25 50 100
+Labeled rows (CoMET) ✗ 62.8 66.7 69.7 73.3
+Whole pool ✗ 62.4 66.7 70.1 73.6
+CoMET’s text sets ✗ 62.3 67.2 71.2 74.2
+Labeled rows (RoFE) ✓ 64.5 68.9 72.2 74.8
+Whole pool ✓ 63.7 68.7 72.1 74.8
+CoMET’s text sets ✓ 62.4 67.6 71.5 74.3
+Labeled rows (CoMET) ✗ 71.5 75.0 77.3 80.7
+Whole pool ✗ 71.5 75.6 78.7 81.3
+CoMET’s text sets ✗ 71.2 75.8 79.1 81.4
+Labeled rows (RoFE) ✓ 72.4 76.8 79.8 81.8
+Whole pool ✓ 72.1 76.6 79.7 81.8
+CoMET’s text sets ✓ 71.5 76.1 79.5 81.6
+Labeled rows (CoMET) ✗ 67.4 70.5 73.0 75.7
+Whole pool ✗ 66.8 70.5 73.7 76.6
+CoMET’s text sets ✗ 66.6 71.5 74.8 77.1
+Labeled rows (RoFE) ✓ 68.9 72.7 75.8 78.0
+Whole pool ✓ 68.3 72.5 75.7 78.0
+CoMET’s text sets ✓ 67.4 72.2 75.2 77.5
+Labeled rows (CoMET) ✗ 74.2 77.4 79.5 82.1
+Whole pool ✗ 73.8 77.8 80.8 83.0
+CoMET’s text sets ✗ 73.4 78.2 81.2 83.0
+Labeled rows (RoFE) ✓ 75.2 79.0 81.9 83.6
+Whole pool ✓ 74.7 78.7 81.8 83.5
+CoMET’s text sets ✓ 74.1 78.7 81.6 83.3
+PCA fitted on Rotated
+AUROC(↑)
+by labeled rows per class
+Text only, ELECTRA
+Text + table, ELECTRA
+Text only, E5
+Text + table, E5
+43
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 24| Where the PCA is fitted on the text tasks, with 256 columns, against RoFE. Mean over the
+20 text tasks.𝑤=min(𝑛−1,256). Bold: best in each block.
+10 25 50 100
+Labeled rows (RoFE) 𝑤 ✓ 64.5 68.9 72.2 74.8
+Whole pool 256 ✗ 60.1 65.0 69.3 73.3
+Whole pool 256 ✓ 64.2 68.8 72.2 74.8
+Labeled rows (RoFE) 𝑤 ✓ 72.4 76.8 79.8 81.8
+Whole pool 256 ✗ 68.5 73.8 78.0 81.1
+Whole pool 256 ✓ 70.4 76.3 79.7 81.8
+Labeled rows (RoFE) 𝑤 ✓ 68.9 72.7 75.8 78.0
+Whole pool 256 ✗ 63.6 68.6 72.7 76.3
+Whole pool 256 ✓ 69.0 72.9 75.7 77.9
+Labeled rows (RoFE) 𝑤 ✓ 75.2 79.0 81.9 83.6
+Whole pool 256 ✗ 70.2 75.9 80.0 82.7
+Whole pool 256 ✓ 73.4 78.3 81.7 83.4
+PCA fitted on Columns Rotated
+AUROC(↑)
+by labeled rows per class
+Text only, ELECTRA
+Text + table, ELECTRA
+Text only, E5
+Text + table, E5
+44
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+D.11. Rotating Other Inputs
+Table 25 rotates other inputs.
+• On eight numeric binary tables of Grinsztajn et al. (2022) (pol, house_16H, MiniBooNE,
+eye_movements, jannis, default-of-credit-card-clients, heloc and Bioresponse), whose columns
+are measured variables, four rotations lower AUROC at every number of labels, in line with their
+finding that the orientation of the data matters for tabular models.
+• Without a PCA, the raw embedding outperforms CoMET by +0.8 to +1.6 points with the image
+alone, RoFE outperforms the raw embedding by +0.5 to +1.7 points, and four rotations of the raw
+embedding add +0.4 to +0.7 points, the opposite of the numeric tables. With the table, the raw
+embedding underperforms CoMET (difference−2.7 to−1.3 points) and RoFE outperforms it by
++2.5 to +4.2 points.
+• Arandomorthonormalbasisofa 𝑤-dimensionalsubspaceof ℝ𝑝,drawnuniformlyandindependently
+of the data, in place of the span of the labeled rows underperforms RoFE with the image alone
+(difference −2.2 to−0.3 points), most with ten labels per class. The rotation therefore needs the
+span of the labeled rows.
+Table 25| Rotating other inputs: eight numeric tables, and the 24 image tasks with DINOv3, image
+alone unless stated.Δ: the first minus the second,± the half-width of its 95% bootstrap interval over
+tasks.
+10 25 50 100
+Real tables: four rotations vs. none −1.2±1.1 −0.9±0.8 −1.0±0.8 −1.2±0.5
+Raw embedding: four rotations vs. none +0.5±0.2 +0.7±0.3 +0.4±0.2 +0.4±0.2
+Raw embedding vs. CoMET +1.6±0.5 +1.1±1.1 +1.3±0.8 +0.8±0.9
+RoFE vs. raw embedding +0.5±0.4 +1.7±0.8 +1.4±0.6 +1.1±0.5
+Raw embedding vs. CoMET, with the table −2.7±1.7 −2.7±1.8 −1.7±1.3 −1.3±1.1
+RoFE vs. raw embedding, with the table +4.0±1.7 +4.2±1.6 +3.2±1.0 +2.5±0.7
+Random orthonormal basis of the same width vs. RoFE−2.2±1.0 −0.7±0.3 −0.5±0.2 −0.3±0.2
+Comparison ΔAUROCby labeled rows per class
+D.12. CoMET’s Benchmarks
+Table 26 runs CoMET and RoFE on CoMET’s own benchmarks: four ImageNet subsets, four text
+classification sets, and eight multimodal tasks that we rebuild following CoMET’s description. RoFE
+has the higher accuracy on all three benchmarks at every number of labels from 10 to 100 per class,
+by +0.4 to +2.9 points.
+Table 26 | CoMET’s benchmarks, in accuracy as CoMET reports. Labeled pools of the text and
+multimodal sets hold at most 10,000 rows.Δ: RoFE − CoMET, ± the half-width of its 95% bootstrap
+interval over tasks.
+10 25 50 100
+ImageNet subsets (4), DINOv3 +1.4±1.0 +1.6±0.6 +0.8±0.2 +0.4±0.1
+Text only (4), ELECTRA +2.9±0.9 +2.5±1.4 +2.0±1.6 +0.4±0.4
+Multimodal (8), DINOv3 + ELECTRA+1.8±1.3 +2.2±1.0 +2.0±2.4 +0.6±1.2
+Benchmark (tasks), encoders Δaccuracyby labeled rows per class
+45
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+D.13. CoMET with Patch Pooling
+CoMET can pool the encoder’s patch tokens with PAL before the PCA. Table 27 uses its authors’ code
+and, at each number of labels, the PAL variant that scores best.
+With the image alone RoFE outperforms CoMET with PAL by +1.1 to +3.5 points at 10 to 100 labels
+per class, and with the table by +0.2 to +1.5 points.
+Table 27| CoMET with PAL pooling. Mean over the 24 image tasks. Bold: best in each block.Δ: RoFE
+−(CoMET + PAL),±the half-width of its 95% bootstrap interval over tasks.
+10 25 50 100
+CoMET 68.0 72.0 75.2 78.3
+CoMET + PAL 66.6 72.5 76.4 79.0
+RoFE 70.1 74.8 77.9 80.2
+Δ +3.5±1.0 +2.3±0.7 +1.5±0.5 +1.1±0.5
+CoMET 73.9 78.2 80.9 83.5
+CoMET + PAL 73.7 79.0 82.1 84.4
+RoFE 75.2 79.7 82.4 84.7
+Δ +1.5±0.7 +0.7±0.6 +0.3±0.5 +0.2±0.3
+Method AUROC(↑) by labeled rows per class
+Image only, DINOv3
+Image + table, DINOv3
+D.14. Many Classes
+Hearthstone, wine reviews and Spotify genres have 11, 30 and 114 classes, and the main results
+draw ten of them per fold. Table 28 keeps every class, with the benchmark’s loader, its 10,000-row
+sample and its splits as before. Every query set holds every class of its labeled pool. Only TabICLv2 is
+run, in its own many-class mode. Spotify genres has fewer than 250 labeled rows per class in a fold,
+so it has no entries at 250 and 500 labels per class. With the table the gains are smaller at most levels,
+and with wine reviews and ELECTRA CoMET is up to half a point higher from 25 labels per class.
+D.15. Regression
+The 40 regression datasets released with MulTaBench, 18 of them among its 40 datasets, are 20 with
+an image and 20 with text. They use the benchmark’s loader, its 10,000-row sample and its first five
+splits, as the classification tasks, which gives 360 to 10,000 labeled rows per fold. The labeled rows
+are drawn by their number𝑛, from 10 to 1000, in five strata of equal size by the quantiles of the
+target, three times per fold, and the whole pool is used once. The PFN is TabICLv2’s regressor with
+eight members and its mean prediction, on the same scores as for classification. The reference is a
+ridge regression on the standardized embedding, with the table one-hot encoded, its penalty chosen
+among10 −2, 10−1, . . . , 104 by leave-one-out cross-validation on the labeled rows.𝑅2 is in percent, as
+in MulTaBench, averaged over the draws and folds of a task and not clipped.
+Table 29 gives medians over tasks, since a few tasks have𝑅2 below −100%. These are up to 6
+tasks with CoMET and up to 3 with RoFE, all at 250 labeled rows or fewer, and AIRBNB_NYC with
+the ridge regression and the table (Table 31). CoMET’s median𝑅2 with the embedding alone and
+DINOv3 or ELECTRA stays below zero up to 250 labeled rows, the levels at which the PCA keeps all
+𝑛− 1directions, and RoFE’s is above zero from 50. With the embedding alone the ridge regression
+outperforms RoFE up to 50 labeled rows and underperforms it from 250, and with the table RoFE
+46
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 28| Tasks with more than ten classes, every class kept, embedding alone unless stated. Mean
+over folds and draws. Bold: best in each block.Δ: RoFE − CoMET; with the table: the same with the
+table columns added.Δ, ten classes: the same task with ten classes drawn per fold, as in the main
+results. –: fewer than 250 labeled rows per class.
+10 25 50 100 250 500 All
+Linear probe 68.3 72.3 75.4 78.2 81.6 82.1 82.0
+CoMET 62.8 63.6 73.3 79.7 85.1 86.4 87.2
+RoFE 66.5 72.0 76.7 80.2 85.5 86.6 87.9
+Δ +3.7 +8.3 +3.4 +0.4 +0.4 +0.2 +0.7
+Δ, with the table +2.8 +5.6 +1.5 +0.5 +0.3 +0.1 +0.3
+Δ, ten classes +2.6 +6.2 +2.5 +0.7 +0.1 −0.1 +0.2
+Linear probe 75.1 79.3 81.9 84.4 86.9 87.5 87.8
+CoMET 69.3 72.0 81.3 85.8 89.7 90.6 91.3
+RoFE 74.2 79.6 83.1 86.2 90.0 90.8 91.5
+Δ +5.0 +7.6 +1.7 +0.4 +0.3 +0.2 +0.3
+Δ, with the table +3.6 +3.9 +0.6 +0.3 +0.3 +0.2 +0.1
+Δ, ten classes +3.2 +4.3 +1.3 +0.4 +0.1 +0.2 0.0
+Linear probe 74.5 80.2 84.1 87.1 89.4 90.2 90.6
+CoMET 67.4 78.6 83.5 86.3 88.4 89.2 89.7
+RoFE 75.2 80.7 84.1 86.6 88.3 89.0 89.3
+Δ +7.8 +2.1 +0.6 +0.3 −0.1 −0.2 −0.4
+Δ, with the table +1.3 −0.1 −0.4 −0.4 −0.5 −0.4 −0.5
+Δ, ten classes +1.6 +1.7 +0.2 −0.2 −0.7 −0.7 −0.7
+Linear probe 92.5 94.6 95.7 96.7 97.2 97.5 97.6
+CoMET 92.1 94.7 96.2 97.2 97.8 98.0 98.1
+RoFE 93.0 95.4 96.4 97.2 97.8 98.0 98.1
+Δ +0.9 +0.6 +0.2 0.0 0.0 0.0 0.0
+Δ, with the table +0.8 +0.3 0.0 −0.1 −0.1 −0.1 −0.1
+Δ, ten classes +0.3 +0.4 0.0 0.0 0.0 0.0 0.0
+Linear probe 78.4 83.3 86.6 88.6 – – 88.6
+CoMET 76.0 82.7 86.4 89.0 – – 89.0
+RoFE 78.4 83.8 87.2 89.6 – – 89.6
+Δ +2.4 +1.0 +0.9 +0.6 – – +0.6
+Δ, with the table +0.9 +0.6 +0.5 +0.3 – – +0.3
+Δ, ten classes +2.4 +2.3 +0.5 +0.2 – – +0.2
+Linear probe 84.3 88.5 90.7 92.3 – – 92.3
+CoMET 85.1 89.8 92.1 93.9 – – 93.9
+RoFE 84.9 90.3 93.1 94.9 – – 94.9
+Δ −0.2 +0.5 +1.0 +1.0 – – +1.0
+Δ, with the table +0.1 +0.3 +0.3 +0.3 – – +0.3
+Δ, ten classes +0.6 +1.7 +0.5 +0.4 – – +0.3
+Method AUROC(↑) by labeled rows per class
+Hearthstone (11 classes), image only, DINOv3
+Hearthstone (11 classes), image only, SigLIP
+Wine reviews (30 classes), text only, ELECTRA
+Wine reviews (30 classes), text only, E5
+Spotify genres (114 classes), text only, ELECTRA
+Spotify genres (114 classes), text only, E5
+outperforms it from 50 labeled rows. Classification shows the same pattern, where the linear probe
+47
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+is comparable to RoFE at ten labels per class with the image alone (Section 5.1): with the fewest
+rows, a linear model whose penalty is tuned on the labeled rows is as strong as the PFN or stronger.
+Table 30 splits the gain by source.
+Table 29| Regression on the 40 tasks released with MulTaBench, TabICLv2’s regressor. Median𝑅2
+over tasks; DINOv3 / ELECTRA: DINOv3 on the image tasks and ELECTRA on the text tasks. Ridge:
+ridge regression on the embedding. Bold: best in each block.Δ: RoFE − CoMET, mean over tasks
+with 95% intervals, and its median. Tasks higher: tasks withΔ> 0, of 40 (38 at 500 and 37 at 1000
+labeled rows, where the pool of the other tasks is smaller). All: the whole labeled pool.
+10 25 50 100 250 500 1000 All
+CoMET −16.7 −25.3 −11.3 −8.8 −9.6 21.0 33.7 50.5
+RoFE −9.6 −11.5 0.9 11.6 24.6 28.6 34.9 49.8
+Ridge −1.1 0.8 7.9 13.7 21.8 25.5 30.0 37.1
+Δ, mean +8.8±2.7 +23.1±10.7 +18.4±6.6 +25.3±10.4 +59.2±37.4 +8.2±3.5 +2.4±1.8 +0.1±0.7
+Δ, median +6.8 +9.3 +11.8 +15.2 +29.2 +6.0 +1.4 −0.3
+Tasks higher 36 40 40 39 39 34 31 18
+CoMET −5.0 −5.5 4.9 7.3 8.1 32.4 44.0 59.5
+RoFE −1.2 0.7 12.3 22.9 35.6 38.4 43.9 59.6
+Ridge 2.4 7.5 15.3 23.9 31.8 32.5 37.9 45.7
+Δ, mean +5.5±1.5 +10.9±6.4 +11.2±4.9 +20.3±8.8 +52.2±29.8 +7.6±2.9 +2.3±1.6 +0.2±0.8
+Δ, median +5.5 +6.7 +6.4 +9.7 +23.5 +4.6 +1.2 0.0
+Tasks higher 38 39 40 39 40 38 30 19
+CoMET −5.0 −1.8 14.5 19.9 21.4 42.0 49.7 66.8
+RoFE −0.6 6.9 19.4 32.2 45.9 46.8 54.3 66.5
+Ridge −0.4 4.1 9.9 17.4 29.8 36.8 42.1 49.9
+Δ, mean +5.6±2.1 +15.1±10.1 +12.8±3.4 +18.6±8.2 +44.0±31.2 +7.8±7.5 +2.8±3.6 −0.6±0.6
+Δ, median +3.9 +7.6 +9.2 +10.9 +19.5 +2.0 +0.2 −0.5
+Tasks higher 36 36 39 39 37 30 21 15
+CoMET 0.2 5.6 21.0 30.5 36.8 49.9 58.2 73.5
+RoFE 0.7 10.0 26.5 36.2 55.2 56.3 61.0 72.1
+Ridge 2.6 9.0 16.9 24.7 35.4 39.5 46.1 56.3
+Δ, mean +2.5±2.1 +7.9±3.7 +8.5±2.7 +14.5±7.2 +38.0±26.0 +7.0±6.3 +2.6±2.8 0.0±0.8
+Δ, median +2.7 +5.5 +5.8 +7.8 +11.9 +2.1 +0.3 −0.2
+Tasks higher 35 39 39 39 38 31 22 18
+Method 𝑅2 (%)by labeled rows
+Embedding only, DINOv3 / ELECTRA
+Embedding only, SigLIP / E5
+Embedding + table, DINOv3 / ELECTRA
+Embedding + table, SigLIP / E5
+48
+
+RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+Table 30| RoFE − CoMET in𝑅2 by source, mean / median over tasks. Curated: among the 40 datasets
+of MulTaBench; other: released with it outside them. Number of tasks in parentheses.
+10 25 50 100 250 500 1000 All
+Curated (18) +7.7/+8.1 +21.2/+11.2 +15.7/+11.7 +16.1/+13.0 +27.5/+27.1 +5.5/+4.8 +0.8/+1.2 −0.6/−0.9
+Other (22) +9.6/+6.8 +24.7/+8.4 +20.6/+11.8 +32.8/+17.0 +85.2/+33.7 +10.2/+6.7 +3.6/+1.7 +0.6/+0.2
+Image tasks (20) +7.0/+6.9 +9.0/+7.1 +9.8/+7.6 +13.5/+12.1 +25.1/+25.5 +6.3/+6.0 +1.9/+1.8 +0.6/+0.3
+Text tasks (20) +10.5/+6.6 +37.3/+19.6 +26.9/+19.6 +37.1/+24.9 +93.3/+36.8 +9.9/+5.6 +2.8/+1.1 −0.5/−0.8
+Curated (18) +4.5/+4.3 +8.1/+6.0 +10.9/+6.9 +11.8/+8.4 +34.7/+23.5 +6.5/+4.7 +1.1/+1.0 −1.1/−1.0
+Other (22) +6.3/+5.7 +13.2/+6.9 +11.5/+5.7 +27.3/+10.3 +66.6/+25.7 +8.5/+4.5 +3.2/+1.2 +1.3/+0.2
+Image tasks (20) +5.6/+5.7 +8.0/+6.9 +9.1/+5.9 +10.6/+9.1 +19.2/+12.3 +5.4/+4.1 +1.4/+1.3 +0.1/+0.1
+Text tasks (20) +5.4/+4.5 +13.8/+6.0 +13.3/+6.9 +30.0/+17.7 +85.3/+38.3 +9.7/+5.0 +3.1/+1.0 +0.4/−0.6
+Curated (18) +6.6/+5.0 +13.3/+10.1 +12.7/+11.1 +13.3/+12.7 +20.6/+19.5 +3.3/+2.6 +0.2/0.0 −1.1/−0.9
+Other (22) +4.8/+3.4 +16.5/+5.9 +13.0/+8.5 +22.8/+10.2 +63.1/+19.3 +11.0/+1.0 +4.7/+0.2 −0.2/−0.1
+Image tasks (20) +6.4/+4.0 +5.3/+6.3 +8.4/+6.5 +10.2/+9.9 +14.0/+13.5 +2.0/+1.0 +0.1/+0.1 −0.4/−0.1
+Text tasks (20) +4.9/+3.8 +24.9/+12.3 +17.3/+16.2 +26.9/+14.6 +73.9/+30.1 +12.9/+3.4 +5.0/+0.3 −0.8/−0.8
+Curated (18) +1.5/+2.8 +6.0/+5.0 +9.6/+6.4 +9.8/+8.3 +26.0/+13.0 +3.6/+2.4 +0.5/+0.4 −0.7/−0.6
+Other (22) +3.4/+2.6 +9.5/+6.5 +7.6/+4.4 +18.4/+7.4 +47.8/+11.9 +9.4/+1.6 +4.2/+0.3 +0.6/0.0
+Image tasks (20) +1.7/+2.7 +7.2/+6.5 +7.8/+5.2 +7.6/+6.9 +10.3/+7.3 +1.9/+1.8 +0.2/+0.1 −0.1/0.0
+Text tasks (20) +3.3/+2.8 +8.7/+4.6 +9.2/+7.4 +21.4/+13.1 +65.7/+21.4 +11.5/+2.5 +4.6/+0.8 +0.1/−0.3
+Tasks Δ𝑅 2 (%), mean / medianby labeled rows
+Embedding only, DINOv3 / ELECTRA
+Embedding only, SigLIP / E5
+Embedding + table, DINOv3 / ELECTRA
+Embedding + table, SigLIP / E5
+Table 31| The 40 regression tasks. Names drop the prefix REG_IMAGE_ or REG_TEXT_.†: released
+with MulTaBench outside its 40 datasets. Pool: labeled rows in one fold.𝑅2 <− 100%: methods
+whose mean 𝑅2 over the folds and draws of the task falls below−100%at some number of labeled
+rows, encoder or setting.
+Image task Pool 𝑅2 <−100% Text task Pool 𝑅2 <−100%
+AIRBNB_NYC† 10,000 Ridge AIRBNB_SEATTLE† 3,437 –
+AMAZON_BEST_SELLER 3,140 – ANIME_PLANET† 10,000 –
+AMAZON_PACKAGES 10,000 – BABIES_PRICES 4,577 –
+DVM_CAR† 10,000 – BOOK_PRICE 4,491 –
+FLIPKART_RATIO† 10,000 – BOOK_READABILITY 4,252 –
+GOIAS_HOUSES† 8,847 – CHOCOLATE_BAR_RATINGS† 1,616 –
+HNM_FASHION 10,000 – FIFA22_WAGES† 10,000 CoMET
+KAMERNET_SIZE† 1,475 – MERCARI_MARKETPLACE 10,000 –
+KHAADI_CLOTHES 360 CoMET, RoFE MONTGOMERY_SALARIES 8,306 –
+LAHAINA_AUCTION† 872 – RAMEN_RATINGS† 3,695 –
+LETTERBOXD_MOVIES 10,000 – ROTTEN_TOMATOES 6,443 –
+MANGO_MASS 492 – SCIMAGOJR_IMPACT 10,000 –
+MKPHOTO_BOTS 10,000 – USED_CAR_PAKISTAN† 10,000 CoMET
+PAINTING_PRICE 10,000 – USED_CAR_SAUDI† 7,232 CoMET
+ROMANIA_PRICE† 10,000 – VANCOUVER_SALARIES 10,000 –
+SAO_PAULO_HOUSES† 10,000 – VIDEO_GAMES_SALES 10,000 CoMET, RoFE
+SOCAL_HOUSES† 10,000 – WIKILIQ_PRICES† 10,000 CoMET, RoFE
+TOKOPEDIA_WEIGHT† 1,078 – WINE_POLISH_MARKET† 2,023 CoMET
+WATCH_TIER† 1,134 – WINE_VIVINO_SPAIN† 7,785 –
+ZEPTO_PRICE† 10,000 – ZOMATO_RESTAURANTS 10,000 –
+49

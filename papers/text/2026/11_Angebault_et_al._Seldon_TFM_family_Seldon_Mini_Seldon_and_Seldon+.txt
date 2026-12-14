@@ -1,0 +1,1295 @@
+Seldon TFM family: Seldon-Mini, Seldon and Seldon+
+Neuralk-AI Research Team
+November 2026
+Abstract
+We introduce Seldon, a family of tabular foundation models. Our classifier Seldon+ ranks first among 15 models
+on TabBench, our benchmark of 124 classification datasets, and on its variant with missing values. In our own runs
+of public benchmarks, it also ranks first on BeyondArena IID classification and TabBench-Bio, and second on
+TabArena classification. The open-weight models Seldon-Mini (27M parameters) and Seldon (213M parameters)
+both lie on the TabArena Pareto front of Elo against inference time: no entry is both more accurate and faster. On
+TabArena, Seldon ranks fourth and Seldon-Mini seventh among 109 leaderboard entries, and on the IID track of
+BeyondArena, Seldon ranks second among 42 entries. Seldon-Mini and Seldon handle both classification and
+regression, use an architecture similar to those of Kumo-Tabular, TabFM and TabPFN-3.5, and are trained on
+synthetic tables only.
+Model Parameters (cls/reg) Access License
+Seldon-Mini27M / 28Mhuggingface.co/Neuralk-AI/seldon-miniSeldon Model License Agreement
+Seldon213M / 215Mhuggingface.co/Neuralk-AI/seldonSeldon Research and Evaluation License
+Seldon+–prediction.neuralk.ai/register–
+TabArena
+classification
+38 datasets, 108 entries
+BeyondArena IID
+classification
+77 datasets, 43 entries
+TabBench
+124 datasets, 15 models
+TabBench-Indus
+54 datasets, 15 models
+TabBench-Missing
+21 datasets, 15 models
+TabBench-Bio
+46 datasets, 37 entries
+1
+5
+10
+Rank (1 is best)
+2
+1 1
+2
+1 1
+Seldon+ Seldon Seldon-Mini
+Figure 1:Overall rank of each Seldon model on each benchmark; a taller bar is a better rank. TabArena and BeyondArena
+IID: classification views, since Seldon+ is a classifier; official leaderboards, ranks among leaderboard entries, with the rank of
+Seldon+ from our own evaluation. TabBench suites: our evaluation service. TabBench-Bio: published leaderboard, reference
+setting. On TabArena, BeyondArena IID and TabBench-Bio, including Seldon+ moves every model below it down one place
+compared with the ranks quoted in the text.
+1 Introduction
+Gradient-boosted trees such as XGBoost (Chen and Guestrin, 2016) and CatBoost (Prokhorenkova et al., 2018)
+have long been the default model for tabular data, but each new table requires its own training and hyperparameter
+tuning. A tabular foundation model (TFM) needs neither. It is pretrained once, typically on synthetic tables, and
+then makes predictions on a new table without being trained on it. It reads the labelled rows of the table as context
+and predicts the labels of the remaining rows in a single forward pass, with no gradient step and no hyperparameter
+search. Because much of the data behind decisions in finance, healthcare and industry is tabular, a model that is
+accurate on new tables without training or tuning could remove the per-task cycle of model selection and tuning, and
+1
+arXiv:2611.32257v1  [cs.LG]  24 Nov 2026
+
+bring strong predictive models to teams without machine-learning expertise. TabPFN (Hollmann et al., 2023, 2025)
+introduced this approach, and TabICL (Qu et al., 2025, 2026a) scaled it to larger tables. TFMs now lead public
+leaderboards such as TabArena (Erickson et al., 2025), ahead of tuned tree ensembles, with recent models including
+TabPFN-3.5 (Jäger et al., 2026), LimiX-2 (Zhang et al., 2026), TabFM (Kong et al., 2026) and Kumo-Tabular (Qu
+et al., 2026b). Yet these models differ widely in inference cost: among the ten best entries of TabArena, the median
+time to predict 1,000 rows ranges from under 0.1 to over 8 seconds (Figure 2).
+This report presents Seldon, a family of three TFMs that succeeds an earlier Seldon model (Atienza et al., 2026).
+Two of them, Seldon-Mini (27M parameters) and Seldon (213M parameters), are released with open weights, each
+as a classifier and a regressor. Like Kumo-Tabular, TabFM and TabPFN-3.5, they interleave column and row blocks,
+with a cell embedding close to that of TabFM, and they are trained from scratch on synthetic tables drawn from
+our own prior only. The third, Seldon+, is a classifier served through the Neuralk API, for which we report results
+only.
+We first evaluate the models on public leaderboards. On TabArena, Seldon ranks fourth among 109 entries, and
+Seldon-Mini and Seldon both lie on the Pareto front of Elo against inference time, overall and on classification. On
+the IID track of BeyondArena (Purucker et al., 2026), Seldon ranks second among 42 entries. We also report the
+published leaderboard of the biomedical benchmark TabBench-Bio (Kreuer et al., 2026). In our own runs, Seldon+
+ranks first on BeyondArena IID classification and TabBench-Bio, and second on TabArena classification.
+We then evaluate on our own benchmarks. TabBench gathers 124 classification datasets, with two variants focused
+on industrial use cases (TabBench-Indus) and on missing values (TabBench-Missing). On TabBench, Seldon+ and
+Seldon rank first and second among 15 models, and Seldon+ also ranks first on TabBench-Missing. Breaking TFMs
+is a new suite of 10 synthetic probes, each isolating one failure mode of TFMs against a control table.
+Figure 1 summarises the rank of each Seldon model on every benchmark, and Figure 2 places Seldon-Mini and
+Seldon against inference time on TabArena. Section 2 frames TFMs as prior-fitted networks and reviews their
+architectures, Section 3 describes the Seldon models, and Section 4 reports the results.
+Our contributions are as follows.
+• Two open-weight TFMs, Seldon-Mini (27M parameters) and Seldon (213M parameters), trained only on
+synthetic tables, that compete with the strongest tabular models. On TabArena, Seldon ranks fourth among
+109 entries, and third on classification. Seldon-Mini ranks seventh with eight times fewer parameters. Both
+lie on the Pareto front of Elo against inference time: no entry is both more accurate and faster.
+• Results that hold beyond TabArena. Seldon ranks second among 42 entries on the IID track of BeyondArena.
+On TabBench, our suite of 124 classification datasets, the API model Seldon+ ranks first and Seldon second
+among 15 models. Seldon+ also ranks first on BeyondArena IID classification and TabBench-Bio in our own
+runs. On TabArena, BeyondArena and TabBench alike, Seldon wins more than half of its comparisons against
+at least four of six leading TFMs.
+• Breaking TFMs, a suite of 10 synthetic probes that each isolate one failure mode of TFMs against a control
+table, with known Bayes-optimal accuracy. Seldon-Mini ranks first overall, and Seldon and Seldon-Mini are
+two of the only three models that solve the parity of eight bits.
+2 Background
+Seldon-Mini and Seldon are trained only on synthetic tables, and their architecture builds on TabICL and on
+more recent TFMs that interleave column and row blocks. Section 2.1 recalls why training on synthetic tables
+transfers to real ones, Section 2.2 reviews the priors and training data of recent TFMs, and Section 2.3 reviews their
+architectures.
+2.1 Tabular Foundation Models as Prior-Fitted Networks
+TabPFN (Hollmann et al., 2023) and most of its successors, Seldon included, are prior-fitted networks (PFNs)
+(Müller et al., 2022). Let𝐷={(𝑥 𝑖, 𝑦𝑖)} 𝑁
+𝑖=1 be the labelled context rows of a table and𝑥★ a test row. Let𝜙 be
+a data-generating process drawn from a prior𝑝(𝜙). The Bayes-optimal predictive distribution is the posterior
+predictive
+𝑝(𝑦 ★ |𝑥 ★, 𝐷)=
+∫
+𝑝(𝑦 ★ |𝑥 ★, 𝜙)𝑝(𝜙|𝐷)𝑑𝜙.(1)
+2
+
+10−2 10−1 100 101 102 103
+Median inference time per 1K rows (s)
+1000
+1200
+1400
+1600
+1800
+2000Elo
+CatBoost
+LightGBM
+Random forest
+XGBoost
+Inpriora
+Kumo-Tabular
+LimiX-2-1016Seldon
+Seldon-Mini
+TabFMTabPFN-3.5
+Optimal
+(a) Classification
+10−2 10−1 100 101 102
+Median inference time per 1K rows (s)
+CatBoost
+LightGBM
+Random forest
+XGBoost
+Inpriora
+Kumo-Tabular LimiX-2-1016
+Seldon
+Seldon-Mini
+TabFM
+TabPFN-3.5
+Optimal
+(b) Regression
+Other models Tree-based models Foundation models Pareto front Seldon models
+Figure 2:TabArena Elo against median inference time per 1,000 rows, for (a) classification (38 datasets) and (b) regression (13
+datasets). Higher and further left is better. Each point is one entry of the official leaderboard (default view, 16 November 2026)
+with a reported time; times are measured on the hardware of each submission. Tree-based models are in green, and the default
+LightGBM, XGBoost, CatBoost and random forest are labelled. The y-axis starts at 950. The dashed line is the Pareto front.
+Seldon-Mini lies on the front in both panels, and Seldon in (a).
+This integral is intractable for any realistic prior. A PFN𝑞 𝜃 approximates it instead. It is trained on tables sampled
+from the prior, to minimise
+L (𝜃)=E 𝜙∼𝑝(𝜙),(𝐷, 𝑥 ★, 𝑦★)∼𝜙
+
+−log𝑞 𝜃 (𝑦 ★ |𝑥 ★, 𝐷)
+
+.(2)
+At inference, the network conditions on the context rows of a real table and needs no gradient step. It works well on
+a real table to the extent that this table resembles those drawn from the prior.
+2.2 Priors and Training Data
+The prior determines which tables a PFN learns to handle. Recent TFMs differ in how they build it, and some add
+real tables to their training data.
+Structural causal models.The prior of TabPFN (Hollmann et al., 2023, 2025) samples a structural causal model
+(SCM): a random directed acyclic graph in which each node is a noisy random function of its parents. The features
+and the target are read from a subset of the nodes, and the target is discretised into classes for classification.
+Varying the graph, the functions and the noise yields tables with diverse feature interactions and dependence
+structures.
+Mixtures of priors.TabICL (Qu et al., 2025) complements this prior with SCMs whose functions are tree
+ensembles, which produce the axis-aligned, piecewise-constant relations that gradient-boosted trees model well.
+Mitra (Zhang et al., 2025) studies mixtures of synthetic priors more systematically, and finds that the diversity
+and the distinctiveness of the priors in a mixture both matter for the performance of the resulting model on real
+tables.
+Real tables.Other TFMs use real data. TabDPT (Ma et al., 2025) is pretrained on a collection of real tables with
+self-supervised objectives, and Real-TabPFN (Garg et al., 2025) continues the pretraining of TabPFN v2 on curated
+real-world tables. Real data brings distributions that a synthetic prior may miss, but it limits the number of distinct
+training tables and must be kept disjoint from the evaluation benchmarks.
+Training on larger tables.The cost of training grows with the number of rows of the tables, so several TFMs are
+trained on small tables first. TabICL, for instance, trains in successive stages of increasing table size.
+Seldon-Mini and Seldon follow the synthetic route: they are trained on an SCM prior only, without real tables
+(Section 3).
+3
+
+?
+?
+𝐻features 𝑦
+𝑁context
+rows
+test rows
+Cell
+embedding
+Column
+block
+Row
+block
+×𝐿Table encoder
+𝑇×𝐻×𝐸 𝑇×𝐾 𝐸
+readout
+label emb.
+ICL
+transformer
+×𝐿ICL
+MLP
+head
+𝑝(𝑦|𝑥)
+feature group of cell(𝑖, ℎ): cellsℎ,ℎ+1,ℎ+3of row𝑖
+˜𝑥ℎ 𝜙𝜏(˜𝑥)
+˜𝑥ℎ+1 𝜙𝜏(˜𝑥)
+˜𝑥ℎ+3 𝜙𝜏(˜𝑥)
+Linear
+64
+64
+64
+𝑊𝑚𝑚 missing
+mask𝑚
+𝑒(𝑦𝑖) context
+rows only
+𝑧𝑖ℎ ∈R𝐸
+𝜙𝜏(𝑥)=[sin,cos] (𝑓𝜏𝑥),𝑓 𝜏 ∈R32learned;
+𝜏: num. or cat.
+𝑧𝑖ℎ =Í
+𝑔 𝑊𝜏(𝑔) 𝜙𝜏(𝑔)(˜𝑥𝑔) +𝑊𝑚𝑚+1[𝑖≤𝑁]𝑒(𝑦 𝑖)
+(a) Cell embedding
+1. read 2. write
+𝑀inducing pointsread context cellseach cellreads them
+rows: queries, columns: keys;linear in the number of rows
+(b) Column block
+𝐾readout
+𝐻cells
+full self-attention in a row,RoPE over features
+(c) Row block
+context test
+context
+test
+keysqueries
+attends
+masked
+every row attends to the context rows only
+(d) ICL attention
+Figure 3:Architecture of Seldon-Mini and Seldon. Top: a table of𝑇 rows and𝐻 features, whose 𝑁 context rows carry a
+label, goes through the cell embedding,𝐿 layers of the table encoder, the readout,𝐿ICL ICL blocks and an MLP head, which
+returns class logits or 999 quantiles. Bottom, one panel per stage. (a) A cell is embedded from its feature group: itself and the
+cells at offsets 1 and 3 of its row. Each value, with a missing value replaced by the context mean of its feature, goes through
+learned Fourier features, with frequencies specific to numerical and categorical features. One linear map, with weights specific to
+numerical and categorical features, projects the three results to width𝐸. A linear map of the group’s missing mask is added, and
+so is the label embedding for a context row. In (b) to (d), each attention matrix has queries in rows and keys in columns. (b) In a
+column block,𝑀 inducing points read the context cells of the column, then every cell of the column reads the inducing points.
+(c) In a row block, the𝐾 readout tokens and the𝐻 cells of the row attend to each other. (d) In an ICL block, every row attends to
+the context rows only.
+2.3 Tabular Foundation Model Architectures
+TFM architectures differ mainly in how they attend over the rows and the features of a table, and in how their cost
+grows with the size of the table.
+Cell-level attention.TabPFN v2 (Hollmann et al., 2025) represents each cell as a token and alternates attention
+across the features of a row and across the rows of a feature. Every cell thus interacts with the other cells of its row
+and of its column, but the cost grows quadratically with the number of rows, for every feature.
+Column, row and ICL stages.TabICL (Qu et al., 2025) reduces this cost by splitting the model into three stages. A
+column stage embeds each cell with a set transformer over the column, with inducing points (Lee et al., 2019). A
+row stage then aggregates the cells of a row into a few readout tokens. Finally, an in-context learning (ICL) stage
+attends from each test row to the context rows, over one vector per row instead of one per cell.
+Interleaved column and row blocks.In TabICL, the column and row stages each run once. Kumo-Tabular (Qu
+et al., 2026b), TabFM (Kong et al., 2026) and TabPFN-3.5 (Jäger et al., 2026) instead interleave them layer by layer:
+each layer applies a column block and a row block. TabFM also embeds each cell with Fourier features of a group of
+features.
+Seldon-Mini and Seldon use interleaved column and row blocks, with a cell embedding close to that of TabFM
+(Section 3).
+3 Seldon
+3.1 Architecture
+Seldon-Mini has the size of Kumo-Tabular-Small, and Seldon the size of Kumo-Tabular, the large configuration (Qu
+et al., 2026b). Unlike the released Kumo-Tabular checkpoints, their attention and feed-forward linear layers have no
+bias. Figure 3 shows the architecture and Table 1 gives the sizes. A table has𝑇 rows and𝐻 features, and its first𝑁
+rows are the labelled context rows. The other rows are test rows.
+Cell embedding.Each cell is embedded with the two cells of its row at offsets one and three, taken cyclically
+over the features. The three cells form its feature group. Their values pass through learned Fourier features, with
+32 frequencies per value, and a linear projection to width𝐸. Numerical and categorical features use separate
+frequencies and projections. A missing value is replaced by the mean of its feature over the context rows; for a
+4
+
+Table 1:Sizes of the Seldon models.𝐿: table encoder layers;𝐸: cell width;𝑀: inducing points;𝐾: readout tokens. Parameter
+counts, rounded, are for the classifier and the regressor, which differ only in their label embeddings and heads. The configuration
+of Seldon+ is not disclosed.
+Model𝐿 𝐸 𝑀 𝐾ICL blocks×width ICL heads Parameters
+Seldon-Mini 4 128 128 412×5128 27M / 28M
+Seldon 6 256 256 424×102416 213M / 215M
+Seldon+ not disclosed
+categorical feature, this is the mean of the category codes. A learned embedding of the missingness pattern of the
+feature group is added to the cell, so the model knows which values were imputed. The label of each context row is
+embedded and added to every cell of that row.
+Table encoder.The table encoder interleaves the column and row stages over𝐿 layers. In the column block,𝑀
+learned inducing points attend to the context cells of the column. Every cell of the column then attends to the
+inducing points. The cost of the column block is linear in the number of rows. In the row block,𝐾=4 learned
+readout tokens and the𝐻 cells of the row attend to each other, with rotary position embeddings. The readout tokens
+skip the column blocks. In the last row block, only the readout tokens are queries. Their outputs, concatenated, form
+a row vector of width𝐾 𝐸.
+ICL stage.A second label embedding is added to the vectors of the context rows. In each ICL block, every row
+attends to the context rows only. Test rows do not attend to each other. The prediction for a test row therefore does
+not depend on the other test rows. In Seldon, the test rows attend with two key-value heads, shared by the 16 query
+heads as in grouped-query attention, while the context rows use all 16 heads. In Seldon-Mini, all rows use all 8
+heads.
+Blocks and head.All blocks are pre-norm transformer blocks with RMSNorm, query-key normalisation and a
+feed-forward layer of twice the width. The classification head returns logits for up to 10 classes. Above 10 classes,
+an error-correcting output code turns the task intomax( ⌈𝐶/9⌉,4⌈log 10 𝐶⌉) 10-way tasks, for𝐶 classes. Each task
+keeps 9 classes apart and merges the others into the tenth, and every class is kept apart in at least one task. The code
+is drawn to maximise the smallest Hamming distance between classes. The model runs once per task, and the score
+of a class averages its log probabilities over the tasks that keep it apart. The regression head returns 999 quantiles of
+the standardised target. The point prediction is their mean.
+3.2 Prior and Training
+Seldon-MiniandSeldonaretrainedonsynthetictablesonly. Thetablesaredrawnfromaprioroverstructuralcausal
+models (SCMs), in the line of the priors of TabPFN (Hollmann et al., 2023) and TabICLv2 (Qu et al., 2026a). The
+classifierandtheregressoraretrainedseparately,onclassificationandregressiontablesdrawnfromthisprior.
+Prior.Each training table is generated by a random SCM. A random directed acyclic graph is drawn over latent
+nodes, and the value of each node is computed from those of its parents,
+𝑧 𝑗 =𝑓 𝑗
+𝑧pa(𝑗)
+ for a node with parents,𝑧 𝑗 =𝑓 𝑗 (𝜀 𝑗 )for a root node, (3)
+where 𝜀 𝑗 is random and each𝑓 𝑗 is a random function drawn from a broad family of linear, smooth and piecewise-
+constant functions. The features and the target are read from the nodes: numerical columns directly, categorical
+columns and classification targets by discretising node values. The prior varies the numbers of rows, features and
+classes (up to 10), the share of categorical features, the size and density of the graph and the functions on its edges,
+so that the training tables cover a wide range of dependence structures. Tables whose target cannot be predicted
+from the features are discarded.
+Missing values.Half of the training tables receive missing cells, under missing-completely-at-random, missing-at-
+random and missing-not-at-random mechanisms, with cells often missing jointly over groups of columns.
+Objective.A training table of𝑇 rows is split into𝑁 context rows𝐷 and 𝑇−𝑁 query rows𝑄, with every class
+present in the context. The classifier minimises the cross-entropy on the query rows, the empirical form of the PFN
+loss of Equation (2):
+Lcls(𝜃)=− 1
+|𝑄|
+∑︁
+𝑡∈𝑄
+log𝑞 𝜃 (𝑦 𝑡 |𝑥 𝑡 , 𝐷),(4)
+5
+
+averagedoverthequeryrowsofalltablesinabatch. Theregressorpredictsthequantiles ˆ𝑞𝛼𝑘 (𝑥 𝑡 ) ofthestandardised
+target ˜𝑦𝑡 =(𝑦 𝑡 −𝜇 𝐷)/𝜎𝐷, where𝜇𝐷 and 𝜎𝐷 are the mean and standard deviation of the target over the context
+rows, at the levels𝛼𝑘 =𝑘/1000 for 𝑘=1, . . . ,999 . It minimises the pinball loss averaged over these levels,
+Lreg(𝜃)= 1
+999|𝑄|
+∑︁
+𝑡∈𝑄
+999∑︁
+𝑘=1
+𝜌 𝛼𝑘
+ ˜𝑦𝑡 −ˆ𝑞𝛼𝑘 (𝑥 𝑡 ), 𝜌 𝛼 (𝑢)=𝑢 𝛼−1[𝑢 <0] ,(5)
+a discretisation of the continuous ranked probability score.
+3.3 Inference
+Predictions average an ensemble of forward passes: 8 for the Seldon classifier and 4 for the Seldon-Mini classifier
+andbothregressors. Eachmemberappliesoneoffournumericaltransforms(identity,Yeo-Johnson,robustscalingor
+a rank-Gaussian transform), a sign flip of half of the numerical features and a feature permutation. For classification,
+each member also shifts the class labels cyclically. Half of the members shuffle the codes of the categorical features.
+Classification averages the logits of the members. Regression sorts the quantiles of each member and combines
+them with a trimmed mean.
+3.4 Usage
+Seldon-MiniandSeldonareavailableas SeldonClassifierand SeldonRegressorinthe neuralk-ossPython
+package, which can be installed from PyPI (pypi.org/project/neuralk-oss). Both follow the scikit-learn
+interface: fit takes the labelled rows that serve as context, andpredict returns predictions for new rows, with
+the ensemble described above. The weights are hosted on Hugging Face, in gated repositories, under two licences.
+Seldon-Mini uses the Seldon Model License Agreement, which allows internal business use, whereas Seldon uses
+the Seldon Research and Evaluation License, which is limited to non-commercial research and evaluation. Seldon+
+is not released as weights and is accessed through the Neuralk API.
+4 Results
+4.1 Evaluation Protocol
+Benchmarks.We evaluate the Seldon models on two groups of benchmarks, summarised in Table 2. The public
+benchmarks, TabArena (Erickson et al., 2025), BeyondArena (Purucker et al., 2026) and TabBench-Bio (Kreuer
+et al., 2026), are maintained by independent groups, and we report their published leaderboards (Section 4.2). The
+Neuralk private benchmarks, TabBench and Breaking TFMs, are built and run by us, and have no public leaderboard
+(Section 4.3). TabBench-Bio is unrelated to TabBench despite the similar name. Seldon-Mini and Seldon appear on
+the public leaderboards. Seldon+ is served only through the Neuralk API and is absent from them; where we report
+it on a public benchmark, the result comes from our own run of that benchmark and is marked as such.
+Table 2:Benchmarks used in this report, and the source of the results of each Seldon model.
+Benchmark Datasets Seldon-Mini, Seldon Seldon+
+Public benchmarks
+TabArena (Erickson et al., 2025) 51 (38 cls., 13 reg.) official leaderboard our run, classification
+BeyondArena, IID track (Purucker et al., 2026) 103 (77 cls., 26 reg.) official leaderboard our run, classification
+TabBench-Bio (Kreuer et al., 2026) 46 published leaderboard our run, rank only
+Neuralk private benchmarks
+TabBench, -Indus, -Missing (App. A) 124, 54, 21 (cls.) our evaluation service our evaluation service
+Breaking TFMs (App. B) 31 synthetic (cls.) our evaluation service not evaluated
+Setup.The Seldon models are evaluated as released, without hyperparameter tuning on any benchmark. The
+TabArena and BeyondArena results are those of the official leaderboards as of 16 November 2026. On these
+leaderboards, an entry is one configuration of a model: default, tuned, or tuned and ensembled. Seldon and
+Seldon-Mini each have a single entry, the released model, and both entries are marked as verified. LimiX-2 is the
+LimiX-2-1016 checkpoint on TabArena and BeyondArena, and the first LimiX-2 checkpoint on TabBench. The
+TabBench results come from our evaluation service, with 5-fold cross-validation.
+6
+
+1000 1500 2000
+Elo
+LimiX-2-1016
+Kumo-Tabular
+Kumo-Tabular-Medium
+Seldon
+TabPFN-3.5
+Inpriora
+Seldon-Mini
+Kumo-Tabular-Small
+TabFM
+Causilo
+TabPFN-3.5-Fast
+Mitra-v2
+LightGBM
+XGBoost
+Random forest
+All (51 datasets)
+1000 1500 2000
+Elo
+LimiX-2-1016
+Seldon+
+Kumo-Tabular
+Seldon
+Kumo-Tabular-Medium
+TabPFN-3.5
+Inpriora
+Seldon-Mini
+TabFM
+TabPFN-3.5-Fast
+Kumo-Tabular-Small
+Causilo
+LightGBM
+XGBoost
+Random forest
+Classification (38)
+1000 1500 2000 2500
+Elo
+Kumo-Tabular
+LimiX-2-1016
+Kumo-Tabular-Medium
+Inpriora
+Seldon
+TabPFN-3.5
+Seldon-Mini
+Kumo-Tabular-Small
+Causilo
+TabAbax
+TabFM
+Mitra-v2
+LightGBM
+XGBoost
+Random forest
+Regression (13)
+Figure 4:Official TabArena leaderboard (16 November 2026, default view: models only, imputed results included, all splits), top
+12 entries of each task view. Elo with 95% confidence interval; the default random forest is at 1000. Below the dotted line: the
+default LightGBM, XGBoost and random forest. All entries shown are default configurations. Seldon+ is not on the official
+leaderboard: it is added to the classification panel with its rating from our evaluation service, which scores every dataset with
+ROC AUC.
+Metrics.TabArena and BeyondArena score binary classification with ROC AUC, multiclass classification with
+log loss and regression with RMSE. TabBench scores every dataset with ROC AUC, and TabBench-Bio scores
+classification with macro-F1 and regression with RMSE. TabArena, BeyondArena, TabBench and TabBench-Bio
+rank models with a Bradley–Terry Elo fitted on per-split comparisons (Bradley and Terry, 1952; Erickson et al.,
+2025). The 95% confidence intervals come from a bootstrap over datasets, with 200 resamples on TabArena and
+BeyondArena and 100 on TabBench. The anchor is the default random forest at 1000 on TabArena, and the default
+XGBoost (Chen and Guestrin, 2016) at 1000 on BeyondArena. TabBench has no random forest on its board, so
+its Elo is centred instead: its 12 external models average 1000. Its Elo scale is therefore not comparable with the
+other two. On TabBench, the external models are first rated among themselves, and each Seldon model is then rated
+againstthisfixedfield. TheSeldonmodelsarethereforenotcomparedwitheachotherintheElofit, andwecompare
+them directly with win rates. The win rate of model A against model B is the fraction of comparisons that A wins,
+with ties counted as one half: per split on TabArena and BeyondArena, with each dataset weighted equally, and per
+dataset on TabBench. A model that fails on a dataset receives the score of a reference model: the default random
+forest on TabArena and BeyondArena, CatBoost (Prokhorenkova et al., 2018) on TabBench.
+4.2 Public Benchmarks
+4.2.1 TabArena
+TabArena has 51 datasets, 38 for classification and 13 for regression.
+Seldon ranks fourth and Seldon-Mini seventh among 109 entries.Figure 4 gives the official leaderboard, with
+Seldon+ added to the classification panel. Its 109 entries cover 59 models. Seldon reaches an Elo of 1904 overall,
+94 points below LimiX-2-1016 and 67 points below Kumo-Tabular. Its 95% interval overlaps those of the three
+entries above it. On classification, Seldon ranks third, behind LimiX-2-1016 and Kumo-Tabular. On regression,
+Seldon and Seldon-Mini rank fifth and seventh. Seldon+ is a classifier, so it has no overall or regression rating. On
+the 38 classification datasets, our evaluation service rates it at 1947+126
+−89 , second among the 116 entries of its board,
+behind LimiX-2-1016 (1969) and ahead of Kumo-Tabular (1941). The field of this board differs from that of the
+official classification view, which has 107 entries. This board runs the TabArena splits and scores every dataset with
+ROC AUC, whereas TabArena scores multiclass tasks with log loss.
+Seldon-Mini and Seldon lie on the Pareto front of Elo against inference time, overall and on classification.
+Figure 2 shows the fronts for classification and regression. On regression, Seldon-Mini lies on the front, and
+Inpriora is faster than Seldon with a higher Elo. Seldon-Mini also lies on the front of Elo against fit time, overall, on
+7
+
+1000 1250 1500
+Elo
+Kumo-Tabular
+Seldon
+Kumo-Tabular-Medium
+TabPFN-3.5
+LimiX-2-1016
+TabPFN-3.5-Fast
+Causilo
+Seldon-Mini
+Kumo-Tabular-Small
+TabFM
+LightGBM
+XGBoost
+Random forest
+All (103 datasets)
+1000 1250 1500
+Elo
+Seldon+
+Kumo-Tabular
+Seldon
+TabPFN-3.5
+Kumo-Tabular-Medium
+LimiX-2-1016
+TabPFN-3.5-Fast
+Causilo
+TabFM
+Seldon-Mini
+LightGBM
+XGBoost
+Random forest
+Classification (77)
+1000 1500
+Elo
+Kumo-Tabular
+Kumo-Tabular-Medium
+Seldon
+TabPFN-3.5
+LimiX-2-1016
+Kumo-Tabular-Small
+Seldon-Mini
+Causilo
+TabPFN-3.5-Fast
+EXAONE-Tabular
+LightGBM
+XGBoost
+Random forest
+Regression (26)
+Figure 5:BeyondArena leaderboard restricted to the IID track (random splits, 103 datasets), top 10 of 42 entries of each task
+view. Elo with 95% confidence interval; the default XGBoost is at 1000. Below the dotted line: the default LightGBM, XGBoost
+and random forest. Seldon+ is not on the official leaderboard: it is added to the classification panel with its rating from our
+evaluation service.
+classification and on regression.
+Subsets.TabArena labels 15 datasets as medium-sized, and Seldon ranks third on them. On the 10 medium-sized
+classification datasets, Seldon ranks second among the 103 leaderboard entries rated on this subset, behind
+LimiX-2-1016, with an Elo of 2433. On the 8 finance datasets, Seldon ranks in the top three on 6 and first on 2:
+Bank Customer Churn and credit-g.
+4.2.2 BeyondArena IID
+BeyondArena has 142 datasets with IID, temporal and grouped splits. We report its IID track, 103 datasets with
+random splits, since the Seldon models do not model temporal or grouped structure.
+Seldon ranks second among 42 entries on the IID track.Figure 5 gives the leaderboard. Its 42 entries cover 26
+models. Seldon reaches an Elo of 1518, 58 points below Kumo-Tabular. It ranks second on classification and third
+on regression. Seldon-Mini ranks eighth overall. On all 142 datasets, including the temporal and grouped tracks,
+Seldon ranks fourth. On the 77 IID classification datasets, our evaluation service rates Seldon+ at 1534+50
+−52, first
+among 43 entries, ahead of Kumo-Tabular (1529) and Seldon (1484). This board runs the BeyondArena splits and
+metrics, and we shift its Elo so that the default XGBoost is at 1000, as on the official leaderboard; Seldon then reads
+1481 on it, against 1484 officially.
+Subsets.BeyondArena labels tables with fewer than 1,000 training rows as tiny, and splits features into low- and
+high-dimensional. Seldon ranks second on the 17 multiclass datasets, and first on the 10 tiny, low-dimensional
+multiclass datasets. Seldon-Mini ranks third on the 9 tiny, high-dimensional datasets, all tasks included.
+Seldon-Mini and Seldon lie on the Pareto fronts of Elo against fit time and against inference time.This holds
+overall, on classification and on regression.
+8
+
+4.2.3 TabBench-Bio
+900 1000 1100 1200 1300
+Elo
+Kumo-Tabular
+Kumo-Tabular-Medium
+FTFM-1
+Seldon
+Seldon-Mini
+TabPFN-3.5
+RealTabPFN-2.5
+LimiX-2
+LightPFN-1.5.1
+TabPFN-3
+LightGBM
+XGBoost
+Random forest
+TabBench-Bio (46 datasets)
+Figure6:TabBench-Biopublishedleaderboard,top
+10 of 36 entries, and the default tree-based models
+below the dotted line.
+TabBench-Bio (Kreuer et al., 2026) is a living benchmark of high-
+dimensional biomedical tables, developed by an independent group
+and unrelated to our TabBench despite the similar name. It ranks
+modelsatitsreferencesetting,withatmost10,000featuresand100
+training rows per dataset. Its Elo is fitted on per-split comparisons,
+with the default random forest at 1000. We use its published
+leaderboard of 13 November 2026, which has 36 entries and does
+not include Seldon+; Figure 6 gives the top 10. Seldon+ ranks
+first in our own evaluation at this setting, outside the published
+leaderboard. On the published leaderboard, Kumo-Tabular ranks
+first with an Elo of 1240, and Kumo-Tabular-Medium second with
+1225. Seldon ranks third with 1210, tied with FTFM-1, which is
+evaluated on the classification datasets only. Seldon-Mini ranks
+fifth with 1199, and TabPFN-3.5 sixth with 1193. The 95% intervals of these six entries overlap. Kumo-Tabular,
+Seldon and Seldon-Mini select at most 500 features by default, and the benchmark removes this limit.
+4.3 Neuralk Private Benchmarks
+TabBench and Breaking TFMs are built and run by Neuralk. The datasets of TabBench are public OpenML datasets,
+but the selection, the protocol and the leaderboard are ours and are not public; Appendices A and B give what is
+needed to rebuild both benchmarks. Every model is run by our evaluation service with the same protocol, Seldon+
+included on TabBench.
+4.3.1 TabBench
+Datasets.TabBench holds 124 classification datasets from OpenML. Appendix A lists the datasets of the three
+suites and gives the full protocol. The datasets have 500 to 150,000 rows, with a median of 3,996, and 2 to
+1,776 features, with a median of 16.5. Of the 124 tasks, 86 are binary and 38 multiclass, with up to 100 classes.
+TabBench-Indus holds 54 industrial use cases built from public datasets, grouped by business vertical. A dataset
+enters TabBench-Indus when its prediction can inform a business decision and gradient-boosted trees do not already
+score close to the maximum. TabBench-Missing holds the 21 TabBench datasets with at least one missing cell,
+where the share of missing cells ranges from 0.01% to 63%.
+Seldon+ and Seldon rank first and second on TabBench.Figure 7 gives TabBench and TabBench-Indus, and the
+domains of the TabBench datasets. On TabBench, Seldon+ reaches an Elo of 1207 and Seldon 1178. The 95%
+intervals of the top four models overlap. On TabBench-Indus, LimiX-2 ranks first, Seldon+ second and Seldon
+fourth. On TabBench-Missing, Seldon+ and Seldon rank first and second. Seldon-Mini ranks ninth or tenth on the
+three suites.
+Head-to-head.Seldon+ wins against Seldon on 66% of TabBench datasets and 72% of TabBench-Indus datasets.
+Against Seldon-Mini, Seldon+ wins on 81% to 93% of the datasets of each suite, and Seldon wins on 81% to
+86%.
+Seldon+ ranks first in 11 of the 18 dataset groups shown.We place each Seldon model per group, for groups
+with at least five datasets. On TabBench, Seldon+ ranks first on finance (22 datasets), social and demographic, retail
+and e-commerce, agriculture and food, telecom, and image-derived data. On TabBench-Indus, it ranks first on
+credit, diagnosis, commerce and marketing. On TabBench-Missing, it ranks first on datasets with under 1% of cells
+missing. Seldonranksfirstonbiologyandchemistry, onthegrouplabelledother, andondatasetswith1%to10%of
+cells missing. LimiX-2 ranks first on clinical data, industrial sensors and the software use case of TabBench-Indus.
+Kumo-Tabular ranks first on software and systems.
+Seldon+ ranks first on most size, feature and class subsets.We also split TabBench by number of rows, features
+and classes. Seldon+ ranks first on 6 of the 11 subsets, and Seldon on 3. Seldon ranks first on the 29 datasets with
+fewer than 10 features. It also ranks first on the 9 datasets with at least 50,000 rows and on the 5 datasets with more
+than 10 classes. On these two subsets, Seldon+ runs out of memory on two and three datasets, and Kumo-Tabular
+and five other models fail on the same two large datasets.
+9
+
+600 800 1000 1200
+Elo
+Seldon+
+Seldon
+Kumo-Tabular
+LimiX-2
+TabFM
+TabPFN-3.5
+Kumo-Tabular-Medium
+TabPFN-3.5-Fast
+Seldon-Mini
+EXAONE-Tabular
+CatBoost
+TabBench (124 datasets)
+600 800 1000 1200
+Elo
+LimiX-2
+Seldon+
+Kumo-Tabular
+Seldon
+TabFM
+TabPFN-3.5
+Kumo-Tabular-Medium
+EXAONE-Tabular
+TabPFN-3.5-Fast
+Seldon-Mini
+CatBoost
+TabBench-Indus (54 datasets)
+0 10 20
+Datasets
+Other
+Text-derived
+Environment
+Transport and mobility
+HR and workforce
+Physics and astronomy
+Education
+Games and puzzles
+Image-derived
+Industrial sensors
+Telecom
+Biology and chemistry
+Agriculture and food
+Retail and e-commerce
+Clinical
+Social and demographic
+Software and systems
+Finance
+TabBench domains
+Figure 7:Left and centre: TabBench and TabBench-Indus, top 10 of 15 models per suite. Elo with 95% confidence interval.
+Below the dotted line: CatBoost, the only single tree-based model on these boards. A failure takes the score of CatBoost. Right:
+number of TabBench datasets per domain.
+4.3.2 Breaking TFMs
+BreakingTFMshas10probes,eachtestingonefailuremodeat2to4levels. Eachlevelisonesyntheticclassification
+table of 2,000 rows, and the lowest level of a probe is a control without the failure mode. The tables are drawn
+from known class probabilities, so the accuracy of the Bayes-optimal classifier is known. Appendix B defines every
+probe and level. Our evaluation service scores each model by accuracy, with 5-fold cross-validation. We divide the
+accuracy of a model on each table by the Bayes-optimal accuracy of that table. The relative loss of a model on a
+probe is the drop of this ratio from the control to the hardest level, in percent. Figure 8 gives the relative losses, with
+a negative loss shown as 0. The overall rank of a model is its mean rank over the nine probes every model is scored
+on. Seldon-Mini ranks first overall and Seldon fourth. Seldon+ and the tree-based models are not evaluated on this
+suite.
+Seldon, Seldon-Mini and Xiaomi-TabLDM solve the parity of 8 bits.The target is the parity of 8 binary features,
+with 5% of the labels flipped. Seldon, Seldon-Mini and Xiaomi-TabLDM reach the Bayes-optimal accuracy of
+95.4%, and TabFM reaches 93.8%. Kumo-Tabular reaches 67.4%, and the other models stay between 50.8% and
+63.3%.
+Seldon has the highest accuracy on the high-frequency target.The target is the sign ofsin(50𝑥), with 5% of
+the labels flipped. Seldon reaches 91.7% and Seldon-Mini 90.6%, against 94.5% for the Bayes-optimal classifier.
+TabICLv2 and Xiaomi-TabLDM fall to 50.0% and 59.8%.
+Every model loses accuracy on many classes and on a high-cardinality categorical.With 200 classes, the
+relative loss of every model is between 11.4% and 18.9%. Kumo-Tabular-Medium and Kumo-Tabular are the most
+accurate, with 67.5% and 67.3%, and Seldon reaches 65.4%. With a categorical feature of 1000 levels, the four best
+models are Seldon-Mini, Kumo-Tabular-Medium, Kumo-Tabular and Seldon, between 74.2% and 74.5%, against
+81.0% for the Bayes-optimal classifier. With 500 noise columns, the relative loss is 4.3% for Seldon and 0.5%
+for Seldon-Mini. On the target leak, the target hidden in a parity, the missing-not-at-random column, the shuffled
+category codes and the offset of106, the relative loss of every model is below 1%.
+4.4 Pairwise Win Rates
+Seldonwinsmorethanhalfofitscomparisonsagainstatleastfourofthesixleadingmodelsoneachbenchmark.
+Figure 9 gives the win rates of each Seldon model against six leading foundation models. Seldon wins 54% to
+77% of comparisons against Kumo-Tabular-Medium, TabPFN-3.5, TabFM and TabPFN-3.5-Fast. It wins 35% to
+38% against Kumo-Tabular on TabArena and BeyondArena, and 54% on TabBench. Against LimiX-2, Seldon
+wins 32% on TabArena, 43% on BeyondArena and 50% on TabBench. Seldon-Mini wins 54% and 51% against
+TabPFN-3.5-Fast on TabArena and BeyondArena, and 49% on TabBench. Seldon+ wins 54% to 86% against all six
+models on TabBench, and 53% to 74% on BeyondArena IID classification. On TabArena classification, it wins 50%
+to 70% against five of them, and 49% against LimiX-2.
+10
+
+Noise
+columns
+(500 columns)
+High-card.
+categorical
+(1000 levels)
+Category
+codes
+(shuffled)
+Target
+leak
+(95% of rows)
+Target in
+parity
+(parity leak)
+Missing not
+at random
+(100% missing)
+Feature
+offset
+(106)
+High
+frequency
+(k = 50)
+Parity
+of bits
+(8 bits)
+Many
+classes
+(200 classes)
+Overall
+(rank)
+Seldon
+Seldon-Mini
+Kumo-Tabular
+Kumo-Tabular-Medium
+Kumo-Tabular-Small
+TabFM
+Xiaomi-TabLDM
+TabICLv2
+Causilo
+EXAONE-Tabular
+4.3
+0.5
+2.6
+4.2
+2.6
+1.3
+2.4
+2.5
+0.5
+0.3
+8.3
+7.5
+8.2
+7.9
+10.5
+12.4
+12.7
+12.5
+11.8
+12.0
+0.6
+0.6
+0.0
+0.0
+0.0
+0.0
+0.3
+0.0
+0.0
+0.3
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.0
+0.2
+0.4
+0.5
+0.1
+0.0
+0.0
+0.0
+0.0
+0.0
+2.9
+4.0
+4.5
+4.6
+6.0
+4.6
+36.6
+47.0
+4.5
+9.6
+0.0
+0.0
+29.4
+46.5
+46.5
+1.6
+0.0
+33.6
+46.3
+46.7
+14.1
+15.0
+11.7
+11.4
+14.5
+n/a
+17.5
+18.9
+n/a
+16.4
+best second third
+Figure 8:Breaking TFMs: relative loss (%) of each model on each probe, defined in the text; the hardest level is in parentheses.
+Shading marks the three best models per column, darkest first. n/a: no score. Overall: rank by mean rank over the nine probes
+every model is scored on.
+0 25 50 75 100
+Win rate (%)
+Kumo-Tabular
+LimiX-2
+Kumo-Tabular-Medium
+TabPFN-3.5
+TabFM
+TabPFN-3.5-Fast
+Seldon
+0 25 50 75 100
+Win rate (%)
+Seldon-Mini
+0 25 50 75 100
+Win rate (%)
+Seldon+
+TabArena BeyondArena IID TabBench
+Figure9:WinratesofeachSeldonmodelagainstsixleadingfoundationmodelsonTabArena(51datasets,per-splitcomparisons),
+the BeyondArena IID track (103 datasets, per-split comparisons) and TabBench (124 datasets, per-dataset comparisons). The
+dashed line is 50%. LimiX-2 is the LimiX-2-1016 checkpoint on TabArena and BeyondArena, and the first LimiX-2 checkpoint
+on TabBench. Seldon+ is not on the TabArena and BeyondArena leaderboards; its win rates there come from our own runs of
+TabArena classification (38 datasets, ROC AUC) and BeyondArena IID classification (77 datasets), with per-split comparisons.
+5 Conclusion
+This report introduced Seldon, a family of three tabular foundation models. Seldon-Mini and Seldon are trained on
+synthetic tables only and predict on a new table in a single forward pass, with no training and no tuning. On the
+public benchmarks, Seldon ranks fourth among 109 entries on TabArena and second among 42 on the IID track of
+BeyondArena, and Seldon-Mini and Seldon both lie on the TabArena Pareto front of Elo against inference time.
+On our own benchmarks, Seldon+ and Seldon rank first and second on TabBench, and Breaking TFMs shows that
+Seldon and Seldon-Mini solve the parity of eight bits, which most of the other foundation models we evaluate do not.
+A small model can remain competitive: with 27M parameters, Seldon-Mini lies on that front alongside Seldon,
+eight times larger.
+TheSeldonPlan.Asingletableofindependentrowsisonlythebeginning. Thestructureddataonwhichdecisions
+aremadeisricher: rowsarriveovertime,tablesarelinkedtooneanother,cellsholdtextandimagesnexttonumbers,
+and the questions asked of the data are often causal, about the effect of an action rather than the value of a label.
+Synthetic priors are a natural path towards a broader array of capabilities, since structural causal models already
+describe time, relations and interventions. Seldon is the first step on a journey.
+11
+
+References
+NicolasAtienza, AlexandreAbraham, NicolasMakaroff, StanislasAngebault, LouisLeDain, SaloméGobbi, Arthur
+Nahmias, Clément Dureuil, Nicola Cancedda, and Alexandre Pasquiou. Seldon – foundation, made tabular.
+Neuralk-AI’s tabular foundation model for the industrial era. Technical report, Neuralk-AI, 2026.
+Ralph Allan Bradley and Milton E. Terry. Rank analysis of incomplete block designs: I. The method of paired
+comparisons.Biometrika, 1952.
+Tianqi Chen and Carlos Guestrin. XGBoost: A scalable tree boosting system. InKDD, 2016.
+Nick Erickson, Lennart Purucker, Andrej Tschalzev, David Holzmüller, Prateek Desai, David Salinas, and Frank
+Hutter. TabArena: Alivingbenchmarkformachinelearningontabulardata. InNeurIPS Datasets and Benchmarks
+Track, 2025.
+Anurag Garg, Muhammad Ali, Noah Hollmann, Lennart Purucker, Samuel Müller, and Frank Hutter. Real-
+TabPFN: Improving tabular foundation models via continued pre-training with real-world data.arXiv preprint
+arXiv:2507.03971, 2025.
+Noah Hollmann, Samuel Müller, Katharina Eggensperger, and Frank Hutter. TabPFN: A transformer that solves
+small tabular classification problems in a second. InICLR, 2023.
+Noah Hollmann, Samuel Müller, Lennart Purucker, Arjun Krishnakumar, Max Körfer, Shi Bin Hoo, Robin Tibor
+Schirrmeister, and Frank Hutter. Accurate predictions on small data with a tabular foundation model.Nature,
+2025.
+Benjamin Jäger, Nick Erickson, Léo Grinsztajn, Felix Birkel, Klemens Flöge, et al. TabPFN-3.5: Technical report.
+arXiv preprint arXiv:2609.17895, 2026.
+Weihao Kong, Erez Louidor Ilan, Shuxin Nie, Taman Narayan, Rajat Sen, Yichen Zhou, Deqing Fu, Samet Oymak,
+and Abhimanyu Das. TabFM: A zero-shot foundation model for tabular data.arXiv preprint arXiv:2609.37959,
+2026.
+Jules Kreuer, Sofiane Ouaari, Julia Hellmig, Julius Braitinger, and Nico Pfeifer. TabBench-Bio: A living benchmark
+for machine learning on high-dimensional biomedical tables.arXiv preprint arXiv:2609.07441, 2026.
+Juho Lee, Yoonho Lee, Jungtaek Kim, Adam Kosiorek, Seungjin Choi, and Yee Whye Teh. Set transformer: A
+framework for attention-based permutation-invariant neural networks. InICML, 2019.
+Junwei Ma, Valentin Thomas, Rasa Hosseinzadeh, Alex Labach, Jesse Cresswell, Keyvan Golestan, Guangwei Yu,
+Anthony L Caterini, and Maks Volkovs. TabDPT: Scaling tabular foundation models on real data. InNeurIPS,
+2025.
+Samuel Müller, Noah Hollmann, Sebastian Pineda Arango, Josif Grabocka, and Frank Hutter. Transformers can do
+Bayesian inference. InICLR, 2022.
+Liudmila Prokhorenkova, Gleb Gusev, Aleksandr Vorobev, Anna Veronika Dorogush, and Andrey Gulin. CatBoost:
+unbiased boosting with categorical features. InNeurIPS, 2018.
+Lennart Purucker, Andrej Tschalzev, Nick Erickson, Gioia Blayer, David Holzmüller, Alan Arazi, Alexander
+Pfefferle, Mustafa Tajjar, Gaël Varoquaux, and Frank Hutter. Beyond IID: How general are tabular foundation
+models, really? InNeurIPS Datasets and Benchmarks Track, 2026.
+Jingang Qu, David Holzmüller, Gaël Varoquaux, and Marine Le Morvan. TabICL: A tabular foundation model for
+in-context learning on large data. InICML, 2025.
+Jingang Qu, David Holzmüller, Gaël Varoquaux, and Marine Le Morvan. TabICLv2: A better, faster, scalable, and
+open tabular foundation model. InICML, 2026a.
+Jingang Qu, Valter Hudovernik, Martin Jurkovic, Cedric Lorenz, Akihiro Nitta, et al. NVIDIA Kumo Tabular sets a
+new accuracy-efficiency frontier for tabular prediction. Hugging Face blog, 2026b.
+Xingxuan Zhang, Gang Ren, Hao Yuan, Hao Zou, Hongze Tan, et al. LimiX-2: A contextual mechanism network
+towards general structured-data intelligence.arXiv preprint arXiv:2609.17488, 2026.
+Xiyuan Zhang, Danielle Maddix Robinson, Junming Yin, Nick Erickson, Abdul Fatir Ansari, et al. Mitra: Mixed
+synthetic priors for enhancing tabular foundation models. InNeurIPS, 2025.
+12
+
+Contributors
+Names are listed in alphabetical order of last name.
+Research.StanislasAngebault,NicolasAtienza,NicolaCancedda,AzizFouché,SaloméGobbi,EkaterinaIakovleva,
+Nicolas Makaroff, Arthur Nahmias, Paul Novello, Alexandre Pasquiou.
+Operations,go-to-market,marketingandengineering.JeremyBenSadoun,FrédéricCatherine,RaphaelDucasse,
+Marie Llorca, Theo Marcolini, Paul Martineau, Antoine Moissenot, Quentin Navellou, Aaron Stillwell, Alexis
+Wychovaniak.
+A TabBench
+TabBench is not public. This appendix gives what is needed to rebuild it: the datasets of each suite, how a table is
+read, the splits, the metric and the scoring rules. Tables 3 to 5 list the datasets.
+A.1 Suites
+TabBench has three suites. All three are classification suites, and every dataset is an OpenML dataset, named by its
+OpenML ID.
+• TabBenchholds 124 datasets, chosen to cover as many kinds of real tabular data as possible (Table 3). Each
+dataset has one domain label, used only to group results. The datasets have 500 to 150,000 rows, with a
+median of 3,996, and 2 to 1,776 features, with a median of 16.5. Of the 124 tasks, 86 are binary and 38
+multiclass, with up to 100 classes.
+• TabBench-Indusholds54datasets,eachanindustrialusecasebuiltfromapublicdataset(Table4). Adataset
+enters the suite when it is relevant to a business, when its prediction can inform a decision, and when a tabular
+model is the right tool for it. Duplicates are excluded, and so are datasets on which gradient-boosted trees
+already score close to the maximum. Each dataset has one use-case label. Of the 54 datasets, 52 are also in
+TabBench; the other two are KDDCup09_churn (1112) and Credit-Risk-Dataset (43454).
+• TabBench-Missingholds the 21 TabBench datasets with at least one missing cell (Table 5). The share of
+missing cells ranges from 0.01% to 63%. The datasets are grouped in three bands: under 1% of cells missing
+(10 datasets), 1% to 10% (8) and over 10% (3). TabBench-Missing needs no run of its own: its scores are the
+TabBench scores of these 21 datasets.
+A.2 Data
+Each table is the full OpenML dataset, as returned byopenml.datasets.get_dataset(id).get_data(). No
+row is removed or subsampled, and no feature is removed. The target is the default target attribute of the OpenML
+dataset, andloan_status for Credit-Risk-Dataset (43454), which has none; every other column is a feature. Our
+evaluation service reads a parquet snapshot of each table, taken once, so that every run sees the same rows.
+The service hands each model the raw features of the training rows. It replaces±∞ with a missing value and
+drops the columns that are missing on every training row. Missing values are kept. A model that does not encode
+categorical or datetime features itself receives a default encoding, fitted on the training rows only: constant and
+duplicate columns are dropped, a datetime becomes seconds since the epoch, plus its year, month, day and weekday
+when these vary over the training rows, and every other non-numeric column becomes integer codes in sorted order
+of its levels (the declared order for a category column), with a level unseen in training coded as missing. The Seldon
+models receive the raw features and apply their own preprocessing.
+A.3 Protocol
+Splits.Each dataset is evaluated with 5-fold cross-validation, stratified on the target and shuffled with seed 0.
+Thefoldsarethoseofscikit-learn’s StratifiedKFold,with n_splits=5, shuffle=Trueand random_state=0,
+applied to the rows in their OpenML order. A model is fitted on four folds and predicts class probabilities on the
+fifth, once per fold.
+13
+
+Metric.Each fold is scored with ROC AUC. For a binary task, it is the ROC AUC of the second class in sorted
+label order. For a multiclass task, it is the mean of the one-vs-rest ROC AUCs over the classes present in the test
+fold. The score of a model on a dataset is the mean over the five folds.
+Failures.A model fails on a dataset when any of its five folds raises an error, runs out of memory, or exceeds the
+time budget of 9,000 seconds per dataset, that is 1,800 seconds per fold. A failed dataset receives the score of the
+default CatBoost on that dataset.
+Ranking.Models are ranked with the Elo and the win rates of Section 4.1. The external models are first rated
+among themselves, with 100 bootstrap resamples over datasets for the confidence intervals. Each Seldon model is
+then rated against this fixed field.
+A.4 Datasets
+Table 3:TabBench: the 124 OpenML datasets, with their number of rows, features (target excluded) and classes, and the domain
+used to group them.
+ID Name Rows Feat. Cl. Domain
+18 mfeat-morphological 2,000 6 10 image-derived
+22 mfeat-zernike 2,000 47 10 image-derived
+23 cmc 1,473 9 3 social and demographic
+29 credit-approval 690 15 2 finance
+31 credit-g 1,000 20 2 finance
+37 diabetes 768 8 2 clinical
+54 vehicle 846 18 4 image-derived
+60 waveform-5000 5,000 40 3 other
+137 BNG(tic-tac-toe) 39,366 9 2 games and puzzles
+179 adult 48,842 14 2 social and demographic
+181 yeast 1,484 8 10 biology and chemistry
+185 baseball 1,340 16 3 other
+188 eucalyptus 736 19 5 agriculture and food
+255 BNG(cmc) 55,296 9 3 social and demographic
+301 ozone_level 2,536 72 2 environment
+310 mammography 11,183 6 2 clinical
+335 monks-problems-3 554 6 2 other
+372 internet_usage 10,108 71 46 telecom
+469 analcatdata_dmft 797 4 6 clinical
+741 rmftsa_sleepdata 1,024 2 2 clinical
+803 delta_ailerons 7,129 5 2 transport and mobility
+930 colleges_usnews 1,302 33 2 education
+1037 ada_prior 4,562 14 2 social and demographic
+1043 ada_agnostic 4,562 48 2 social and demographic
+1046 mozilla4 15,545 5 2 software and systems
+1049 pc4 1,458 37 2 software and systems
+1050 pc3 1,563 37 2 software and systems
+1063 kc2 522 21 2 software and systems
+1067 kc1 2,109 21 2 software and systems
+1068 pc1 1,109 21 2 software and systems
+1120 MagicTelescope 19,020 10 2 physics and astronomy
+1220 Click_prediction_small 39,948 9 2 retail and e-commerce
+1444 PizzaCutter3 1,043 37 2 software and systems
+1464 blood-transfusion-service-center 748 4 2 clinical
+1475 first-order-theorem-proving 6,118 51 6 software and systems
+1480 ilpd 583 10 2 clinical
+1487 ozone-level-8hr 2,534 72 2 environment
+1489 phoneme 5,404 5 2 other
+1494 qsar-biodeg 1,055 41 2 biology and chemistry
+1509 walking-activity 149,332 4 22 industrial sensors
+1548 autoUniv-au4-2500 2,500 100 3 other
+1552 autoUniv-au7-1100 1,100 12 5 other
+1557 abalone 4,177 8 3 agriculture and food
+4538 GesturePhaseSegmentationProcessed 9,873 32 5 industrial sensors
+6332 cylinder-bands 540 37 2 industrial sensors
+23381 dresses-sales 500 12 2 retail and e-commerce
+40478 thyroid-dis 2,800 26 5 clinical
+40646 GAMETES_Epistasis_2-Way_20atts_0.1H_EDM-1_1 1,600 20 2 biology and chemistry
+40649 GAMETES_Heterogeneity_20atts_1600_
+Het_0.4_0.2_50_EDM-2_001
+1,600 20 2 biology and chemistry
+40668 connect-4 67,557 42 3 games and puzzles
+40677 led24 3,200 24 10 image-derived
+40678 led7 3,200 7 10 image-derived
+40701 churn 5,000 20 2 telecom
+40981 Australian 690 14 2 finance
+40982 steel-plates-fault 1,941 27 7 industrial sensors
+40994 climate-model-simulation-crashes 540 18 2 software and systems
+41027 jungle_chess_2pcs_raw_endgame_complete 44,819 6 3 games and puzzles
+41143 jasmine 2,984 144 2 text-derived
+41156 ada 4,147 48 2 social and demographic
+14
+
+Table 3 (continued)
+ID Name Rows Feat. Cl. Domain
+41169 helena 65,196 27 100 other
+41671 microaggregation2 20,000 20 5 social and demographic
+41705 ASP-POTASSCO-classification 1,294 142 11 software and systems
+41721 FOREX_audcad-day-High 1,834 11 2 finance
+41865 FOREX_audsgd-hour-High 43,825 11 2 finance
+41875 FOREX_audchf-day-High 1,833 11 2 finance
+41882 FOREX_audjpy-day-High 1,832 11 2 finance
+42178 telco-customer-churn 7,043 19 2 telecom
+42464 Waterstress 1,188 22 2 agriculture and food
+43582 Pima-Indians-Diabetes 768 8 2 clinical
+43672 Heart-Disease-Dataset-(Comprehensive) 1,190 11 2 clinical
+43812 Performance-Prediction 1,340 20 2 other
+44089 credit 16,714 10 2 finance
+44123 house_16H 13,488 16 2 social and demographic
+44124 kdd_ipums_la_97-small 5,188 20 2 social and demographic
+44130 eye_movements 7,608 20 2 industrial sensors
+44150 VulNoneVul 5,692 16 2 software and systems
+44160 rl 4,970 12 2 other
+44162 compass 16,644 17 2 social and demographic
+44186 KDDCup09_upselling 5,128 49 2 telecom
+44528 airlines_seed_0_nrows_2000_
+nclasses_10_ncols_100_stratify_True
+2,000 7 2 transport and mobility
+44966 solar_flare 1,066 10 8 physics and astronomy
+44967 student_performance_por 649 30 17 education
+44971 white_wine 4,898 11 7 agriculture and food
+44972 red_wine 1,599 11 6 agriculture and food
+45052 cmc 1,473 9 3 social and demographic
+45062 shrutime 10,000 10 2 finance
+45064 Insurance 23,548 10 2 finance
+45067 okcupid_stem 26,677 13 3 social and demographic
+45075 KDD 5,032 45 2 telecom
+45547 Cardiovascular-Disease-dataset 70,000 11 2 clinical
+45553 FICO-HELOC-cleaned 9,871 23 2 finance
+45558 Pulsar-Dataset-HTRU2 17,898 8 2 physics and astronomy
+45578 California-Housing-Classification 20,640 8 2 social and demographic
+46356 GermanCreditData 1,000 21 2 finance
+46441 Credit_Score_Classification 100,000 27 3 finance
+46905 Amazon_employee_access 32,769 9 2 HR and workforce
+46910 bank-marketing 45,211 13 2 finance
+46911 Bank_Customer_Churn 10,000 10 2 finance
+46912 Bioresponse 3,751 1,776 2 biology and chemistry
+46916 coil2000_insurance_policies 9,822 85 2 finance
+46919 credit_card_clients_default 30,000 23 2 finance
+46922 Diabetes130US 71,518 47 2 clinical
+46924 E-CommereShippingData 10,999 10 2 retail and e-commerce
+46925 Employee 4,653 8 2 HR and workforce
+46927 Fitness_Club 1,500 6 2 retail and e-commerce
+46929 GiveMeSomeCredit 150,000 10 2 finance
+46932 heloc 10,459 23 2 finance
+46933 hiva_agnostic 3,845 1,617 3 biology and chemistry
+46935 HR_Analytics_Job_Change_of_Data_Scientists 19,158 12 2 HR and workforce
+46937 in_vehicle_coupon_recommendation 12,684 24 2 retail and e-commerce
+46938 Is-this-a-good-customer 1,723 13 2 finance
+46939 kddcup09_appetency 50,000 212 2 telecom
+46940 Marketing_Campaign 2,240 25 2 retail and e-commerce
+46941 maternal_health_risk 1,014 6 3 clinical
+46947 online_shoppers_intention 12,330 17 2 retail and e-commerce
+46950 polish_companies_bankruptcy 5,910 64 2 finance
+46951 Pumpkin_Seeds 2,500 12 2 agriculture and food
+46956 seismic-bumps 2,584 15 2 industrial sensors
+46960 students_dropout_and_academic_success 4,424 36 3 education
+46962 taiwanese_bankruptcy_prediction 6,819 94 2 finance
+46963 website_phishing 1,353 9 3 software and systems
+46969 NATICUSdroid 7,491 86 2 software and systems
+46979 jm1 10,885 21 2 software and systems
+46980 MIC 1,699 111 8 clinical
+Table 4:TabBench-Indus: the 54 OpenML datasets and the business use case used to group them. All but KDDCup09_churn
+(1112) and Credit-Risk-Dataset (43454) are also in TabBench.
+ID Name Rows Feat. Cl. Use case
+37 diabetes 768 8 2 diagnosis
+179 adult 48,842 14 2 marketing
+310 mammography 11,183 6 2 diagnosis
+1046 mozilla4 15,545 5 2 software
+1067 kc1 2,109 21 2 software
+1112 KDDCup09_churn 50,000 230 2 churn
+1220 Click_prediction_small 39,948 9 2 marketing
+1480 ilpd 583 10 2 diagnosis
+6332 cylinder-bands 540 37 2 sensor
+15
+
+Table 4 (continued)
+ID Name Rows Feat. Cl. Use case
+23381 dresses-sales 500 12 2 commerce
+40478 thyroid-dis 2,800 26 5 diagnosis
+40701 churn 5,000 20 2 churn
+40981 Australian 690 14 2 credit
+40982 steel-plates-fault 1,941 27 7 sensor
+40994 climate-model-simulation-crashes 540 18 2 software
+41721 FOREX_audcad-day-High 1,834 11 2 stocks
+41865 FOREX_audsgd-hour-High 43,825 11 2 stocks
+41875 FOREX_audchf-day-High 1,833 11 2 stocks
+41882 FOREX_audjpy-day-High 1,832 11 2 stocks
+42178 telco-customer-churn 7,043 19 2 churn
+43454 Credit-Risk-Dataset 32,581 11 2 credit
+43672 Heart-Disease-Dataset-(Comprehensive) 1,190 11 2 diagnosis
+44186 KDDCup09_upselling 5,128 49 2 commerce
+44528 airlines_seed_0_nrows_2000_
+nclasses_10_ncols_100_stratify_True
+2,000 7 2 logistics
+45064 Insurance 23,548 10 2 insurance
+45067 okcupid_stem 26,677 13 3 marketing
+45075 KDD 5,032 45 2 marketing
+45547 Cardiovascular-Disease-dataset 70,000 11 2 diagnosis
+45553 FICO-HELOC-cleaned 9,871 23 2 credit
+46356 GermanCreditData 1,000 21 2 credit
+46441 Credit_Score_Classification 100,000 27 3 credit
+46905 Amazon_employee_access 32,769 9 2 HR
+46910 bank-marketing 45,211 13 2 marketing
+46911 Bank_Customer_Churn 10,000 10 2 churn
+46916 coil2000_insurance_policies 9,822 85 2 insurance
+46919 credit_card_clients_default 30,000 23 2 credit
+46922 Diabetes130US 71,518 47 2 diagnosis
+46924 E-CommereShippingData 10,999 10 2 logistics
+46925 Employee 4,653 8 2 HR
+46927 Fitness_Club 1,500 6 2 commerce
+46929 GiveMeSomeCredit 150,000 10 2 credit
+46935 HR_Analytics_Job_Change_of_Data_Scientists 19,158 12 2 HR
+46937 in_vehicle_coupon_recommendation 12,684 24 2 commerce
+46938 Is-this-a-good-customer 1,723 13 2 credit
+46939 kddcup09_appetency 50,000 212 2 marketing
+46940 Marketing_Campaign 2,240 25 2 commerce
+46941 maternal_health_risk 1,014 6 3 diagnosis
+46947 online_shoppers_intention 12,330 17 2 commerce
+46950 polish_companies_bankruptcy 5,910 64 2 credit
+46956 seismic-bumps 2,584 15 2 sensor
+46962 taiwanese_bankruptcy_prediction 6,819 94 2 credit
+46963 website_phishing 1,353 9 3 software
+46969 NATICUSdroid 7,491 86 2 software
+46980 MIC 1,699 111 8 diagnosis
+Table5:TabBench-Missing: the21TabBenchdatasetswithatleastonemissingcell, andthebandoftheirshareofmissingcells.
+ID Name Rows Feat. Cl. Missing cells
+29 credit-approval 690 15 2 under 1% of cells missing
+179 adult 48,842 14 2 under 1% of cells missing
+185 baseball 1,340 16 3 under 1% of cells missing
+188 eucalyptus 736 19 5 1 to 10% of cells missing
+372 internet_usage 10,108 71 46 under 1% of cells missing
+930 colleges_usnews 1,302 33 2 over 10% of cells missing
+1037 ada_prior 4,562 14 2 under 1% of cells missing
+6332 cylinder-bands 540 37 2 1 to 10% of cells missing
+23381 dresses-sales 500 12 2 over 10% of cells missing
+41705 ASP-POTASSCO-classification 1,294 142 11 1 to 10% of cells missing
+43812 Performance-Prediction 1,340 20 2 under 1% of cells missing
+46441 Credit_Score_Classification 100,000 27 3 1 to 10% of cells missing
+46922 Diabetes130US 71,518 47 2 1 to 10% of cells missing
+46927 Fitness_Club 1,500 6 2 under 1% of cells missing
+46929 GiveMeSomeCredit 150,000 10 2 1 to 10% of cells missing
+46935 HR_Analytics_Job_Change_of_Data_Scientists 19,158 12 2 under 1% of cells missing
+46939 kddcup09_appetency 50,000 212 2 over 10% of cells missing
+46940 Marketing_Campaign 2,240 25 2 under 1% of cells missing
+46950 polish_companies_bankruptcy 5,910 64 2 1 to 10% of cells missing
+46979 jm1 10,885 21 2 under 1% of cells missing
+46980 MIC 1,699 111 8 1 to 10% of cells missing
+16
+
+B Breaking TFMs
+Breaking TFMs is a suite of 31 synthetic binary and multiclass classification tables. They form 10 probes, each
+testing one failure mode at 2 to 4 levels. The lowest level of each probe is its control, the same kind of table without
+the failure mode. Table 6 lists the probes.
+B.1 Tables
+Each table has 2,000 rows, and the class probabilities𝑝(𝑦|𝑥) of each row are known in closed form. A label is
+drawn from them, except in two cases. In the target leak, target in parity and missing not at random probes, the label
+is drawn from the base probability, the leak or the missingness is drawn given the label, and𝑝(𝑦|𝑥) is the posterior.
+In the many-classes probe, the classes are balanced and the features are drawn given the class. The tables are fixed:
+each is drawn once, with a random generator seeded with 0.
+Most probes share the same informative features: five standard normal features𝑥1, . . . , 𝑥5 and a logit
+ℓ(𝑥)=
+5∑︁
+𝑗=1
+𝑤 𝑗 𝑥 𝑗 , 𝑤 𝑗 ∈ {−0.8,+0.8}drawn uniformly,(6)
+with 𝑝(𝑦=1|𝑥)=𝜎(ℓ(𝑥)) and 𝜎 the logistic function. Below, “base” means these five features with this logit. A
+probe adds a column to the base, modifies the base, or replaces the base.
+Noise columns.The base plus𝑘∈ {0,10,100,500}standard normal columns, independent of the target.
+High-cardinality categorical.The base plus one categorical column of𝐿∈ {10,100,1000}equally likely levels,
+stored as strings. Level𝑐adds𝑏 𝑐 ∼ N (0,1.5 2)to the logit:𝑝(𝑦=1|𝑥)=𝜎(ℓ(𝑥) +𝑏 𝑐).
+Category codes.The base plus one categorical column of 20 equally likely levels. Level𝑐∈ {0, . . . ,19} adds
+−2+4𝑐/19 tothelogit,alinearrampfrom −2to 2. Thecolumnisstoredasintegers. Inthecontrol,theinteger
+is 𝑐, so the logit is monotone in it. At the hardest level, the integer is𝜋(𝑐) for a fixed random permutation𝜋 of
+the 20 codes.
+Target leak.Thebaseplus51furthercolumns: 50standardnormalnoisecolumnsand,atarandompositionamong
+them, one binary leak column. With probability𝑞∈ {0,0.8,0.95} the leak equals𝑦, else it is a fair coin. The
+class probabilities are the posterior given the base and the leak,𝑝(𝑦|𝑥) ∝𝑝 0 (𝑦|𝑥)𝑃(leak|𝑦) , where𝑝0 is
+the base probability, with𝑃(leak=𝑦|𝑦)=(1+𝑞)/2.
+Target in parity.As the target leak, with an integer leak column2𝑢+𝑟 , where𝑢 is uniform over{0, . . . ,19}. In
+the control, 𝑟 is a fair coin; at the hardest level,𝑟=𝑦 , so the parity of the column is the target and the
+Bayes-optimal accuracy is 100%.
+Missing not at random.The base plus one standard normal column, independent of the target, made missing on
+a share𝑚∈ {0,0.3,1} of the rows with𝑦=1 and on no row with𝑦=0 . The class probabilities are the
+posterior given the base and whether the column is missing: a missing value implies𝑦=1.
+Feature offset.The base, with a constant10𝑠, 𝑠∈ {0,6} , added to each of the five features. In 32-bit floats, the
+features lose precision as𝑠grows. The class probabilities are those of the base.
+High frequency.Onefeature 𝑥0,uniformover [−𝜋, 𝜋],andfourstandardnormalnoisefeatures. 𝑝(𝑦=1|𝑥)=0.95
+whensin(𝑘𝑥 0)>0and0.05otherwise, for𝑘∈ {1,5,20,50}, so 5% of the labels are flipped.
+Parity of bits.Eight uniform binary features𝑏1, . . . , 𝑏8. 𝑝(𝑦=1|𝑥)=0.95 when 𝑏1 + · · · +𝑏𝑛 is odd and0.05
+otherwise, for𝑛∈ {1,4,6,8}.
+Many classes.𝐾∈ {2,10,50,200} classes,eachwith 2000/𝐾 rows. Eachclass 𝑘 hasacentre 𝜇𝑘 ∼ N (0,1.5 2𝐼10),
+and a row of class𝑦 has the ten features𝑥∼ N (𝜇 𝑦, 𝐼10). The class probabilities are 𝑝(𝑦=𝑘|𝑥) ∝
+exp(−∥𝑥−𝜇 𝑘 ∥2/2).
+B.2 Protocol
+EachtableisevaluatedwiththesplitsandpreprocessingofTabBench(AppendixA):5-foldstratifiedcross-validation
+with seed 0. Unlike on TabBench, a failure is not replaced by the score of CatBoost: the model has no score on that
+17
+
+Table 6:The probes of Breaking TFMs. Features: number of feature columns, from the control to the hardest level where it
+changes. Levels: the level of each table, the control first.𝑎★: accuracy of the Bayes-optimal classifier on each table, in percent,
+in the same order.
+Probe Features Levels𝒂 ★ (%)
+Noise columns 5 to 505 0, 10, 100, 500 columns 76.7, 76.7, 76.7, 76.7
+High-card. categorical 6 10, 100, 1000 levels 77.8, 79.8, 81.0
+Category codes 6 ordered, shuffled 79.1, 79.1
+Target leak 56𝑞=0,0.8,0.9576.7, 89.8, 97.2
+Target in parity 56 coin flip, target 76.7, 100.0
+Missing not at random 6 0%, 30%, 100% missing 76.7, 79.8, 100.0
+Feature offset 510 0,10 6 76.7, 76.7
+High frequency 5𝑘=1,5,20,5094.2, 94.5, 94.5, 94.5
+Parity of bits 8 1, 4, 6, 8 bits 95.2, 94.8, 94.1, 95.4
+Many classes 10 2, 10, 50, 200 classes 100.0, 96.4, 91.8, 76.2
+table. Each fold is scored with accuracy, the share of test rows whose most probable class is the label, and the score
+of a table is the mean over its five folds.
+The Bayes-optimal classifier predictsarg max𝑦 𝑝(𝑦|𝑥) . Its accuracy𝑎★ is computed on all 2,000 rows of the table,
+from the drawn labels, and Table 6 gives it for every level. For a model of accuracy𝑎 on a table, the normalised
+accuracy is𝑎/𝑎★. The relative loss of a model on a probe is the drop of the normalised accuracy from the control to
+the hardest level, in percent:
+Δ =100
+ 𝑎control
+𝑎★
+control
+− 𝑎hardest
+𝑎★
+hardest
+
+.(7)
+A negative relative loss is shown as 0 in Figure 8. The overall position of a model is its mean rank over the nine
+probes on which every model is scored, all but many classes, with tied models taking their average rank.
+18

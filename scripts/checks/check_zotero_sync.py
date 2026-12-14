@@ -8,9 +8,9 @@ its Local API enabled; an unavailable API is an error, not a DB fallback.
 
 What it compares
 ----------------
-* **Presence** — every live reference in the Zotero collection should
-  have a file in ``papers/<year>/``, and every file in ``papers/``
-  should have a Zotero item.
+* **Presence** — every paper needs a unique PDF in ``papers/<year>/``
+  and every filed PDF needs a live Zotero item. HTML technical reports
+  require an explicit registry entry, matching metadata and linked coverage.
 * **Date** — the filed version's arXiv date vs the folder/month prefix;
   publication-date differences in Zotero are informational when the
   stored version's banner confirms the filename.
@@ -145,7 +145,10 @@ def match_library_file(title: str, lib: dict[str, Path]) -> str | None:
         lsig = signature(Path(name).stem)
         if tsig in lsig:                     # exact title inside MM_Author_Title
             score = 1.0
-        elif len(tsig) >= 25 and tsig[:25] in lsig:   # Zotero-side truncation
+        elif (len(tsig) >= 25 and tsig[:25] in lsig
+              and tsig.startswith(lsig[lsig.index(tsig[:25]):])):
+            # The entire remaining filename must be a prefix of this title.
+            # Several distinct papers start with "Tabular Foundation Models".
             score = 0.95
         else:
             score = difflib.SequenceMatcher(None, lsig, tsig).ratio()
@@ -288,6 +291,12 @@ def compare(z: ZoteroReader, collection: dict) -> tuple[dict, Report, list[str]]
     lib = library_papers()
     matched_lib: dict[str, str] = {}
     items = z.items(collection["key"])
+    registry = _PAPERS / "web_sources.json"
+    records = json.loads(registry.read_text(encoding="utf-8"))["sources"] if registry.exists() else []
+    online = {record["zotero_item_key"]: record for record in records}
+    if len(online) != len(records):
+        rep.add("Duplicate item in online report registry", str(registry))
+    matched_online = 0
 
     for item in items:
         d = item["data"]
@@ -306,6 +315,31 @@ def compare(z: ZoteroReader, collection: dict) -> tuple[dict, Report, list[str]]
             rep.add("Zotero items with neither DOI nor URL", label)
 
         pdfs = z.pdfs(key)
+        if key in online:
+            # Explicitly registered HTML reports only. A missing paper PDF
+            # or a newly attached edition still requires review.
+            record = online.pop(key)
+            current = {
+                "title": title, "url": d.get("url"), "publication_date": d.get("date"),
+                "citation_key": d.get("citationKey"), "item_type": d.get("itemType"),
+                "authors": [c.get("name") or " ".join(
+                    filter(None, (c.get("firstName"), c.get("lastName")))) for c in authors],
+            }
+            if (pdfs or d.get("itemType") != "webpage"
+                    or d.get("websiteType") != "Technical report"):
+                rep.add("Review online report type or new PDF", label)
+            for field, value in current.items():
+                if not value or value != record.get(field):
+                    rep.add("Online report metadata mismatch", f"{label} | {field}")
+            summary = (_ROOT / "SUMMARIES.md").read_text(encoding="utf-8")
+            synthesis = (_ROOT / "SYNTHESIS.md").read_text(encoding="utf-8")
+            anchor = record["anchor"]
+            if (f'<a id="{anchor}"></a>' not in summary
+                    or record["citation_key"] not in summary or record["url"] not in summary
+                    or f"SUMMARIES.md#{anchor}" not in synthesis):
+                rep.add("Online report missing from documentation", label)
+            matched_online += 1
+            continue
         if not pdfs:
             rep.add("Zotero items with no PDF attachment", label)
         for attachment in pdfs:
@@ -352,6 +386,8 @@ def compare(z: ZoteroReader, collection: dict) -> tuple[dict, Report, list[str]]
         if not (_PAPERS / "text" / pdf.parent.name / (pdf.stem + ".txt")).is_file():
             rep.add("PDFs with no text extraction", f"{pdf.parent.name}/{name}")
 
+    for key in online:
+        rep.add("Registered online report absent from Zotero collection", key)
     for name, path in sorted(lib.items()):
         if name not in matched_lib:
             rep.add("In papers/ but NOT in the Zotero collection",
@@ -362,6 +398,7 @@ def compare(z: ZoteroReader, collection: dict) -> tuple[dict, Report, list[str]]
         "items in collection": len(items),
         "PDFs in papers/": len(lib),
         "matched": len(matched_lib),
+        "registered online reports": matched_online,
     }
     return stats, rep, notes
 

@@ -214,6 +214,22 @@ REPOSITORIES: dict[str, str | dict] = {
         "include": _PY_DOCS | {"*.sh", "*.yaml", "*.yml", "*.toml", "*.rs", "*.cu", "*.cuh", "*.cpp", "*.h", "LICENSE*", "NOTICE*"},
         "exclude": {"results/*", "outputs/*", "weights/*", "checkpoints/*", "AGENTS.md", "CLAUDE.md", ".agents/*", ".claude/*"},
     },
+    "WeightedPFN.txt": {
+        "url": "https://github.com/xiajunwen1007/WeightedPFN",
+        "source_only": True,
+        "identity": "https://arxiv.org/abs/2611.29789",
+        "include": _PY_DOCS | {"*.sh", "LICENSE*", "NOTICE*"},
+        "exclude": {"data/*", "results/*", "models/weights/*", "datasets/*", "embeddings/*"},
+        "note": "official WeightedPFN implementation, excluding data, weights and generated results",
+    },
+    "RoFE.txt": {
+        "url": "https://github.com/yihao-qiao/RoFE",
+        "source_only": True,
+        "identity": "https://arxiv.org/abs/2611.31049",
+        "include": _PY_DOCS | {"*.sh", "LICENSE*", "NOTICE*"},
+        "exclude": {"data/*", "results/*", "models/weights/*", "datasets/*", "embeddings/*"},
+        "note": "official Rotated frozen embeddings, excluding data, weights and generated results",
+    },
     "TILE.txt": {
         "url": "https://github.com/soda-inria/tile",
         "source_only": True,

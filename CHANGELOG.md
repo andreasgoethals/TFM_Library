@@ -4,6 +4,13 @@ Human-readable log of library updates, **newest first**. Consuming projects
 pin a commit of this repo — read this to decide whether to update your pin.
 One line per change; one dated section per day.
 
+## 2026-12-14
+
+- Added 13 papers and one HTML report. The collection now covers 90 papers plus the TabPFN-4 preview.
+- Updated five filed editions, including the TMLR version of From Tables to Time, and kept first release dates distinct from revision dates.
+- Connected multimodal representation, context cost, weighted learning and robustness results to the existing synthesis.
+- Registered RoFE and WeightedPFN source snapshots. Updated linked and stored Zotero attachment handling and removed a false match between similarly titled papers.
+
 ## 2026-11-20
 
 - Added Hog et al. on choosing synthetic table sizes and testing scaling prescriptions on held-out datasets.

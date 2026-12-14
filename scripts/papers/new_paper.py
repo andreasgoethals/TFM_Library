@@ -49,13 +49,11 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
-import json
 import re
 import shutil
 import sys
 import time as _time
 import urllib.error
-import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -74,23 +72,11 @@ _ARXIV_API = "http://export.arxiv.org/api/query?id_list={ids}"
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _UA = "tfm-library-maintenance/1.0"
 
-_ZOTERO_LOCAL = "http://localhost:23119/api/users/0"
+from checks.check_zotero_sync import ZoteroReader  # noqa: E402
+
 # The collection that defines what belongs in papers/ (AGENTS.md). Matched
 # as a substring: the numeric prefixes are sort keys and get renumbered.
 MIRRORED = "Tabular Foundation Models"
-
-
-def _zotero_base_path() -> str | None:
-    """Zotero's base attachment directory, from its own preferences."""
-    try:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-        import check_zotero_sync as _z          # noqa: PLC0415
-        return _z.read_zotero_prefs().get("extensions.zotero.baseAttachmentPath")
-    except Exception:
-        return None
-
-
-_ZOTERO_BASE = _zotero_base_path()
 
 
 @dataclass
@@ -214,14 +200,9 @@ def from_zotero(key: str) -> tuple[Meta, Path]:
     wrong author list gets in. It also enforces the scope rule: the item
     must be in the mirrored collection.
     """
-    def api(path: str):
-        req = urllib.request.Request(_ZOTERO_LOCAL + path,
-                                     headers={"Zotero-API-Version": "3"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.loads(r.read().decode("utf-8"))
-
+    reader = ZoteroReader()
     try:
-        item = api(f"/items/{key}")
+        item = reader.get(f"/items/{key}")
     except (urllib.error.URLError, urllib.error.HTTPError) as exc:
         sys.exit(f"could not reach Zotero ({exc}).\n"
                  f"Zotero must be running with Settings -> Advanced -> "
@@ -230,7 +211,7 @@ def from_zotero(key: str) -> tuple[Meta, Path]:
     d = item["data"]
 
     # scope check: AGENTS.md says the mirrored collection defines papers/
-    names = {c["key"]: c["data"]["name"] for c in api("/collections?limit=100")}
+    names = {c["key"]: c["data"]["name"] for c in reader.all("/collections")}
     mine = [names.get(c, "?") for c in d.get("collections", [])]
     if not any(MIRRORED in n for n in mine):
         sys.exit(f"'{d.get('title', key)}' is not in a collection named "
@@ -249,18 +230,16 @@ def from_zotero(key: str) -> tuple[Meta, Path]:
                  f"Fix it in Zotero, or pass --year/--month.")
     arx = re.search(r"(\d{4}\.\d{4,5})", (d.get("url", "") + d.get("DOI", "")))
 
-    # the PDF: a linked file resolved against Zotero's base directory
+    # The Local API resolves both linked files and Zotero-managed downloads.
     pdf_path = None
-    for child in api(f"/items/{key}/children"):
-        cd = child["data"]
-        if cd.get("contentType") != "application/pdf":
+    for child in reader.pdfs(key):
+        try:
+            candidate = reader.file_path(child["key"])
+        except (urllib.error.URLError, ValueError):
             continue
-        p = cd.get("path", "")
-        if p.startswith("attachments:") and _ZOTERO_BASE:
-            cand = Path(_ZOTERO_BASE) / p[len("attachments:"):]
-            if cand.is_file():
-                pdf_path = cand
-                break
+        if candidate.is_file():
+            pdf_path = candidate
+            break
     if pdf_path is None:
         sys.exit("that Zotero item has no resolvable PDF attachment; "
                  "attach the PDF in Zotero first.")

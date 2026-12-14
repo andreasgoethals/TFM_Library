@@ -1,0 +1,1006 @@
+MultiModalPFN: Extending Prior-Data Fitted Networks
+for Multimodal Tabular Learning
+Wall Kim
+Samsung Electronics
+Hwaseong, South Korea
+wall.kim@samsung.com
+Chaeyoung Song Hanul Kim
+Seoul National University of Science and Technology
+Seoul, South Korea
+{cysong, hukim}@seoultech.ac.kr
+Abstract
+Recently, TabPFN has gained attention as a foundation
+model for tabular data. However, it struggles to inte-
+grate heterogeneous modalities such as images and text,
+which are common in domains like healthcare and mar-
+keting, thereby limiting its applicability. To address this,
+we present the Multi-Modal Prior-data Fitted Network
+(MMPFN), which extends TabPFN to handle tabular and
+non-tabular modalities in a unified manner. MMPFN com-
+prises per-modality encoders, modality projectors, and pre-
+trained foundation models. The modality projectors serve
+as the critical bridge, transforming non-tabular embed-
+dings into tabular-compatible tokens for unified process-
+ing. To this end, we introduce a multi-head gated MLP
+and a cross-attention pooler that extract richer context from
+non-tabular inputs while mitigates attention imbalance is-
+sue in multimodal learning. Extensive experiments on med-
+ical and general-purpose multimodal datasets demonstrate
+that MMPFN consistently outperforms competitive state-of-
+the-art methods and effectively exploits non-tabular modal-
+ities alongside tabular features. These results highlight
+the promise of extending prior-data fitted networks to
+the multimodal setting, offering a scalable and effective
+framework for heterogeneous data learning. The source
+code is available athttps:// github.com/ too-
+z/MultiModalPFN.
+1. Introduction
+Tabular data is one of the most widely used data formats
+across domains such as healthcare, finance, and marketing.
+Traditionally, gradient-boosted decision trees [5, 32, 44]
+have dominated this field, owing to their fast training and
+strong predictive performance. However, recent progress in
+modern tabular deep learning models [2, 49] has shown that
+deep architectures can learn more expressive tabular repre-
+sentations and often surpass traditional tree-based methods.
+These advances have also broadened the scope of tabular
+data analysis to multimodal settings, where structured fea-
+tures are combined with unstructured modalities such as im-
+ages and text [18]; for example, diagnostic tasks may jointly
+leverage structured test results and medical images [25, 47],
+while marketing applications may integrate numerical sales
+records with textual product reviews [9, 51]. Despite this
+growing interest, attempts to extend gradient-boosted de-
+cision trees to heterogeneous data types have yielded only
+modest gains, and deep learning models that jointly em-
+bed tabular data with images or text, while promising, often
+suffer from limited performance in data-scarce regimes and
+slow training [8, 59].
+More recently, TabPFN [23, 24] has attracted consid-
+erable attention as a tabular foundation model that treats
+supervised learning on tables as amortized Bayesian infer-
+ence, achieving strong performance on small- and medium-
+sized datasets in a single forward pass. While TabPFN es-
+tablishes a powerful prior over purely tabular distributions,
+its pretraining is restricted to synthetic tabular data, and no
+principled extensions to unstructured modalities have been
+explored. Consequently, despite its strong performance on
+purely tabular tasks, TabPFN does not address the growing
+need to jointly model tabular features with image and text
+modalities in practical multimodal applications.
+In this work, we propose the Multi-Modal Prior-data Fit-
+ted Network (MMPFN), an extension of TabPFN that pro-
+cesses tabular and non-tabular modalities in a unified man-
+ner. MMPFN first extracts features with per-modality en-
+coders for tabular, image, and text inputs. A modality pro-
+jector then aligns the non-tabular embeddings with the tab-
+ular embedding space. The resulting multimodal embed-
+dings are fed into the pretrained TabPFN backbone, so that
+its tabular prior can be directly reused while incorporating
+information from images and text through light fine-tuning.
+In addition, MMPFN explicitly tackles two common fail-
+ure modes in multimodal learners: overcompressed non-
+tabular embeddings and attention imbalance from token-
+count disparities, by introducing a multi-head gated MLP
+This CVPR paper is the Open Access version, provided by the Computer Vision Foundation.
+Except for this watermark, it is identical to the accepted version;
+the final published version of the proceedings is available on IEEE Xplore.
+30357
+
+
+(MGM) that expands non-tabular representations into mul-
+tiple tokens and a cross-attention pooler (CAP) that com-
+presses them into a compact, balanced set. MGM and CAP
+constitute our modality projector. We evaluate MMPFN
+on multiple benchmarks [28–31, 42, 46] that pair tabu-
+lar inputs with images or text inputs. Across nearly all
+datasets, MMPFN surpasses recent state-of-the-art meth-
+ods [3, 12, 18, 22, 39, 55]. Extensive experiments demon-
+strate that MGM and CAP effectively mitigate the identified
+failure modes, while MMPFN scales positively as modali-
+ties are added, preserves the strengths of TabPFN’s model-
+ing in low-data regimes. Our main contributions are sum-
+marized as follows:
+• We propose MMPFN, the first framework to extend
+TabPFN, pretrained on synthetic tabular distributions, to
+heterogeneous inputs (tabular + image/text) through a
+unified pathway.
+• We identify two failure modes: overcompressed non-
+tabular embeddings and token-count–induced attention
+imbalance, and introduce MGM and CAP as components
+of the modality projector to address them.
+• Through experiments on medical and general-purpose
+datasets, we show that MMPFN outperforms competi-
+tive baselines, scales positively as modalities are added,
+and maintains robust performance under data scarcity and
+limited compute.
+2. Related works
+Vision–Language Multimodal Models.Early research
+in multimodal learning developed fusion and conditioning
+mechanisms for integrating text and images. FiLM [43] in-
+troduced feature-wise modulation for language-conditioned
+visual reasoning, while early transformer-based models
+such as ViLBERT, VisualBERT, VL-BERT, LXMERT, and
+UNITER [6, 34, 38, 50, 53] explored co-attention and
+unified architectures, achieving state-of-the-art results on
+vision–language benchmarks. A major shift came with
+CLIP [45], which used large-scale contrastive pretraining
+for scalable zero-shot transfer. More recent approaches,
+such as BLIP-2 [33] and LLaV A [36], integrated large lan-
+guage models for generalizable multimodal reasoning.
+Tabular and Multimodal Models.The pretraining-
+driven paradigm has since expanded to structured data. In
+the tabular domain, approaches typically adopt either arow-
+as-textstrategy, serializing entire rows for large language
+model (LLM) processing [21], or aper-column embed-
+dingstrategy with modality-specific encoders. Methods
+such as Tab2Text [35] transform rows into textual narra-
+tives for improved alignment, while others [3] demonstrate
+that careful design of fusion layers substantially improves
+benchmarks. LANISTR [14] extended this direction with
+similarity-based multimodal masking, enabling joint learn-
+ing from language, images, and structured inputs even with
+missing modalities.
+Unstructured–structured integration has also been ex-
+plored in image-centric datasets. Representative works in-
+cluded MMCL [18], which aligned tabular and image em-
+beddings through contrastive learning; TIP [12], which im-
+proved robustness to missing features; STiL [13], which
+leveraged unlabeled data through semi-supervised pseudo-
+labeling; TIME [39], which used TabPFN [23] as a tabular
+encoder; and Turbo [27], which strengthened cross-modal
+reasoning. Beyond individual models, toolkits such as Au-
+toGluon [54] and modular pipelines [17] provided practi-
+cal infrastructure for multimodal integration. Despite this
+progress, most work remained focused on vision–language
+tasks, and systematic treatment of structured data remained
+limited. Fusion strategies were often heuristic and less reli-
+able under low-data regimes or modality imbalance. These
+gaps motivated more general multimodal tabular systems.
+General-Purpose Pre-trained Models.Pretraining large
+foundation models has transformed representation learning
+across domains. In NLP, models progressed from masked
+language modeling to more efficient self-supervised strate-
+gies such as ELECTRA [7] and DeBERTa [19]. Later re-
+finements including DeBERTaV3 [20], ModernBERT [57],
+and multilingual encoders such as BGE/M3 [4] introduced
+architectural improvements (e.g., disentangled embeddings,
+FlashAttention-2, optimized tokenization) and broadened
+applications to retrieval and cross-lingual tasks.
+In computer vision, self-supervised pretraining has be-
+come a dominant paradigm. DINOv2 [41] and DI-
+NOv3 [48] showed scalable self-distillation for robust vi-
+sual features, EV A [15, 16] advanced masked image mod-
+eling with large Vision Transformers, and iBOT [60] com-
+bined masking and self-distillation for effective ViT repre-
+sentations. For structured data, TabPFN [23, 24] extended
+this idea by pretraining on large synthetic datasets to learn
+a general prior over tabular distributions. It achieved strong
+performance on small and medium-sized datasets in a sin-
+gle forward pass without fine-tuning, making it a foundation
+model for tabular learning. Yet pretraining for multimodal
+tabular data remained underexplored relative to NLP and
+vision. Bridging this gap is important for multimodal foun-
+dation models with structured inputs.
+3. Proposed Method
+Figure 1 (a) illustrates the overall architecture of our mul-
+timodal PFN (MMPFN) that extends TabPFN [23, 24] to
+the multimodal setting, where image or text modalities ac-
+company tabular inputs. Therefore, we begin by briefly
+reviewing TabPFN. We then describe the proposed mul-
+timodal PFN architecture, including the per-modality en-
+coders and the modality projector that aligns non-tabular
+30358
+
+
+Tabular Encoder
+Image Encoder
+Text Encoder
+Multi-head GatedMLP
+Cross-Attention Pooler
+Learnable embeddings
+TabPFNBackbone
+instance 𝑖
+train instance 𝑖...
+Per-modality Encoders
+Modality Projector
+Healthy playful young kitten TabPFNDecoder
+train instance 1train instance 0
+test instance 𝑗...test instance 1test instance 0 pred 0pred 1pred 𝑗
+MGM tokens
+MLP head 1MLP head 𝑛−1
+MLP head 𝑛+1MLP head 𝑁
+Encoder
+[CLS]
+......
+LayerNormLinearGLUDropoutLinearc𝑁tokens
+𝑑-dim
+MGM tokensLearnable embeddings
+Q
+K, V
+Multi-Layer Perceptron
+MGM tokens
+LinearLayerNormLayerNorm
+Multi-Head Cross Attention+
+Linear
+Linear
+GELUDropout
+𝐾tokens
+𝑑-dim
+Non-tabulartokens
+LayerNorm
+(a) Overall architecture
+(b) Multi-head Gated MLP(c) Cross-Attention Pooler
+𝑁tokens
+𝐾tokens
+Trainable
+FrozencConcatenation+Addc
+Figure 1.An overview of MMPFN.MMPFN extends TabPFN by incorporating per-modality encoders and a modality projector to extract
+features from non-tabular data. Newly developed components are highlighted in color, while existing ones appear in gray. Layers marked
+as ‘frozen’ remain fixed during fine-tuning, whereas all others are trainable. Encoded target labels are part of the training inputs but are
+omitted from the diagram for clarity.
+embeddings with the tabular feature space, followed by the
+training protocol for fine-tuning MMPFN on downstream
+multimodal tasks. Finally, we analyze the phenomenon of
+attention imbalance that arises from token-count disparities
+across modalities.
+3.1. Preliminary: TabPFN
+TabPFN is a tabular foundation model that treats tabular
+learning as amortized Bayesian inference. More specifi-
+cally, a transformer is pretrained on a large collection of
+synthetic tabular datasets sampled from structural causal
+model priors. During pretraining, it learns to map a small
+labeled training set and an accompanying query set directly
+to posterior-predictive label distributions in a single forward
+pass. Once pretrained, TabPFN can be applied to new tabu-
+lar tasks without task-specific optimization, simply by feed-
+ing the new training–test pairs to the network.
+Architecturally, TabPFN stacks 2D TabPFN blocks.
+Each block splits attention into two stages: feature atten-
+tion, where each feature attends to other features within the
+same sample, and sample attention, where the same feature
+attends across all samples. This design yields permutation
+invariance over both samples and features and scales effi-
+ciently to larger tables than those encountered during pre-
+training. For in-context inference, TabPFN processes the
+concatenated training and test rows with masks that allow
+self-attention within labeled training rows and restrict test
+rows to cross-attend only to training rows. An MLP head
+then maps the test embeddings to the predictions.
+3.2. Multimodal PFN: Architecture
+As shown in Figure 1 (a), MMPFN consists of per-modality
+encoders, a modality projector, and a TabPFN backbone.
+The per-modality encoders map each input modality to a
+feature representation, while the modality projector aligns
+image and text embeddings with the shared tabular embed-
+ding space. The TabPFN backbone then jointly processes
+the resulting multimodal embeddings, and a lightweight de-
+coder head produces predictions for the test samples.
+30359
+
+
+Per-Modality Encoders.The per-modality encoders
+comprise tabular, image, and text branches. The tabular
+branch is identical to the TabPFN v2 encoder [24] and re-
+mains frozen during fine-tuning. For images, we employ the
+DINOv2 ViT-B/14 backbone [11, 41]: input images are re-
+sized so that both height and width are divisible by 14, and
+the final[CLS]token is used as a global image represen-
+tation. For text, we adopt an ELECTRA-based encoder [7],
+chosen based on preliminary experiments in which it con-
+sistently outperformed DeBERTa variants [19]. Text inputs
+are tokenized and truncated to a maximum length of 512 to-
+kens, and the corresponding[CLS]embedding is used as
+the text representation.
+Modality Projector.The modality projector transforms
+image and text embeddings into tabular-like representa-
+tions, which shared-dimensional space compatible with
+the TabPFN backbone. It comprises two sublayers: a
+multi-head gated MLP (MGM) and a cross-attention pooler
+(CAP). MGM addresses the limitation of a single[CLS]
+embedding, which can overly compress image/text infor-
+mation, by expanding it intoNparalleld-dimensional pro-
+jections. Figure 1 (b) illustrates the detailed structure of
+MGM. Specifically, the[CLS]embedding is fed intoN
+MLP heads that project the encoder output dimension tod
+and produce candidate modality-specific tokens. A Gated
+Linear Unit (GLU) [10] modulates the contribution of each
+head, encouraging head-wise specialization and preserving
+diverse aspects of the original non-tabular representation in
+the resulting token set.
+CAP then balances tabular and non-tabular cues before
+fusion in the TabPFN backbone. As shown in Figure 1 (c), it
+takes theNMGM tokens as keys and values and introduces
+Klearnable query vectors that cross-attend to them, yield-
+ingKrepresentatived-dimensional embeddings per modal-
+ity. The pooled tokens are refined by an MLP. TheseK
+tokens form a compact, calibrated summary of image/text
+information and are concatenated with the tabular tokens
+along the feature dimension to construct the multimodal
+input table for TabPFN. Without pooling, too many non-
+tabular tokens can induce attention imbalance, where the
+modality with more tokens dominates the attention bud-
+get and suppresses tabular signal. CAP mitigates this by
+producing a compact, calibrated set of embeddings for the
+TabPFN backbone. We analyze this in Section 3.4.
+3.3. Multimodal PFN: Training
+Since TabPFN is pre-trained on large corpora of synthetic
+tabular data, its representations can be misaligned with im-
+age/text embeddings. We therefore freeze all modality en-
+coders and train the modality projector, the TabPFN back-
+bone, and the decoder. Note that all components are pre-
+trained, except for the modality projector. To leverage
+TabPFN’s in-context inference, we follow its standard pro-
+tocol: split the multimodal data into training and test sets,
+concatenate their embeddings into a single table, and feed it
+to the backbone. The model then produces predictions for
+the test samples to obtain supervisory signals for training.
+3.4. Attention Imbalance in MMPFN
+We study how the number of non-tabular tokens affects at-
+tention mechanism. Consider a query tokenqattending to
+two sets of keys: non-tabular tokensk (I)
+1 ,· · ·, k (I)
+NI and tab-
+ular tokensk (T)
+1 ,· · ·, k (T)
+NT , whereN I andN T are their re-
+spective counts. The scaled dot-product attention scores are
+given by
+s(I)
+i =q ⊤k(I)
+i /
+√
+d, s (T)
+j =q ⊤k(T)
+j /
+√
+d. (1)
+Letw (I)
+i =e s(I)
+i andw (T)
+j =e s(T)
+j be the unnormal-
+ized attention weights, and define the per-token expecta-
+tionsc I =E[w (I)
+i ]andc T =E[w (T)
+j ], where the expec-
+tation is over token indices and any randomness in(q, k).
+Also, leta I denote the total attention weight allocated to
+the non-tabular set, defined by
+aI =
+NIX
+i=1
+w(I)
+i
+PNI
+u=1 w(I)
+u + PNT
+v=1 w(T)
+v
+. (2)
+Then its expectation is approximated by
+E[aI ]≈ NI cI
+NI cI +N T cT
+(3)
+Hence, when per-token quality is comparable (c I ≈c T ),
+token-count imbalance (N I > N T ) induces attention im-
+balance, potentially degrading performance. Consequently,
+MMPFN’s performance might vary with the modality token
+ratio. This suggests the importance of CAP. In Section 4, we
+validate this observation by varyingKin the CAP.
+4. Experiments
+4.1. Experimental Setup
+Dataset.We evaluate MMPFN using well-established
+multimodal datasets that have been extensively validated in
+previous studies [3, 26, 40, 54, 55]:
+• PAD-UFES-20(PU20) [42] contains 2,298 samples from
+six skin lesion types, each paired with a clinical image
+and up to 26 metadata features.
+• CBIS-DDSM [46] is a curated subset of DDSM with digi-
+tized mammograms, annotated regions of interest for cal-
+cifications and masses, biopsy-verified benign/malignant
+labels, and lesion-level metadata.
+• Airbnb [28] provides a detailed snapshot of Melbourne’s
+homestay activity as of December 2018; following the
+preprocessing strategy of TTT, we discretize the target
+into ten quantile-based groups of equal size.
+30360
+
+
+Table 1.Statistics of the multimodal datasets used in our experiments.“# images” and “# text” denote the number of image and text
+fields per sample, respectively. PetFinder variants indicate which modalities (tabular (T), image (I), text (t)) are used.
+Dataset # train samples # test samples # features # numeric features # categorical features#images # text # classes
+PAD-UFES-20 [42] 1838 460 21 3 18 1 0 6
+CBIS-DDSM(Mass) [46] 1318 378 8 3 5 3 0 2
+CBIS-DDSM(Calc) [46] 1545 326 8 3 5 3 0 2
+Airbnb [28] 18316 4579 50 27 23 0 1 10
+Salary [31] 15841 3961 4 1 3 0 3 6
+Cloth [29] 18788 4698 5 2 3 0 3 5
+PetFinder-I (T+I) [30] 11721 2931 19 5 14 1 0 5
+PetFinder-t (T+t) [30] 11721 2931 19 5 14 0 1 5
+PetFinder-A (T+I+t) [30] 11721 2931 19 5 14 1 1 5
+• Salary [31] contains 15,841 training and 3,961 test job
+postings from India, each with company, years of expe-
+rience, job description, designation, job type, key skills,
+and location, with the task of predicting the salary range.
+• Cloth [29] comprises 23,486 customer reviews with text
+fields and 10 tabular features for multimodal sentiment
+and recommendation prediction.
+• PetFinder [30], released for the Kaggle PetFinder.my
+challenge, contains over 14,000 pet profiles with images,
+descriptive text, and structured attributes for predicting a
+five-class adoption-speed outcome.
+For each dataset, we randomly split the data into training
+and test sets, except for CBIS-DDSM, for which we use the
+predefined train-test split. Table 1 summarizes the statistics
+of these datasets. More details about datasets are provided
+in the supplementary material.
+Implementation Details.We fine-tune MMPFN for100
+iterations using cross-entropy loss. We use AdamW [37]
+with a learning rate of1×10 −5 and batch size1. For all
+experiments, we use random seeds{0,1,2,3,4}and report
+average accuracy. More details are provided in the supple-
+mentary material.
+4.2. Main Results
+Results on Tabular–Image Modality Datasets.Table 2
+summarizes the classification accuracy of MMPFN and
+state-of-the-art baselines on four tabular–image datasets.
+Compared with fine-tuned TabPFN [24], which uses only
+tabular inputs, MMPFN consistently improves performance
+by leveraging image features. MMCL [18], TIP [12], and
+HEALNet [22] show inconsistent results, likely due to the
+small dataset size and low-dimensional tabular features. In
+contrast, MMPFN achieves the best results on all datasets
+except Mass, where it remains competitive with the top
+models. Compared with TIME [39], which uses TabPFN
+0We cite all results of Luo et al. [39] directly. Although TIME used the
+CBIS-DDSM dataset without specifying subtype, the reported sample size
+matches the calcification subset, so we list it under CBIS-DDSM calcifica-
+tion in Table 2. Since the code is unavailable, reproduction was infeasible.
+Table 2.Comparison with state-of-the-art on tabular-image
+multimodal datasets. Results are reported as accuracy (rank),
+averaged over five random seeds, where lower rank indicates better
+performance. “Avg.” denotes the mean accuracy across datasets.
+Best and second-best results are marked inboldand underline .
+Method PU20 Mass Calc Petfinder Avg.
+TabPFN [23] 82.17 (2) 71.27 (5) 73.31 (2) 36.33 (8) 4.25
+Catboost [44] 80.43 (4)78.31 (1)72.09 (4) 38.69 (4) 3.25
+AutoGluon [54] 81.09 (3) 76.28 (2) 71.04 (6) 38.81 (3) 3.50
+MMCL [18] 76.61 (7) 57.62 (7) 60.12 (8) 36.61 (7) 7.25
+TIP [12] 78.75 (6) 73.12 (4) 67.96 (7) 37.28 (5) 5.50
+HEALNet [22] 74.65 (8) 68.10 (6) 71.83 (5) 37.03 (6) 6.25
+TIME [39] 80.35 (5) - 72.70 (3) 1 39.25 (2) 3.33
+MMPFN 85.22 (1) 74.53 (3) 75.40 (1) 40.74 (1) 1.50
+as its tabular encoder, MMPFN delivers substantial gains,
+suggesting that our modality projection strategies are more
+effective than simple fusion. CatBoost [44] uses image em-
+beddings as raw input features and achieves strong perfor-
+mance. AutoGluon [54], an AutoML framework for multi-
+modal data, also performs competitively on several bench-
+marks. However, MMPFN achieves a better average rank
+than both models.
+Results on Tabular–Text Modality Datasets.Table 3 re-
+ports results on tabular–text datasets. As in the image set-
+ting, adding text features consistently improves over the
+fine-tuned TabPFN baseline. MMPFN is particularly strong
+on Airbnb, which includes 50+ tabular features and a sin-
+gle text field, allowing tabular-specialized models to cap-
+ture most of the predictive signal. Accordingly, MMPFN
+substantially outperforms language model–based methods,
+such as TFN [58] and MulT [56], which struggle to ex-
+ploit abundant tabular features. By contrast, Cloth has few
+informative tabular features, while the review text carries
+most of the signal. This is reflected in the weak perfor-
+mance of tabular-only models and the strong results of All-
+TextBERT [3], indicating that text-specialized models excel
+in such cases. Even so, among methods that explicitly pre-
+serve tabular structure, MMPFN achieves the best overall
+30361
+
+
+Table 3.Comparison with state-of-the-art on tabular-text mul-
+timodal datasets. Results are reported as accuracy (rank), aver-
+aged over five random seeds, where lower rank indicates better
+performance. “Avg.” denotes the mean accuracy across datasets.
+Best and second-best results are marked inboldand underline .
+Method Airbnb Salary Cloth Petfinder Avg.
+TabPFN [23] 46.96 (2) 44.96 (6) 55.07 (9) 36.33 (7) 6.00
+Catboost [44] 43.56 (4) 40.36 (9) 59.24 (8) 35.47 (8) 7.25
+AutoGluon [54] 44.60 (3) 45.24 (5)72.07 (1)37.96 (4) 3.25
+AllTextBERT [3] 30.9 (9) 44.0 (7) 68.0 (3) 34.6 (9) 7.00
+TFN [58] 35.7 (8) 45.8 (3) 60.1 (7) 36.8 (6) 6.00
+MulT [56] 36.3 (7) 45.4 (4) 63.6 (6) 37.6 (5) 5.50
+TTT [3] 38.3 (6)47.2 (1)65.5 (5) 38.9 (3) 3.75
+TabSTAR [1] 40.06 (5) 43.75 (8) 71.75 (2) 41.53 (1) 4.00
+MMPFN 47.78 (1) 46.17 (2) 66.26 (4) 39.04 (2) 2.25
+performance, trailing the text-specialized baseline by only a
+small margin. This contrasts with prior multimodal tabular
+studies, which focused on tabular-dominant datasets [18].
+Overall, MMPFN effectively handles both tabular and un-
+structured modalities.
+4.3. Analysis
+MMPFN as an Image and Text Classifier.Figure 2 (a)
+evaluates MMPFN with non-tabular–only inputs. As a
+baseline, we use pre-trained DINOv2 [41] or Electra [7]
+[CLS]embeddings with an attached MLP classifier, a
+widely used and often near-optimal setup [52]. MMPFN
+uses only MGM to generate non-tabular embeddings from
+the CLS token. With these embeddings as the sole in-
+puts, MMPFN remains within∼1% of DINOv2 (69.30%
+vs. 69.89%). Accuracy increases with the number of image
+tokens, suggesting that additional tokens capture comple-
+mentary, higher-resolution information. Although trained
+on synthetic tabular data, MMPFN effectively classifies im-
+age embeddings mapped to tabular-like features, showing
+that it is not limited to native tabular inputs. CAP further
+provides a modest gain.
+Attention Imbalance.We empirically analyze attention
+imbalance in multimodal processing. In Figure 2 (a),
+MMPFN uses only non-tabular inputs. Accuracy increases
+with the number of MGM heads, showing that additional
+non-tabular tokens improve performance. CAP is not used
+here. These results show that a PFN trained on syn-
+thetic tabular data can classify projected non-tabular fea-
+tures competitively with standard baselines. TabPFN is
+therefore not limited to native tabular inputs.
+1AllTextBert converts all tabular features into strings,
+concatenates them, and inputs the resulting sequence into
+DistilBERT-base-uncasedfor modeling, as described in [3].
+.(.IFBET	𝑁
+32641282561664128256
+	B
+XP5BCVMBS	C
+X5BCVMBSMGM+CAP
+MGMMGM
+Baseline
+71.070.5
+68.068.5
+70.069.569.0
+85.2
+84.0
+84.8
+84.4
+83.6328
+Figure 2.Performance on PU20 versus the number of non-
+tabular tokens.(a) Image-only results with DINOv2 and an MLP
+baseline. (b) Multimodal results under token imbalance. The y-
+axis shows accuracy and the x-axis shows the number of MGM
+heads. In (b), MGM+CAP uses 24 CAP heads.
+248163264
+0.8
+0.6
+0.4
+0.2
+164BMBSZ
+Tabular
+Image
+Tabular
+Text
+/POUBCVMBSUPLFOT
+"UUFOUJPONBTT	SBUJP
+248163264128256
+Figure 3.Token count and attention mass. Attention mass for
+tabular and non-tabular tokens is measured as the number of non-
+tabular tokens varies, without CAP. Values are averaged over 12
+self-attention layers in TabPFN. PU20 and Salary use 11 and 4
+tabular tokens. The x-axis is in log scale.
+In Figure 2 (b), the trend changes when tabular and non-
+tabular features are used together. MMPFN performs best
+when the two modalities have similar token counts, and per-
+formance drops as one modality dominates the sequence.
+This pattern does not appear in Figure 2 (a), where only
+non-tabular inputs are used. The contrast is consistent with
+attention imbalance: the modality with more tokens absorbs
+more of the attention budget, while the other receives less
+attention and contributes less signal. MGM+CAP mitigates
+this problem by extracting non-tabular features with enough
+MGM heads and then compressing them into 24 CAP to-
+kens. As the number of MGM heads increases, MGM+CAP
+improves steadily and outperforms MGM alone.
+We further examine attention allocation by varying the
+number of non-tabular tokens while keeping the number
+of tabular tokens fixed. In Figure 3, attention mass shifts
+monotonically toward the non-tabular modality as its token
+count increases, while the mass on tabular tokens decreases.
+This result supports the same explanation: a modality with
+more tokens receives a larger share of the attention bud-
+get. Table 4 then separates the effects of token count and
+representation quality. Increasing token count alone re-
+30362
+
+
+Table 4.Token count and representation quality on PU20 and
+Cloth. We compare non-tabular token configurations on PU20
+(left) and Cloth (right). Columns32and128denoteN=32and
+N=128MGM heads, and4×32denotes four repetitions of the
+N=32setting. For MGM+CAP,Kis fixed to 24 and 4, respec-
+tively.
+Method 32 4×32 128
+MGM 84.17 82.43 83.91
+MGM+CAP 84.10 83.57 84.59
+Method 32 4×32 128
+MGM 63.12 61.76 61.86
+MGM+CAP 64.20 64.22 65.03
+duces MGM by nearly 2%p despite identical representa-
+tions, whereas MGM+CAP remains stable. When represen-
+tation quality improves at the same total token count (4×32
+and 128), MGM still suffers from the larger token set, but
+MGM+CAP benefits from the stronger representations by
+compressing them into a compact set of tokens. More de-
+tails are provided in the supplementary material.
+Modality Projector.Table 5 ablates the modality pro-
+jector, comparing single-head (Linear, MLP) and multi-
+head (MLP, MoE, MGM) variants. Parameter budgets
+are provided in the supplementary material. Single-head
+baselines apply one linear or MLP projection to the non-
+tabular[CLS]embedding. Although they improve over the
+tabular-only backbone, they yield the lowest average accu-
+racies, suggesting that a single projection overcompresses
+non-tabular information. Expanding[CLS]into multi-
+ple tokens consistently improves performance, showing the
+benefit of capturing diverse aspects of image/text features.
+Within this family, MoE is less effective and less stable
+across datasets, suggesting that sparse expert routing is hard
+to exploit in the low-data regime. By contrast, MGM com-
+bines multi-head projection with GLU-based gating and
+achieves the best accuracy on every dataset and the best
+overall average.
+We next examine how the modality projector incorpo-
+rates non-tabular information. Specifically, we compare
+CAP, which pools non-tabular features into representative
+tokens, with Feature-wise Linear Modulation (FiLM) [43],
+which uses non-tabular representations to generate feature-
+wise affine parameters for tabular tokens. As shown in Ta-
+ble 6, CAP consistently outperforms FiLM on all datasets.
+This result suggests that controlling token count is impor-
+tant for tabular–non-tabular fusion because it alleviates at-
+tention imbalance between the two modalities. FiLM ap-
+plies the same channel-wise transformation to all tabular to-
+kens, limiting token-specific use of non-tabular cues. CAP
+instead compresses non-tabular features into representative
+tokens that the TabPFN encoder attends jointly with tabular
+tokens, preserving relevant cross-modal cues while reduc-
+ing token imbalance.
+Figure 4.Cosine similarity between multimodal feature em-
+beddings. Axes denote all tabular and text/image features. From
+left to right and top to bottom, it shows the correlations between
+features in the experiments on the PU20, Calc, Cloth, Mass,
+Petfinder, and Airbnb datasets.
+Cross-Modal Correlation.Figure 4 visualizes cosine
+similarities among TabPFN–backbone embeddings on all
+tabular–image and tabular–text datasets. These similari-
+ties illustrates the predictive relationships between features
+learned by MMPFN. As expected, within-modality blocks
+exhibit high similarity. However, several tabular–image/text
+pairs are also strongly aligned, indicating that MMPFN
+models cross-modal interactions rather than only within-
+modality structure. Details of the cosine similarity com-
+putation are provided in supplementary material.
+Robustness in Low-Data Regimes.Tabular datasets of-
+ten require expert annotation, leading to limited sample
+sizes and sparse labels [12, 13]. Models that remain ro-
+bust under such data scarcity are therefore desirable. In
+this setting, MMPFN performs strongly. Table 7 compares
+MMPFN and TIP when trained on only 10% of randomly
+selected samples from each dataset. Although TIP uses self-
+supervised pretraining on all unlabeled data, we focus on
+supervised finetuning with limited labeled data.
+Although MMPFN shows a larger relative drop, it con-
+sistently outperforms TIP on all datasets, even with only
+10% of the data. On CBIS-DDSM Mass, performance even
+improves under subsampling. This result suggests that the
+PFN, pretrained on synthetic priors, can better capture dis-
+criminative characteristics when finetuned on fewer labeled
+examples. More details on low-data behavior are provided
+in the supplementary material.
+30363
+
+
+Table 5.Ablation of the design of MGM.We compare single-head and multi-head feature extraction mechanisms (Linear/MLP, MoE,
+and the proposed MGM) across all datasets. MoE denotes Mixture-of-Experts. Best results are highlighted inbold.
+Category Method PU20 Mass Calc Cloth Salary Airbnb PetFinder-I PetFinder-T PetFinder-A Avg.
+Single-head Linear 83.48 66.19 74.17 58.06 44.67 47.02 37.22 36.64 37.30 53.86
+MLP 83.78 64.87 73.87 60.44 44.33 46.85 37.22 36.64 37.30 54.14
+Multi-head
+MLP 84.39 67.99 73.99 64.39 45.93 46.79 40.64 38.12 40.04 55.81
+MoE 83.22 66.67 73.13 55.07 44.25 46.12 36.82 36.83 36.94 53.23
+MGM 85.22 74.53 75.40 66.26 46.17 47.78 40.70 39.04 41.19 57.37
+Table 6.Ablation of the design of CAP.We compare two mechanisms for incorporating non-tabular information (FiLM and the proposed
+CAP) on all datasets. FiLM denotes Feature-wise Linear Modulation. Best results are highlighted inbold.
+Method PU20 Mass Calc Cloth Salary Airbnb PetFinder-I PetFinder-T PetFinder-A Avg.
+FiLM [43] 80.00 73.02 73.25 65.82 42.27 46.06 39.84 38.31 40.77 55.48
+CAP 85.22 74.53 75.40 66.26 46.17 47.78 40.70 39.04 41.19 57.37
+Table 7.Performance in Low-data Regime. Each method uses
+two rows: accuracy (top) and percentage change vs. full-data (bot-
+tom). The ‘Avg.’ column averages percentage changes only. Best
+results are highlighted inbold.
+PU20 Mass Calc PetFinder Avg.
+TIP [12] 10% 70.44 68.31 62.27 34.86 58.97
+(-10.6) (-6.58) (-8.37) (-6.49) (-8.00)
+MMPFN 10% 72.87 76.13 72.09 35.73 64.21
+(-14.14) (+0.75) (-5.23) (-12.30) (-10.27)
+Scaling with Added Modalities.We assess MMPFN as
+multiple non-tabular modalities are added. On Petfinder,
+we compare against AutoGluon, a multimodal AutoML
+system supporting image and text modalities. As shown
+in Figure 5, MMPFN’s accuracy increases monotonically
+fromtabular→tabular+text→tabular+image→tabu-
+lar+image+text(39%→40%→41%), indicating comple-
+mentary signal from both image and text. These results have
+particular significance for tabular modeling, where perfor-
+mance improvements from architectural changes alone are
+often saturated. Adding complementary modalities offers
+a practical route to further gains. Moreover, MMPFN out-
+performs AutoGluon under every combination. Unlike Au-
+toGluon’s large ensembles, MMPFN achieves higher accu-
+racy with a lightweight and specialized architecture.
+5. Conclusion
+We introduced MMPFN, a multimodal extension of
+TabPFN that unifies tabular, image, and text inputs with per-
+modality encoders, a modality projector, and the TabPFN
+backbone. We developed MGM and CAP, which map
+non-tabular embeddings to the tabular space and mitigate
+token-count–induced attention imbalance. By leveraging
+Figure 5.Accuracy of AutoGluon vs. MMPFN on PetFinder
+under different modality combinations: tabular, +text, +image,
++image+text.
+pretrained foundation models and fine-tuning lightweight
+components, MMPFN achieved strong accuracy with sub-
+stantially lower training costs. Across medical and general-
+purpose benchmarks, it consistently outperformed competi-
+tive state-of-the-art methods, scaled positively as modalities
+were added, and maintained robust performance in low-data
+regimes.
+Acknowledgements
+This work was supported in part by the National Research
+Foundation of Korea (NRF) funded by the Korean gov-
+ernment under Grants RS-2023-00221365 and RS-2024-
+00352566.
+30364
+
+
+References
+[1] Alan Arazi, Eilam Shapira, and Roi Reichart. Tabstar: A
+foundation tabular model with semantically target-aware rep-
+resentations. InNeurIPS, 2025. 6
+[2] Dara Bahri, Heinrich Jiang, Yi Tay, and Donald Metzler.
+Scarf: Self-supervised contrastive learning using random
+feature corruption. InICLR, 2022. 1
+[3] Thomas Bonnier. Revisiting multimodal transformers for
+tabular data with text fields. InFindings of ACL, pages 1481–
+1500, 2024. 2, 4, 5, 6
+[4] Jianlyu Chen, Shitao Xiao, Peitian Zhang, Kun Luo,
+Defu Lian, and Zheng Liu. M3-embedding: Multi-
+linguality, multi-functionality, multi-granularity text embed-
+dings through self-knowledge distillation. InFindings of
+ACL, pages 2318–2335, Bangkok, Thailand, 2024. ACL. 2
+[5] Tianqi Chen and Carlos Guestrin. Xgboost: A scalable tree
+boosting system. InACM SIGKDD Int. Conf. Knowl. Discov.
+Data Min., pages 785–794, 2016. 1
+[6] Yen-Chun Chen, Linjie Li, Licheng Yu, Ahmed El Kholy,
+Faisal Ahmed, Zhe Gan, Yu Cheng, and Jingjing Liu. Uniter:
+Universal image-text representation learning. InECCV,
+pages 104–120, 2020. 2
+[7] Kevin Clark, Minh-Thang Luong, Quoc V . Le, and Christo-
+pher D. Manning. ELECTRA: Pre-training text encoders as
+discriminators rather than generators. InICLR, 2020. 2, 4, 6
+[8] Can Cui, Haichun Yang, Yaohong Wang, Shilin Zhao,
+Zuhayr Asad, Lori A Coburn, Keith T Wilson, Bennett A
+Landman, and Yuankai Huo. Deep multimodal fusion of im-
+age and non-image data in disease diagnosis and prognosis:
+a review.Progress in Biomedical Engineering, 5(2):022001,
+2023. 1
+[9] Ronnie Das, Wasim Ahmed, Kshitij Sharma, Mariann
+Hardey, Yogesh K Dwivedi, Ziqi Zhang, Chrysostomos
+Apostolidis, and Raffaele Filieri. Towards the development
+of an explainable e-commerce fake review index: An at-
+tribute analytics approach.European Journal of Operational
+Research, 317(2):382–400, 2024. 1
+[10] Yann N Dauphin, Angela Fan, Michael Auli, and David
+Grangier. Language modeling with gated convolutional net-
+works. InICML, pages 933–941, 2017. 4
+[11] Alexey Dosovitskiy. An image is worth 16x16 words: Trans-
+formers for image recognition at scale. InICLR, 2021. 4
+[12] Siyi Du, Shaoming Zheng, Yinsong Wang, Wenjia Bai, De-
+clan P O’Regan, and Chen Qin. Tip: Tabular-image pre-
+training for multimodal classification with incomplete data.
+InECCV, pages 478–496, 2024. 2, 5, 7, 8
+[13] Siyi Du, Xinzhe Luo, Declan P O’Regan, and Chen Qin. Stil:
+Semi-supervised tabular-image learning for comprehensive
+task-relevant information exploration in multimodal classifi-
+cation. InCVPR, pages 15549–15559, 2025. 2, 7
+[14] Sayna Ebrahimi, Sercan O Arik, Yihe Dong, and Tomas Pfis-
+ter. Lanistr: Multimodal learning from structured and un-
+structured data.arXiv preprint arXiv:2305.16556, 2023. 2
+[15] Yuxin Fang, Wen Wang, Binhui Xie, Quan Sun, Ledell Wu,
+Xinggang Wang, Tiejun Huang, Xinlong Wang, and Yue
+Cao. Eva: Exploring the limits of masked visual representa-
+tion learning at scale. InCVPR, pages 19358–19369, 2023.
+2
+[16] Yuxin Fang, Quan Sun, Xinggang Wang, Tiejun Huang, Xin-
+long Wang, and Yue Cao. Eva-02: A visual representation
+for neon genesis.Image and Vision Computing, 149:105171,
+2024. 2
+[17] Ken Gu and Akshay Budhkar. A package for learning on
+tabular and text data with transformers. InProceedings of the
+Third Workshop on Multimodal Artificial Intelligence, pages
+69–73, 2021. 2
+[18] Paul Hager, Martin J Menten, and Daniel Rueckert. Best of
+both worlds: Multimodal contrastive learning with tabular
+and imaging data. InCVPR, pages 23924–23935, 2023. 1,
+2, 5, 6
+[19] Pengcheng He, Xiaodong Liu, Jianfeng Gao, and Weizhu
+Chen. Deberta: Decoding-enhanced bert with disentangled
+attention. InICLR, 2021. 2, 4
+[20] Pengcheng He, Jianfeng Gao, and Weizhu Chen. De-
+BERTav3: Improving deBERTa using ELECTRA-style pre-
+training with gradient-disentangled embedding sharing. In
+ICLR, 2023. 2
+[21] Stefan Hegselmann, Alejandro Buendia, Hunter Lang, Mon-
+ica Agrawal, Xiaoyi Jiang, and David Sontag. Tabllm: Few-
+shot classification of tabular data with large language mod-
+els. InAISTATS, pages 5549–5581, 2023. 2
+[22] Konstantin Hemker, Nikola Simidjievski, and Mateja Jam-
+nik. Healnet: multimodal fusion for heterogeneous biomed-
+ical data. InNeurIPS, 2024. 2, 5
+[23] Noah Hollmann, Samuel M ¨uller, Katharina Eggensperger,
+and Frank Hutter. Tabpfn: A transformer that solves small
+tabular classification problems in a second. InICLR, 2023.
+1, 2, 5, 6
+[24] Noah Hollmann, Samuel M ¨uller, Lennart Purucker, Ar-
+jun Krishnakumar, Max K ¨orfer, Shi Bin Hoo, Robin Tibor
+Schirrmeister, and Frank Hutter. Accurate predictions on
+small data with a tabular foundation model.Nature, 637
+(8045):319–326, 2025. 1, 2, 4, 5
+[25] Shih-Cheng Huang, Anuj Pareek, Saeed Seyyedi, Imon
+Banerjee, and Matthew P Lungren. Fusion of medical imag-
+ing and electronic health records using deep learning: a sys-
+tematic review and implementation guidelines.NPJ digital
+medicine, 3(1):136, 2020. 1
+[26] Jun-Peng Jiang, Han-Jia Ye, Leye Wang, Yang Yang, Yuan
+Jiang, and De-Chuan Zhan. Tabular insights, visual impacts:
+transferring expertise from tables to images. InICML, 2024.
+4
+[27] Jun-Peng Jiang, Yu Xia, Hai-Long Sun, Shiyin Lu, Qing-
+Guo Chen, Weihua Luo, Kaifu Zhang, De-Chuan Zhan, and
+Han-Jia Ye. Multimodal tabular reasoning with privileged
+structured information. InNeurIPS, 2025. 2
+[28] Kaggle. Melbourne airbnb open data.kaggle.com/
+datasets / tylerx / melbourne - airbnb - open -
+data, 2018. Accessed: September 24, 2025. 2, 4, 5
+[29] Kaggle. Women’s e-commerce clothing reviews.
+kaggle . com / datasets / nicapotato / womens -
+ecommerce- clothing- reviews, 2019. Accessed:
+September 24, 2025. 5
+30365
+
+
+[30] Kaggle. Petfinder.my adoption prediction.https :
+//www.kaggle.com/competitions/petfinder-
+adoption- prediction, 2019. Accessed: September
+24, 2025. 5
+[31] Kaggle. Predict the data scientist’s salary in india.kaggle.
+com / datasets / ankitkalauni / predict - the -
+data-scientists-salary-in-india, 2021. Ac-
+cessed: September 24, 2025. 2, 5
+[32] Guolin Ke, Qi Meng, Thomas Finley, Taifeng Wang, Wei
+Chen, Weidong Ma, Qiwei Ye, and Tie-Yan Liu. Light-
+gbm: A highly efficient gradient boosting decision tree. In
+NeurIPS, 2017. 1
+[33] Junnan Li, Dongxu Li, Silvio Savarese, and Steven Hoi.
+Blip-2: Bootstrapping language-image pre-training with
+frozen image encoders and large language models. InICML,
+pages 19730–19742, 2023. 2
+[34] Liunian Harold Li, Mark Yatskar, Da Yin, Cho-Jui Hsieh,
+and Kai-Wei Chang. Visualbert: A simple and perfor-
+mant baseline for vision and language.arXiv preprint
+arXiv:1908.03557, 2019. 2
+[35] Tong Lin, Jason Yan, David Jurgens, and Sabina J Tomkins.
+Tab2Text - a framework for deep learning with tabular data.
+InFindings of EMNLP, pages 12925–12935, 2024. 2
+[36] Haotian Liu, Chunyuan Li, Qingyang Wu, and Yong Jae Lee.
+Visual instruction tuning. InNeurIPS, pages 34892–34916,
+2023. 2
+[37] Ilya Loshchilov and Frank Hutter. Decoupled weight decay
+regularization. InICLR, 2019. 5
+[38] Jiasen Lu, Dhruv Batra, Devi Parikh, and Stefan Lee. Vilbert:
+Pretraining task-agnostic visiolinguistic representations for
+vision-and-language tasks. InNeurIPS, 2019. 2
+[39] Jiaqi Luo, Yuan Yuan, and Shixin Xu. Time: Tabpfn-
+integrated multimodal engine for robust tabular-image learn-
+ing.arXiv preprint arXiv:2506.00813, 2025. 2, 5
+[40] Martin Mr ´az, Breenda Das, Anshul Gupta, Lennart Purucker,
+and Frank Hutter. Towards benchmarking foundation models
+for tabular data with text. InICML Workshop, 2025. 4
+[41] Maxime Oquab, Timoth ´ee Darcet, Th´eo Moutakanni, Huy V
+V o, Marc Szafraniec, Vasil Khalidov, Pierre Fernandez,
+Daniel HAZIZA, Francisco Massa, Alaaeldin El-Nouby,
+et al. DINOv2: Learning robust visual features without su-
+pervision.Trans. Mach. Learn. Res., 2024. 2, 4, 6
+[42] Andre GC Pacheco, Gustavo R Lima, Amanda S Salo-
+mao, Breno Krohling, Igor P Biral, Gabriel G De Angelo,
+F´abio CR Alves Jr, Jos ´e GM Esgario, Alana C Simora, Pe-
+dro BC Castro, et al. Pad-ufes-20: A skin lesion dataset
+composed of patient data and clinical images collected from
+smartphones.Data in Brief, 32:106221, 2020. 2, 4, 5
+[43] Ethan Perez, Florian Strub, Harm De Vries, Vincent Du-
+moulin, and Aaron Courville. Film: Visual reasoning with a
+general conditioning layer. InAAAI, 2018. 2, 7, 8
+[44] Liudmila Prokhorenkova, Gleb Gusev, Aleksandr V orobev,
+Anna Veronika Dorogush, and Andrey Gulin. Catboost: Un-
+biased boosting with categorical features. InNeurIPS, 2018.
+1, 5, 6
+[45] Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya
+Ramesh, Gabriel Goh, Sandhini Agarwal, Girish Sastry,
+Amanda Askell, Pamela Mishkin, Jack Clark, et al. Learn-
+ing transferable visual models from natural language super-
+vision. InICML, pages 8748–8763, 2021. 2
+[46] R. Sawyer-Lee, F. Gimenez, A. Hoogi, and D. Rubin. Cu-
+rated breast imaging subset of digital database for screening
+mammography (cbis-ddsm). The Cancer Imaging Archive,
+2016. Data set. 2, 4, 5
+[47] J ¨org Schilcher, Alva Nilsson, Oliver Andlid, and Anders
+Eklund. Fusion of electronic health records and radio-
+graphic images for a multimodal deep learning prediction
+model of atypical femur fractures.Computers in Biology
+and Medicine, 168:107704, 2024. 1
+[48] Oriane Sim ´eoni, Huy V V o, Maximilian Seitzer, Federico
+Baldassarre, Maxime Oquab, Cijo Jose, Vasil Khalidov,
+Marc Szafraniec, Seungeun Yi, Micha ¨el Ramamonjisoa,
+et al. Dinov3.arXiv preprint arXiv:2508.10104, 2025. 2
+[49] Gowthami Somepalli, Micah Goldblum, Avi Schwarzschild,
+C Bayan Bruss, and Tom Goldstein. Saint: Improved neural
+networks for tabular data via row attention and contrastive
+pre-training.arXiv preprint arXiv:2106.01342, 2021. 1
+[50] Weijie Su, Xizhou Zhu, Yue Cao, Bin Li, Lewei Lu, Furu
+Wei, and Jifeng Dai. Vl-bert: Pre-training of generic visual-
+linguistic representations. InICLR, 2020. 2
+[51] Maarten Sukel, Stevan Rudinac, and Marcel Worring. Mul-
+timodal temporal fusion transformers are good product de-
+mand forecasters.IEEE Trans. Multimedia, 31(2):48–60,
+2024. 1
+[52] Chi Sun, Xipeng Qiu, Yige Xu, and Xuanjing Huang. How to
+fine-tune bert for text classification? InChina national con-
+ference on Chinese computational linguistics, pages 194–
+206, 2019. 6
+[53] Hao Tan and Mohit Bansal. LXMERT: Learning cross-
+modality encoder representations from transformers. In
+Proceedings of the 2019 Conference on Empirical Methods
+in Natural Language Processing and the 9th International
+Joint Conference on Natural Language Processing (EMNLP-
+IJCNLP), pages 5100–5111, 2019. 2
+[54] Zhiqiang Tang, Haoyang Fang, Su Zhou, Taojiannan Yang,
+Zihan Zhong, Cuixiong Hu, Katrin Kirchhoff, and George
+Karypis. Autogluon-multimodal (automm): Supercharging
+multimodal automl with foundation models. InICAML,
+pages 15/1–35, 2024. 2, 4, 5, 6
+[55] Zhiqiang Tang, Zihan Zhong, Tong He, and Gerald Fried-
+land. Bag of tricks for multimodal automl with image, text,
+and tabular data.arXiv preprint arXiv:2412.16243, 2024. 2,
+4
+[56] Yao-Hung Hubert Tsai, Shaojie Bai, Paul Pu Liang, J. Zico
+Kolter, Louis-Philippe Morency, and Ruslan Salakhutdinov.
+Multimodal transformer for unaligned multimodal language
+sequences. InACL, 2019. 5, 6
+[57] Benjamin Warner, Antoine Chaffin, Benjamin Clavi ´e, Orion
+Weller, Oskar Hallstr ¨om, Said Taghadouini, Alexis Gal-
+lagher, Raja Biswas, Faisal Ladhak, Tom Aarsen, Grif-
+fin Thomas Adams, Jeremy Howard, and Iacopo Poli.
+Smarter, better, faster, longer: A modern bidirectional en-
+coder for fast, memory efficient, and long context finetuning
+and inference. InACL, pages 2526–2547, Vienna, Austria,
+2025. Association for Computational Linguistics. 2
+30366
+
+
+[58] Amir Zadeh, Minghai Chen, Soujanya Poria, Erik Cambria,
+and Louis-Philippe Morency. Tensor fusion network for mul-
+timodal sentiment analysis. InEMNLP, pages 1103–1114,
+2017. 5, 6
+[59] Fei Zhao, Chengcui Zhang, and Baocheng Geng. Deep mul-
+timodal data fusion.ACM Comput. Surv., 56(9):1–36, 2024.
+1
+[60] Jinghao Zhou, Chen Wei, Huiyu Wang, Wei Shen, Cihang
+Xie, Alan Yuille, and Tao Kong. ibot: Image bert pre-training
+with online tokenizer. InICLR, 2022. 2
+30367

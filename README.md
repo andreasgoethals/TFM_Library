@@ -219,6 +219,13 @@ template.
 
 ## Zotero — the upstream of this library
 
+Each paper has one filed PDF and a matching text extraction. The collection
+also contains a publisher’s HTML-only [TabPFN-4 report](SUMMARIES.md#tabpfn-4-preview).
+The [online report registry](papers/web_sources.json) keeps its source, date
+and citation key separate from the paper count. The sync check flags a new
+PDF for that record, a missing paper attachment or any unregistered webpage.
+
+
 The papers here are not collected ad hoc. They are the contents of **one
 Zotero collection**, `08. Tabular Foundation Models`, mirrored onto disk.
 Zotero decides *what* is in scope; this repository decides *how* it is

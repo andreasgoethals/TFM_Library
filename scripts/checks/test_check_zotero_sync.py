@@ -136,6 +136,37 @@ class ComparisonTests(unittest.TestCase):
         _, report, _ = sync.compare(self.reader, self.collection)
         self.assertIn("Invalid filing provenance", report.sections)
 
+    def test_shared_title_prefix_does_not_override_a_real_truncation(self):
+        title = "Tabular Foundation Models for Weighted Regression and Classification"
+        other = "01_B_Tabular_Foundation_Models_for_Credit_Risk.pdf"
+        filed = "11_Xia_Tabular_Foundation_Models_for_Weighted_Regression.pdf"
+        lib = {name: Path(name) for name in (other, filed)}
+        self.assertEqual(sync.match_library_file(title, lib), filed)
+
+    def test_html_report_is_explicit_and_never_excuses_a_missing_paper(self):
+        page = item(key="HTML", title="Report", date="2026")
+        page["data"].update(itemType="webpage", websiteType="Technical report",
+                            citationKey="report")
+        record = dict(zotero_item_key="HTML", title="Report", authors=["Muller"],
+                      publication_date="2026", citation_key="report", item_type="webpage",
+                      url="https://example.org/paper", anchor="preview")
+        registry = self.root / "web_sources.json"
+        registry.write_text(json.dumps({"sources": [record]}), encoding="utf-8")
+        base = self.root.parent
+        (base / "SUMMARIES.md").write_text(
+            '<a id="preview"></a> report https://example.org/paper', encoding="utf-8")
+        (base / "SYNTHESIS.md").write_text("SUMMARIES.md#preview", encoding="utf-8")
+        self.reader.items.return_value = [page, item()]
+        self.reader.pdfs.return_value = []
+        with patch.object(sync, "_ROOT", base):
+            stats, report, _ = sync.compare(self.reader, self.collection)
+            self.assertEqual(stats["registered online reports"], 1)
+            self.assertEqual(list(report.sections), ["Zotero items with no PDF attachment"])
+            page["data"]["itemType"] = "preprint"
+            _, report, _ = sync.compare(self.reader, self.collection)
+            self.assertIn("Review online report type or new PDF", report.sections)
+            self.assertIn("Online report metadata mismatch", report.sections)
+
     def test_missing_paper_and_extra_library_pdf_are_both_reported(self):
         self.reader.items.return_value = [item(title="Completely unrelated research")]
         self.reader.pdfs.return_value = []

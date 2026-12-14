@@ -3,6 +3,7 @@ Directory structure:
     ├── README.md
     ├── CHANGES.md
     ├── LICENSE
+    ├── MAINTAINERS.md
     ├── pyproject.toml
     ├── .readthedocs.yaml
     ├── docs/
@@ -18,6 +19,7 @@ Directory structure:
     │   └── _templates/
     │       └── index.html
     ├── scripts/
+    │   ├── release_notes.py
     │   ├── train_stage1.sh
     │   ├── train_stage2.sh
     │   ├── train_stage3.sh
@@ -138,6 +140,7 @@ Directory structure:
     │   ├── conftest.py
     │   ├── generate_data_and_predictions.py
     │   ├── test_cgroup_memory_docker.py
+    │   ├── test_dataframe_dtypes.py
     │   ├── test_datetime_encoder.py
     │   ├── test_finetune_early_stopping.py
     │   ├── test_finetune_freezing.py
@@ -150,8 +153,10 @@ Directory structure:
     │   ├── test_predict_allnan_categorical.py
     │   ├── test_prediction_consistency.py
     │   ├── test_shap_categorical.py
+    │   ├── test_shuffler.py
     │   ├── test_sklearn.py
     │   ├── test_string_input.py
+    │   ├── test_torch_devices.py
     │   ├── torch_devices_helpers.py
     │   └── data/
     │       └── prediction_consistency/
@@ -182,6 +187,7 @@ Directory structure:
     │   └── unsupervised_learning.py
     └── .github/
         └── workflows/
+            ├── publish-to-pypi.yml
             └── testing.yml
 
 ================================================
@@ -195,6 +201,7 @@ FILE: README.md
 
 This repository is the official implementation of **TabICLv2** ([ICML 2026](https://arxiv.org/abs/2602.11139)) 
 and **TabICL** ([ICML 2025](https://arxiv.org/abs/2502.05564)).
+The documentation is available at [tabicl.readthedocs.io](https://tabicl.readthedocs.io/en/latest/).
 
 **Strong performance without hyperparameter tuning:** 
 TabICLv2 is a competitive model for tabular classification and regression 
@@ -386,7 +393,7 @@ Multi-GPU fine-tuning is auto-detected under `torchrun`:
 torchrun --nproc-per-node=2 finetune_script.py
 ```
 
-The tutorial [`tutorials/finetune_classifier.py`](tutorials/finetune_classifier.py)
+The [fine-tuning tutorial](https://tabicl.readthedocs.io/en/latest/tutorials/finetune_classifier.html)
 walks through the fine-tuning for a binary classification task.
 
 <img src="./docs/figures/finetune_decision_boundaries.png" width="85%" alt="Decision boundaries before and after fine-tuning" style="display: block; margin: auto;">
@@ -633,6 +640,10 @@ please cite our papers for **[TabICL](https://arxiv.org/abs/2502.05564)** and **
 - [David Holzmüller](https://github.com/dholzmueller)
 - [Marine Le Morvan](https://github.com/marineLM)
 
+## Maintainers
+
+Release instructions are in [MAINTAINERS.md](MAINTAINERS.md).
+
 ## Star history
 
 [![Star History Chart](https://star-history.dera.page/svg?repos=soda-inria/tabicl&type=date&legend=top-left)](https://star-history.dera.page/#soda-inria/tabicl&type=date&legend=top-left)
@@ -648,6 +659,21 @@ FILE: CHANGES.md
 Bug fixes
 ---------
 
+- Only fall back to CPU memory for offloading on discrete GPUs. On integrated GPUs, Apple Silicon
+  MPS and devices that cannot be classified, CPU memory is or may be the same RAM as device
+  memory, so outputs that do not fit go to disk when `disk_offload_dir` is set and stay on the
+  device otherwise. CPU memory is still used there with an explicit `offload_mode="cpu"`. ([PR#193](https://github.com/soda-inria/tabicl/pull/193))
+
+- Keep inference on integrated GPUs (Intel XPU, CUDA) and Apple Silicon MPS from exhausting
+  system memory. Batch sizes are limited by the available host RAM scaled by the new inference
+  config option `unified_memory_safety_factor` (default 0.5), and on integrated XPU/CUDA GPUs the
+  torch allocator is capped the same way, so an oversized batch is retried smaller instead of
+  crashing the machine. ([PR#179](https://github.com/soda-inria/tabicl/pull/179))
+
+- Fix numpy `bool` columns of a pandas DataFrame being silently dropped with pandas >= 3.1. They
+  are now ordinal-encoded like the other categorical columns, and columns that are dropped because
+  of their dtype now raise a warning listing their dtypes. ([PR#190](https://github.com/soda-inria/tabicl/pull/190))
+
 - Fix storing a `kv_cache="repr"` cache on an accelerator when the row representations are
   offloaded to CPU memory or disk (`ROW_CONFIG` offload settings, or the fallback when they do not
   fit on the device), which failed with a device mismatch error. ([PR#181](https://github.com/soda-inria/tabicl/pull/181))
@@ -655,6 +681,16 @@ Bug fixes
 - Fix predictions changing when inference retries with smaller batches after running out of GPU
   memory: the label embeddings were added in place to the in-context learning inputs, so batches
   that had already run got them added a second time. ([PR#185](https://github.com/soda-inria/tabicl/pull/185))
+
+- Fix `TabICLRegressor.predict(output_type="variance")` returning incorrectly scaled values.
+  Variance now scales by the squared target scale without adding the target mean.
+  ([PR#189](https://github.com/soda-inria/tabicl/pull/189))
+
+Performance
+-----------
+
+- Speed up `fit` on tables with many features: the Latin-square feature shuffles are built without
+  recursion. The ensembles and predictions are unchanged. ([PR#196](https://github.com/soda-inria/tabicl/pull/196))
 
 Maintenance
 -----------
@@ -1052,6 +1088,55 @@ As such it is under the following license:
 
 
 ================================================
+FILE: MAINTAINERS.md
+================================================
+# Maintainer notes
+
+## Release process
+
+TabICL is published to [PyPI](https://pypi.org/project/tabicl/) by
+[`.github/workflows/publish-to-pypi.yml`](.github/workflows/publish-to-pypi.yml).
+Publishing uses [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/):
+GitHub Actions mints a short-lived OpenID Connect token, and PyPI exchanges it
+for upload credentials. The PyPI and GitHub Release jobs follow joblib/loky
+and joblib/threadpoolctl.
+
+The package version is `__version__` in `src/tabicl/__about__.py`. Hatch reads
+that file. Between releases the version is the next release number plus a
+`.dev0` suffix.
+
+### Making a release
+
+1. Add a `CHANGES.md` section whose heading is the release version on its own
+   line, followed by a line of `=` characters. The workflow copies that
+   section into the GitHub Release and shortens it if it exceeds GitHub's
+   limit. A missing section does not stop the release; the release notes are
+   then the full `CHANGES.md` file, without shortening.
+2. Set `__version__` in `src/tabicl/__about__.py` to that same version, for
+   example `2.3.0`.
+3. Commit those changes on `main`.
+4. Tag that commit and push the tag. The tag must be `v` plus the version in
+   `src/tabicl/__about__.py`, as with `v2.2.0`. The workflow stops before
+   uploading when the tag and the version differ. Pushing the tag starts the
+   publish workflow, which also creates the GitHub Release.
+
+   ```bash
+   git tag v2.3.0
+   git push origin v2.3.0
+   ```
+
+5. Approve the `pypi` environment when GitHub requests it.
+6. The workflow then builds the sdist and wheel, uploads them to PyPI, signs
+   them with Sigstore, creates the GitHub Release using the `CHANGES.md`
+   section as the release notes, and uploads the distributions and signatures.
+   A later run of the same tag keeps an existing release and any assets
+   already uploaded.
+7. On `main`, set `__version__` to the following release with a `.dev0`
+   suffix, for example `2.4.0.dev0` or `2.3.1.dev0`, and commit that change.
+
+
+
+================================================
 FILE: pyproject.toml
 ================================================
 [project]
@@ -1092,6 +1177,10 @@ dependencies = [
     "huggingface-hub",
     "tokenizers>=0.20" # only to prevent uv solver bugged backtracking
 ]
+
+[project.urls]
+Documentation = "https://tabicl.readthedocs.io/en/latest/"
+Repository = "https://github.com/soda-inria/tabicl"
 
 [project.optional-dependencies]
 doc = [
@@ -1388,6 +1477,18 @@ html_theme_options = {
         "image_light": "TabICL_logo.svg",
         "image_dark": "TabICL_logo_dark.svg",
     },
+    "icon_links": [
+        {
+            "name": "GitHub",
+            "url": "https://github.com/soda-inria/tabicl",
+            "icon": "fa-brands fa-github",
+        },
+        {
+            "name": "PyPI",
+            "url": "https://pypi.org/project/tabicl/",
+            "icon": "fa-brands fa-python",
+        },
+    ],
 }
 
 
@@ -2200,6 +2301,181 @@ still full-width (unlike the article) #}
 </div>
 {% endblock docs_navbar %}
 
+
+
+
+================================================
+FILE: scripts/release_notes.py
+================================================
+#!/usr/bin/env python3
+"""Write GitHub release notes from the matching section of CHANGES.md.
+
+The script always exits successfully. It uses the changelog section for the
+package version, shortened to GitHub's limit. When that section is missing or
+the version cannot be read, it uses the full changelog without shortening it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+# GitHub rejects a release body longer than this many characters.
+GITHUB_RELEASE_BODY_LIMIT = 125_000
+TRUNCATION_NOTICE = "\n\n[... release notes truncated; see CHANGES.md ...]\n"
+VERSION_PATTERN = re.compile(r"""__version__\s*=\s*['"]([^'"]+)['"]""")
+
+
+def read_version(about_path: Path) -> str | None:
+    """Return ``__version__`` from the about module, or None if it is unreadable."""
+    try:
+        text = about_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"warning: could not read {about_path}: {exc}", file=sys.stderr)
+        return None
+    match = VERSION_PATTERN.search(text)
+    if match is None:
+        print(f"warning: could not find __version__ in {about_path}", file=sys.stderr)
+        return None
+    return match.group(1)
+
+
+def extract_section(changes: str, version: str) -> str | None:
+    """Return the changelog section headed by ``version``, or None."""
+    lines = changes.splitlines()
+    start = None
+    for index, line in enumerate(lines[:-1]):
+        if line.strip() == version and re.fullmatch(r"=+", lines[index + 1].strip()):
+            start = index
+            break
+    if start is None:
+        return None
+    end = len(lines)
+    for index in range(start + 2, len(lines) - 1):
+        if lines[index].strip() and re.fullmatch(r"=+", lines[index + 1].strip()):
+            end = index
+            break
+    section = "\n".join(lines[start:end]).strip()
+    if not section:
+        return None
+    return section + "\n"
+
+
+def truncate(notes: str, limit: int = GITHUB_RELEASE_BODY_LIMIT) -> str:
+    """Shorten ``notes`` so the result is at most ``limit`` characters."""
+    if len(notes) <= limit:
+        return notes if notes.endswith("\n") else notes + "\n"
+    notice = TRUNCATION_NOTICE
+    if len(notice) >= limit:
+        return notice[:limit]
+    budget = limit - len(notice)
+    chunk = notes[:budget]
+    newline = chunk.rfind("\n")
+    if newline > budget // 2:
+        chunk = chunk[:newline]
+    return chunk.rstrip() + notice
+
+
+def fallback(version: str | None, reason: str) -> str:
+    """Return a short note used only when the changelog file itself is unusable."""
+    label = f"TabICL {version}" if version else "TabICL"
+    return (
+        f"{label}\n\n"
+        f"Release notes could not be read from CHANGES.md ({reason}).\n"
+    )
+
+
+def build_notes(changes: str, version: str | None) -> str:
+    """Build release notes for ``version`` from changelog text.
+
+    A usable section is shortened to GitHub's body limit. Otherwise the full
+    changelog is returned without shortening.
+    """
+    if version:
+        section = extract_section(changes, version)
+        if section is not None:
+            return truncate(section)
+        print(
+            f"warning: CHANGES.md has no section for {version}; "
+            "using the full changelog",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            "warning: package version could not be read; using the full changelog",
+            file=sys.stderr,
+        )
+    return changes
+
+
+def write_notes(changes_path: Path, about_path: Path, output_path: Path) -> str:
+    """Write release notes to ``output_path`` and return them.
+
+    Failures while reading the changelog or the version become fallback notes.
+    """
+    version = read_version(about_path)
+    try:
+        changes = changes_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"warning: could not read {changes_path}: {exc}", file=sys.stderr)
+        notes = fallback(version, f"could not read {changes_path.name}")
+    except UnicodeError as exc:
+        print(f"warning: could not decode {changes_path}: {exc}", file=sys.stderr)
+        notes = fallback(version, f"could not decode {changes_path.name}")
+    else:
+        notes = build_notes(changes, version)
+    try:
+        output_path.write_text(notes, encoding="utf-8")
+    except OSError as exc:
+        print(f"warning: could not write {output_path}: {exc}", file=sys.stderr)
+        print(notes, end="" if notes.endswith("\n") else "\n")
+    return notes
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--changes",
+        type=Path,
+        default=Path("CHANGES.md"),
+        help="path to the changelog (default: CHANGES.md)",
+    )
+    parser.add_argument(
+        "--about",
+        type=Path,
+        default=Path("src/tabicl/__about__.py"),
+        help="path to the module that defines __version__",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("release-notes.md"),
+        help="where to write the release notes (default: release-notes.md)",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        write_notes(args.changes, args.about, args.output)
+    except Exception as exc:  # noqa: BLE001 - release notes must not stop a release
+        print(f"warning: release notes failed: {exc}", file=sys.stderr)
+        try:
+            fallback_notes = args.changes.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            fallback_notes = fallback(None, "release notes could not be prepared")
+        try:
+            args.output.write_text(fallback_notes, encoding="utf-8")
+        except OSError:
+            print(fallback_notes, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
 
 
 
@@ -3206,7 +3482,7 @@ torchrun --standalone --nproc_per_node=$NUM_GPUS -m tabicl.train \
 ================================================
 FILE: src/tabicl/__about__.py
 ================================================
-__version__ = "2.2.0"
+__version__ = "2.2.1"
 
 
 
@@ -3362,6 +3638,40 @@ def resolve_torch_device(device: Optional[Union[str, torch.device]] = None) -> t
             stacklevel=2,
         )
     return resolved
+
+
+def device_uses_unified_host_memory(device: Union[str, torch.device]) -> bool:
+    """Return whether device memory is, or may be, host RAM.
+
+    True for MPS and integrated GPUs, false for CPU and discrete GPUs. Other backends
+    are classified by the integrated-GPU flag of their device properties. A device that
+    cannot be classified counts as sharing host RAM, with a warning when its properties
+    have no such flag (like XPU before torch 2.13).
+    """
+    device = torch.device(device)
+    if device.type == "mps":
+        return True
+    if device.type == "cpu":
+        return False
+
+    try:
+        props = getattr(torch, device.type).get_device_properties(device)
+    except Exception:  # backend not available, or without device properties
+        return True
+
+    # CUDA names the flag ``is_integrated``, XPU ``is_integrated_gpu``
+    for name in ("is_integrated", "is_integrated_gpu", "integrated"):
+        if hasattr(props, name):
+            return bool(getattr(props, name))
+
+    warnings.warn(
+        f"Cannot tell whether {device} shares memory with the host: its device properties "
+        "have no integrated-GPU flag. Batch sizes are limited by both device and host "
+        'memory, and outputs are only offloaded to CPU memory when `offload="cpu"` is set.',
+        RuntimeWarning,
+        stacklevel=2,
+    )
+    return True
 
 
 
@@ -7793,6 +8103,7 @@ import psutil
 import warnings
 import weakref
 import itertools
+from contextlib import contextmanager
 from enum import Enum, auto
 from dataclasses import dataclass
 from collections import OrderedDict
@@ -7807,7 +8118,11 @@ from torch import Tensor
 from .kv_cache import KVCache
 from .attention import flash_attn3_toggle
 from ._cgroup_memory import _cgroup_memory_headroom
-from .._torch_devices import resolve_torch_device
+from .._torch_devices import device_uses_unified_host_memory, resolve_torch_device
+
+
+# torch.OutOfMemoryError only exists from torch 2.4; earlier versions name it torch.cuda.OutOfMemoryError.
+_OutOfMemoryError = getattr(torch, "OutOfMemoryError", torch.cuda.OutOfMemoryError)
 
 
 def devices_match(a: torch.device, b: torch.device) -> bool:
@@ -8442,6 +8757,7 @@ class InferenceManager:
         self,
         min_batch_size: int = 1,
         safety_factor: float = 0.8,
+        unified_memory_safety_factor: float = 0.5,
         offload: Union[bool, Literal["auto", "gpu", "cpu", "disk"], OffloadMode] = "auto",
         auto_offload_threshold: float = 0.5,
         device: Optional[Union[str, torch.device]] = None,
@@ -8474,6 +8790,10 @@ class InferenceManager:
         safety_factor : float, default=0.8
             Factor (0-1) to multiply estimated batch size by for conservative memory
             usage. Lower values are safer but may result in more batches.
+
+        unified_memory_safety_factor : float, default=0.5
+            Fraction (0-1) of the available host RAM that device allocations may
+            use on devices that share memory with the host (integrated GPUs, MPS).
 
         offload : Union[bool, str, OffloadMode], default="auto"
             Where to store output tensors during inference:
@@ -8557,6 +8877,7 @@ class InferenceManager:
         """
         self.min_batch_size = int(min_batch_size)
         self.safety_factor = float(safety_factor)
+        self.unified_memory_safety_factor = float(unified_memory_safety_factor)
         self.auto_offload_threshold = float(auto_offload_threshold)
         self.use_amp = bool(use_amp)
         self.use_fa3 = bool(use_fa3)
@@ -8585,10 +8906,51 @@ class InferenceManager:
         # Setup device
         self.exe_device = resolve_torch_device(device)
 
+        # Whether the device allocates from host RAM (conservatively set to True if unknown).
+        self._unified_host = device_uses_unified_host_memory(self.exe_device)
+
         # Initialize buffer pool
         self._buffer_pool = PinnedBufferPool()
 
         self._is_configured = True
+
+    @contextmanager
+    def _cap_allocator_to_host_memory(self):
+        """Limit the device allocator to the usable host RAM.
+
+        On integrated CUDA/XPU GPUs, device memory is host RAM, of which inference may
+        use the ``unified_memory_safety_factor`` share. Capping the allocator
+        makes an oversized allocation raise ``torch.OutOfMemoryError``, which the
+        batching loop recovers from, instead of exhausting system memory. The previous
+        limit is restored on exit. Devices that cannot be classified are capped too. MPS
+        is not, because its limit cannot be read back.
+        """
+        if self.exe_device.type == "mps" or not self._unified_host:
+            yield
+            return
+
+        backend_api = self._get_device_backend_api()
+        get_fraction = getattr(backend_api, "get_per_process_memory_fraction", None)
+        set_fraction = getattr(backend_api, "set_per_process_memory_fraction", None)
+        if not (callable(get_fraction) and callable(set_fraction)):
+            warnings.warn(
+                f"torch {torch.__version__} cannot limit {self.exe_device.type} allocations, so "
+                "inference on an integrated GPU can exhaust host memory.",
+                RuntimeWarning,
+                stacklevel=3,
+            )
+            yield
+            return
+
+        total = backend_api.get_device_properties(self.exe_device).total_memory
+        host_free = self.get_available_cpu_memory() * self.unified_memory_safety_factor * 1024 * 1024
+        allowed = backend_api.memory_reserved(self.exe_device) + host_free
+        previous = get_fraction(self.exe_device)
+        set_fraction(min(previous, allowed / total), self.exe_device)
+        try:
+            yield
+        finally:
+            set_fraction(previous, self.exe_device)
 
     def _normalize_offload(self, offload: Any) -> OffloadMode:
         """Normalize various offload specifications to OffloadMode."""
@@ -8679,6 +9041,17 @@ class InferenceManager:
 
     def get_available_gpu_memory(self) -> float:
         """Get available GPU memory in MB.
+
+        When the device may share host RAM, this is also capped by the usable host RAM
+        (see ``unified_memory_safety_factor``).
+        """
+        free_mb = self._device_free_mb()
+        if self._unified_host:
+            free_mb = min(free_mb, self.get_available_cpu_memory() * self.unified_memory_safety_factor)
+        return max(0.0, free_mb)
+
+    def _device_free_mb(self) -> float:
+        """Get the device's own free memory in MB.
 
         Synchronizes device operations and clears cache before checking to get
         an accurate reading of available memory.
@@ -8822,11 +9195,11 @@ class InferenceManager:
     ) -> Tuple[OffloadMode, OffloadReason]:
         """Resolve actual offload mode, returns (mode, reason).
 
-        For user-requested modes, the requested mode is used if it fits.
-        Otherwise, modes fall back: GPU -> CPU -> DISK -> CPU(swap as last resort).
-
-        For AUTO mode, the priority is:
-            GPU (if within threshold) -> CPU -> DISK -> CPU(swap as last resort).
+        A requested mode is used if it fits; AUTO starts with GPU (if within threshold).
+        Otherwise, modes fall back:
+        - on discrete GPUs: GPU -> CPU -> DISK -> CPU (swap as last resort).
+        - on other devices, where CPU memory may be the same RAM: GPU -> DISK -> GPU
+          (as last resort). CPU is only used when requested.
 
         Note: CPU mode can use either pinned or non-pinned memory.
         - Pinned memory: faster for async GPU-CPU transfers, but locks physical memory
@@ -8844,8 +9217,7 @@ class InferenceManager:
         cpu_fits = output_mb <= safe_cpu_mb
         disk_fits = has_disk and output_mb <= safe_disk_mb
 
-        # User-requested mode with cascading fallback
-        # If the requested mode fails, downgrade one tier at a time: GPU -> CPU -> DISK -> CPU (swap as last resort)
+        # User-requested mode: if it does not fit, downgrade one tier at a time (see docstring).
         if self.offload_mode != OffloadMode.AUTO:
             requested = self.offload_mode
 
@@ -8854,13 +9226,18 @@ class InferenceManager:
                     return OffloadMode.GPU, OffloadReason(
                         "user_gpu_fits", f"{output_mb:.0f}MB <= {gpu_free_mb:.0f}MB gpu free"
                     )
-                elif cpu_fits:
+                elif cpu_fits and not self._unified_host:
                     return OffloadMode.CPU, OffloadReason("user_gpu_fails", "gpu (requested) tight -> cpu")
                 elif disk_fits:
-                    return OffloadMode.DISK, OffloadReason("user_gpu_fails", "gpu (requested) tight, cpu tight -> disk")
-                else:
+                    skipped = "" if self._unified_host else ", cpu tight"
+                    return OffloadMode.DISK, OffloadReason("user_gpu_fails", f"gpu (requested) tight{skipped} -> disk")
+                elif not self._unified_host:
                     return OffloadMode.CPU, OffloadReason(
                         "user_gpu_fails", "gpu (requested) tight, cpu tight, disk tight -> cpu (swap)"
+                    )
+                else:
+                    return OffloadMode.GPU, OffloadReason(
+                        "user_gpu_fails", "gpu (requested) tight, but no other offload option available"
                     )
 
             if requested == OffloadMode.CPU:
@@ -8886,8 +9263,12 @@ class InferenceManager:
                     return OffloadMode.DISK, OffloadReason(
                         "user_disk_fits", f"{output_mb:.0f}MB <= {safe_disk_mb:.0f}MB safe disk free"
                     )
-                else:
+                elif not self._unified_host:
                     return OffloadMode.CPU, OffloadReason("user_disk_fails", "disk (requested) tight -> cpu (swap)")
+                else:
+                    return OffloadMode.GPU, OffloadReason(
+                        "user_disk_fails", "disk (requested) tight -> falling back to gpu"
+                    )
 
         # AUTO mode
         output_pct = output_mb / max(gpu_free_mb, 1e-6) if has_gpu else 1.0
@@ -8898,17 +9279,20 @@ class InferenceManager:
                 "auto_gpu_fits",
                 f"{output_mb:.0f}MB <= {self.auto_offload_threshold * gpu_free_mb:.0f}MB safe gpu free",
             )
-        elif cpu_fits:
+        elif cpu_fits and not self._unified_host:
             return OffloadMode.CPU, OffloadReason(
                 "auto_cpu_fits", f"gpu tight -> cpu ({output_mb:.0f}MB <= {safe_cpu_mb:.0f}MB safe cpu free)"
             )
         elif disk_fits:
+            skipped = "" if self._unified_host else ", cpu tight"
             return OffloadMode.DISK, OffloadReason(
                 "auto_disk_fits",
-                f"gpu tight, cpu tight -> disk ({output_mb:.0f}MB <= {safe_disk_mb:.0f}MB safe disk free)",
+                f"gpu tight{skipped} -> disk ({output_mb:.0f}MB <= {safe_disk_mb:.0f}MB safe disk free)",
             )
-        else:
+        elif not self._unified_host:
             return OffloadMode.CPU, OffloadReason("auto_cpu_swap", "gpu tight, cpu tight, disk tight -> cpu (swap)")
+
+        return OffloadMode.GPU, OffloadReason("auto_gpu_fallback", "gpu tight, but no other offload option available")
 
     def _allocate_output_buffer(
         self,
@@ -8926,13 +9310,20 @@ class InferenceManager:
                 return out, info
             except RuntimeError as e:
                 info["alloc_error"] = str(e)
-                # Fallback to CPU
-                mode = OffloadMode.CPU
+                if not self._unified_host:
+                    mode = OffloadMode.CPU
+                elif self.disk_offload_dir is not None:
+                    mode = OffloadMode.DISK
+                else:
+                    raise RuntimeError(
+                        f"Not enough memory for the {output_mb:.0f} MB {self.enc_name} output. "
+                        "Set `disk_offload_dir` to store outputs on disk."
+                    ) from e
 
         if mode == OffloadMode.CPU:
             try:
-                # Only use pinned memory for smaller allocations
-                use_pinned = output_mb <= self.max_pinned_memory_mb
+                # Only use pinned memory for smaller allocations and only on discrete GPUs.
+                use_pinned = output_mb <= self.max_pinned_memory_mb and not self._unified_host
                 if self.verbose and not use_pinned:
                     print(
                         f"  Using regular (non-pinned) CPU memory for {output_mb:.0f}MB output (max_pinned={self.max_pinned_memory_mb:.0f}MB)"
@@ -9069,10 +9460,19 @@ class InferenceManager:
         - When OOM occurs, batch size is halved and inference is retried.
         - Async copy is used when ``use_async=True`` and offloading to CPU/disk.
         """
-
         if not self._is_configured:
             raise RuntimeError("InferenceManager must be configured before running inference. Call configure() first.")
 
+        with self._cap_allocator_to_host_memory():
+            return self._call(forward_fn, inputs, auto_batch, output_repeat)
+
+    def _call(
+        self,
+        forward_fn: Callable[..., Tensor],
+        inputs: OrderedDict[str, Any],
+        auto_batch: bool,
+        output_repeat: int,
+    ) -> Tensor:
         # Non-batched execution
         if not auto_batch:
             return self._run_forward(forward_fn, self._prepare_inputs(inputs))
@@ -9127,22 +9527,36 @@ class InferenceManager:
                 f"Disk free (effective): {eff_disk / 1024:.2f}GB @ {self.disk_offload_dir}"
             )
 
+        # Identify store-mode caches that need to be accumulated back into the original inputs
+        store_cache_keys = {name for name, v in inputs.items() if isinstance(v, KVCache) and not v.is_populated()}
+
         # Single batch case
         if batch_size >= total_bs:
-            out = self._run_forward(forward_fn, self._prepare_inputs(inputs))
-
-            if mode == OffloadMode.GPU:
-                return out
-            if mode == OffloadMode.CPU:
-                return out.cpu()
-            # DISK
-            outputs, _ = self._allocate_output_buffer(mode, tuple(out.shape), input_dtype)
-            if isinstance(outputs, DiskTensor):
-                outputs[...] = out.cpu()
-                outputs.flush()
-                return outputs.tensor
-            outputs.copy_(out.cpu())
-            return outputs
+            try:
+                out = self._run_forward(forward_fn, self._prepare_inputs(inputs))
+            except _OutOfMemoryError as e:
+                if total_bs <= self.min_batch_size:
+                    raise RuntimeError(
+                        f"Failed to execute even with minimum batch size {self.min_batch_size}. Error: {e}"
+                    )
+                # Retry in the batched loop below with half the batch size.
+                for cache_key in store_cache_keys:
+                    inputs[cache_key].kv.clear()
+                self._empty_backend_cache()
+                batch_size = max(self.min_batch_size, total_bs // 2)
+            else:
+                if mode == OffloadMode.GPU:
+                    return out
+                if mode == OffloadMode.CPU:
+                    return out.cpu()
+                # DISK
+                outputs, _ = self._allocate_output_buffer(mode, tuple(out.shape), input_dtype)
+                if isinstance(outputs, DiskTensor):
+                    outputs[...] = out.cpu()
+                    outputs.flush()
+                    return outputs.tensor
+                outputs.copy_(out.cpu())
+                return outputs
 
         # Multi-batch execution
         outputs, _ = self._allocate_output_buffer(mode, tuple(output_shape), input_dtype)
@@ -9158,9 +9572,6 @@ class InferenceManager:
 
         # Track in MB for consistency with disk_flush_mb
         bytes_since_flush_mb = 0.0
-
-        # Identify store-mode caches that need to be accumulated back into the original inputs
-        store_cache_keys = {name for name, v in inputs.items() if isinstance(v, KVCache) and not v.is_populated()}
 
         # Main inference loop with OOM recovery
         while True:
@@ -9227,7 +9638,7 @@ class InferenceManager:
 
                 return outputs
 
-            except torch.OutOfMemoryError as e:
+            except _OutOfMemoryError as e:
                 if async_copy is not None:
                     async_copy.clear()
 
@@ -9390,6 +9801,9 @@ class MgrConfig:
     - ``min_batch_size``: Minimum batch size to try before raising an error.
     - ``safety_factor``: Factor to multiply estimated batch size by for conservative
       memory usage.
+    - ``unified_memory_safety_factor``: Fraction (0-1) of the available host RAM that
+      device allocations may use on devices that share memory with the host
+      (integrated GPUs, MPS).
 
     **Offloading:**
 
@@ -9439,6 +9853,7 @@ class MgrConfig:
         # Batching
         "min_batch_size",
         "safety_factor",
+        "unified_memory_safety_factor",
         # Offloading
         "offload",
         "auto_offload_threshold",
@@ -9477,6 +9892,11 @@ class MgrConfig:
             "expected_type": float,
             "validator": lambda x: 0.0 <= x <= 1.0,
             "error_msg": "safety_factor must be a float between 0 and 1",
+        },
+        "unified_memory_safety_factor": {
+            "expected_type": float,
+            "validator": lambda x: 0.0 <= x <= 1.0,
+            "error_msg": "unified_memory_safety_factor must be a float between 0 and 1",
         },
         # Offloading
         "offload": {
@@ -9629,6 +10049,7 @@ class InferenceConfig:
                 # Batching
                 min_batch_size=1,
                 safety_factor=0.8,
+                unified_memory_safety_factor=0.5,
                 # Offloading
                 offload="auto",
                 auto_offload_threshold=0.5,
@@ -9662,6 +10083,7 @@ class InferenceConfig:
                 # Batching
                 min_batch_size=1,
                 safety_factor=0.8,
+                unified_memory_safety_factor=0.5,
                 # Offloading
                 offload=False,
                 auto_offload_threshold=0.5,
@@ -9695,6 +10117,7 @@ class InferenceConfig:
                 # Batching
                 min_batch_size=1,
                 safety_factor=0.8,
+                unified_memory_safety_factor=0.5,
                 # Offloading
                 offload=False,
                 auto_offload_threshold=0.5,
@@ -16452,11 +16875,9 @@ FILE: src/tabicl/_sklearn/preprocessing.py
 ================================================
 from __future__ import annotations
 
-import sys
 import random
 import itertools
 from collections import OrderedDict
-from copy import deepcopy
 from typing import List, Optional
 
 import numpy as np
@@ -16476,35 +16897,6 @@ from sklearn.preprocessing import (
 from sklearn.utils.validation import check_is_fitted
 
 from .sklearn_utils import validate_data
-
-
-class RecursionLimitManager:
-    """Context manager to temporarily set the recursion limit.
-
-    Parameters
-    ----------
-    limit : int
-        The recursion limit to set temporarily.
-
-    Examples
-    --------
-    >>> with RecursionLimitManager(4000):
-    ...     # Perform operations that require a higher recursion limit
-    ...     pass
-    """
-
-    def __init__(self, limit):
-        self.limit = limit
-        self.original_limit = None
-
-    def __enter__(self):
-        self.original_limit = sys.getrecursionlimit()
-        sys.setrecursionlimit(self.limit)
-        return self
-
-    def __exit__(self, type, value, traceback):
-        sys.setrecursionlimit(self.original_limit)
-        return False  # Return False to propagate exceptions
 
 
 class TransformToNumerical(TransformerMixin, BaseEstimator):
@@ -16580,13 +16972,13 @@ class TransformToNumerical(TransformerMixin, BaseEstimator):
 
         else:
 
-            cat_cols = make_column_selector(dtype_include=["string", "object", "category", "boolean"])(X)
+            import warnings
+            # pandas 3.1.1 selects on exact match, so we need to include "boolean" (pandas) and "bool" (numpy)
+            cat_cols = make_column_selector(dtype_include=["string", "object", "category", "boolean", "bool"])(X)
             cat_pos = [X.columns.get_loc(col) for col in cat_cols]
 
             high_cardinality_cols = [col for col in cat_cols if X[col].nunique() > 40]
             if high_cardinality_cols:
-                import warnings
-
                 warnings.warn(
                     f"The following categorical columns have a cardinality above 40: {high_cardinality_cols}. "
                     "High-cardinality columns might benefit from a better encoding than ordinal encoding, "
@@ -16600,19 +16992,18 @@ class TransformToNumerical(TransformerMixin, BaseEstimator):
                 transformers=[("categorical", cat_tfm, cat_pos), ("continuous", num_tfm, numeric_pos)]
             )
 
+            dropped_cols = {
+                col: str(dtype) for col, dtype in X.dtypes.items() if col not in cat_cols and col not in numeric_cols
+            }
+            if dropped_cols:
+                warnings.warn(f"The following columns are not used due to their data type: {dropped_cols}")
+
         self.tfm_.fit(X)
 
         if self.verbose and hasattr(self.tfm_, "transformers_"):
-            selected_cols = []
             for name, tfm, pos in self.tfm_.transformers_:
                 if tfm != "drop":
-                    cols = list(X.columns[pos])
-                    selected_cols.extend(cols)
-                    print(f"Columns classified as {name}: {cols}")
-
-            dropped_cols = set(X.columns).difference(set(selected_cols))
-            if len(dropped_cols) >= 1:
-                print(f"The following columns are not used due to their data type: {list(dropped_cols)}")
+                    print(f"Columns classified as {name}: {list(X.columns[pos])}")
 
         return self
 
@@ -17325,8 +17716,7 @@ class Shuffler:
                 shuffle_patterns = [self.rng_.sample(indices, self.n_elements) for _ in range(n_estimators)]
         elif method == "latin":
             # Latin square permutations
-            with RecursionLimitManager(100000):  # Set a higher recursion limit to avoid recursion error
-                shuffle_patterns = self._latin_squares()
+            shuffle_patterns = self._latin_squares()
         else:
             raise ValueError(f"Unknown method: {method}. Use 'shift', 'random', 'latin', or 'none'.")
 
@@ -17341,31 +17731,27 @@ class Shuffler:
             List of permutations forming a Latin square.
         """
 
-        def _shuffle_transpose_shuffle(matrix):
-            square = deepcopy(matrix)
-            self.rng_.shuffle(square)
-            trans = list(zip(*square))
-            self.rng_.shuffle(trans)
-            return trans
+        n = self.n_elements
 
-        def _rls(symbols):
-            n = len(symbols)
-            if n == 1:
-                return [symbols]
-            else:
-                sym = self.rng_.choice(symbols)
-                symbols.remove(sym)
-                square = _rls(symbols)
-                square.append(square[0].copy())
-                for i in range(n):
-                    square[i].insert(i, sym)
-                return square
+        # Random first row; the other rows of the square are its cyclic shifts.
+        # Drawn one by one so that the permutations match earlier versions.
+        # For v3, this could be replaced by `self.rng_.shuffle(symbols)`.
+        symbols = list(range(n))
+        first_row = []
+        while len(symbols) > 1:
+            sym = self.rng_.choice(symbols)
+            symbols.remove(sym)
+            first_row.append(sym)
+        first_row = np.array(first_row + symbols)
 
-        symbols = list(range(self.n_elements))
-        square = _rls(symbols)
-        shuffles = _shuffle_transpose_shuffle(square)
+        # Shuffle the rows, then the columns, and return the columns.
+        row_order = list(range(n))
+        self.rng_.shuffle(row_order)
+        col_order = list(range(n))
+        self.rng_.shuffle(col_order)
+        shifts = (np.array(col_order)[:, None] - np.array(row_order)[None, :]) % n
 
-        return [list(shuffle) for shuffle in shuffles]
+        return first_row[shifts].tolist()
 
 
 class EnsembleGenerator(TransformerMixin, BaseEstimator):
@@ -18327,6 +18713,8 @@ class TabICLRegressor(RegressorMixin, TabICLBaseEstimator):
             Determines the type of output to return.
 
             - If ``"mean"``, returns the mean over the predicted distribution.
+            - If ``"variance"``, returns the variance of the predicted quantiles,
+              averaged across ensemble members, in squared target units.
             - If ``"median"``, returns the median over the predicted distribution.
             - If ``"quantiles"``, returns the quantiles of the predicted distribution.
               The parameter ``alphas`` determines which quantiles are returned.
@@ -18343,8 +18731,8 @@ class TabICLRegressor(RegressorMixin, TabICLBaseEstimator):
         Returns
         -------
         np.ndarray of shape (n_samples,) or dict[str, np.ndarray]
-            An array of shape ``(n_samples,)`` if ``output_type`` is ``"mean"`` or
-            ``"median"``, or an array of shape ``(n_samples, n_quantiles)`` if
+            An array of shape ``(n_samples,)`` if ``output_type`` is ``"mean"``,
+            ``"variance"``, or ``"median"``, or an array of shape ``(n_samples, n_quantiles)`` if
             ``output_type`` is ``"quantiles"`` or ``"raw_quantiles"``.
 
             If ``output_type`` is a list of str, returns a dictionary with keys as
@@ -18424,15 +18812,17 @@ class TabICLRegressor(RegressorMixin, TabICLBaseEstimator):
             n_estimators = arr.shape[0]
             n_samples = arr.shape[1]
 
-            if arr.ndim == 2:
-                # mean, variance, or median: (n_estimators, n_samples)
+            if key == "variance":
+                # Var(scale * z + mean) = scale**2 * Var(z)
+                arr = arr * self.y_scaler_.scale_[0] ** 2
+            elif arr.ndim == 2:
+                # mean or median: (n_estimators, n_samples)
                 arr = self.y_scaler_.inverse_transform(arr.reshape(-1, 1)).reshape(n_estimators, n_samples)
-                final_results[key] = np.mean(arr, axis=0)
             else:
                 # quantiles: (n_estimators, n_samples, n_quantiles)
                 n_quantiles = arr.shape[2]
                 arr = self.y_scaler_.inverse_transform(arr.reshape(-1, 1)).reshape(n_estimators, n_samples, n_quantiles)
-                final_results[key] = np.mean(arr, axis=0)
+            final_results[key] = np.mean(arr, axis=0)
 
         if self.n_jobs is not None:
             torch.set_num_threads(old_n_threads)
@@ -32531,6 +32921,58 @@ def test_docker_unlimited_is_not_a_cgroup_cap(probe_image: str):
 
 
 ================================================
+FILE: tests/test_dataframe_dtypes.py
+================================================
+import pandas as pd
+import pytest
+
+from tabicl._sklearn.preprocessing import TransformToNumerical
+
+
+def test_columns_are_classified_by_dtype(capsys):
+    """String, object, category, and boolean columns are ordinal-encoded and numeric columns are kept.
+
+    Non-regression test for https://github.com/soda-inria/tabicl/pull/190.
+    """
+
+    X = pd.DataFrame(
+        {
+            "inferred_string": ["a", "b"],
+            "string": pd.Series(["a", "b"], dtype="string"),
+            "object": pd.Series(["a", "b"], dtype=object),
+            "category": pd.Series(["a", "b"], dtype="category"),
+            "numpy_bool": [True, False],
+            "pandas_boolean": pd.Series([True, False], dtype="boolean"),
+            "numpy_int": [1, 2],
+            "numpy_float": [0.5, 1.5],
+            "pandas_int": pd.Series([1, 2], dtype="Int64"),
+            "pandas_float": pd.Series([0.5, 1.5], dtype="Float64"),
+        }
+    )
+
+    X_out = TransformToNumerical(verbose=True).fit_transform(X)
+
+    assert X_out.tolist() == [[0, 0, 0, 0, 1, 1, 1, 0.5, 1, 0.5], [1, 1, 1, 1, 0, 0, 2, 1.5, 2, 1.5]]
+    assert capsys.readouterr().out == (
+        "Columns classified as categorical: "
+        "['inferred_string', 'string', 'object', 'category', 'numpy_bool', 'pandas_boolean']\n"
+        "Columns classified as continuous: ['numpy_int', 'numpy_float', 'pandas_int', 'pandas_float']\n"
+    )
+
+
+def test_warns_about_columns_dropped_for_their_dtype():
+    """Columns that are neither categorical nor numeric are dropped with a warning that lists their dtypes."""
+
+    X = pd.DataFrame({"num": [1.0, 2.0], "date": pd.Series(["2020-01-01", "2020-01-02"], dtype="datetime64[ns]")})
+
+    with pytest.warns(UserWarning, match=r"not used due to their data type: \{'date': 'datetime64\[ns\]'\}"):
+        X_out = TransformToNumerical().fit_transform(X)
+
+    assert X_out.tolist() == [[1.0], [2.0]]
+
+
+
+================================================
 FILE: tests/test_datetime_encoder.py
 ================================================
 """Tests for DatetimeEncoder sin/cos encoding (GitHub issue #136)."""
@@ -33092,7 +33534,7 @@ from unittest.mock import MagicMock
 import pytest
 import torch
 
-from tabicl._model.inference import AsyncCopyManager, InferenceManager, devices_match
+from tabicl._model.inference import AsyncCopyManager, DiskTensor, InferenceManager, OffloadMode, devices_match
 
 
 @pytest.mark.parametrize(
@@ -33345,28 +33787,174 @@ def test_mps_auto_batch_uses_memory_estimate(monkeypatch):
     assert out.shape == (4, 2, 8, 4)
 
 
-@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS not available")
 def test_mps_memory_estimate_uses_recommended_minus_current(monkeypatch):
     """The MPS memory inspection API is specific compared to CUDA/XPU.
 
     In particular, it does not expose mem_get_info, and the available memory is
     therefore estimated as recommended_max_memory minus
-    current_allocated_memory.
+    current_allocated_memory. On unified memory the estimate is also capped by host
+    RAM times ``unified_memory_safety_factor``.
     """
     mgr = InferenceManager(enc_name="tf_col", out_dim=4)
-    mgr.configure(device="mps")
+    mgr.configure(device="mps", unified_memory_safety_factor=0.5)
 
     fake_api = MagicMock()
-    fake_api.is_available.return_value = True
     fake_api.mem_get_info = None
     fake_api.recommended_max_memory.return_value = 8 * 1024 * 1024 * 1024
     fake_api.current_allocated_memory.return_value = 2 * 1024 * 1024 * 1024
-    fake_api.synchronize = MagicMock()
-    fake_api.empty_cache = MagicMock()
-
     monkeypatch.setattr(mgr, "_get_device_backend_api", lambda: fake_api)
-    available_mib = mgr.get_available_gpu_memory()
-    assert available_mib == pytest.approx(6 * 1024.0)
+
+    # Host RAM larger than the recommended-minus-current estimate.
+    monkeypatch.setattr(mgr, "get_available_cpu_memory", lambda: 16 * 1024.0)
+    available_mb = mgr.get_available_gpu_memory()
+    assert available_mb == pytest.approx(6 * 1024.0)
+
+    # Host RAM smaller than the estimate: the unified-memory cap wins.
+    monkeypatch.setattr(mgr, "get_available_cpu_memory", lambda: 2 * 1024.0)
+    available_mb = mgr.get_available_gpu_memory()
+    assert available_mb == pytest.approx(1024.0)
+
+
+@pytest.mark.parametrize(("previous", "expected"), [(1.0, 7 / 16), (0.25, 0.25)])
+def test_allocator_cap_on_integrated_gpu(monkeypatch, previous, expected):
+    """On a GPU that may share host RAM, inference caps the allocator at the usable host RAM.
+
+    With 1 GiB already reserved, 8 GiB of host RAM available and a
+    ``unified_memory_safety_factor`` of 0.75, a 16 GiB device may use (1 + 8 * 0.75) / 16 of
+    its memory, unless a stricter cap was already set. The previous cap is restored
+    afterwards. The backend is faked so this runs without the device.
+    """
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    mgr.configure(device="cuda", use_amp=False, use_fa3=False, unified_memory_safety_factor=0.75)
+    fake_api = MagicMock()
+    fake_api.get_per_process_memory_fraction.return_value = previous
+    fake_api.memory_reserved.return_value = 1024**3
+    fake_api.get_device_properties.return_value.total_memory = 16 * 1024**3
+    monkeypatch.setattr(mgr, "_get_device_backend_api", lambda: fake_api)
+    monkeypatch.setattr(mgr, "_unified_host", True)
+    monkeypatch.setattr(mgr, "get_available_cpu_memory", lambda: 8 * 1024.0)
+
+    with mgr._cap_allocator_to_host_memory():
+        fake_api.set_per_process_memory_fraction.assert_called_once_with(expected, mgr.exe_device)
+    fake_api.set_per_process_memory_fraction.assert_called_with(previous, mgr.exe_device)
+
+
+def test_allocator_cap_not_set_on_mps(monkeypatch):
+    """MPS has no way to read its allocator cap back, so inference leaves it untouched."""
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    mgr.configure(device="mps", use_amp=False, use_fa3=False)
+    fake_api = MagicMock()
+    monkeypatch.setattr(mgr, "_get_device_backend_api", lambda: fake_api)
+
+    with mgr._cap_allocator_to_host_memory():
+        pass
+    fake_api.set_per_process_memory_fraction.assert_not_called()
+
+
+def test_allocator_cap_warns_without_torch_support(monkeypatch):
+    """Torch versions without get/set_per_process_memory_fraction (CUDA < 2.6, XPU < 2.10) only warn."""
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    mgr.configure(device="cuda", use_amp=False, use_fa3=False)
+    monkeypatch.setattr(mgr, "_get_device_backend_api", lambda: MagicMock(spec=[]))
+    monkeypatch.setattr(mgr, "_unified_host", True)
+
+    with pytest.warns(RuntimeWarning, match="cannot limit"):
+        with mgr._cap_allocator_to_host_memory():
+            pass
+
+
+def test_call_before_configure_raises():
+    """Running inference on a manager that was never configured raises a clear error."""
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    with pytest.raises(RuntimeError, match="must be configured"):
+        mgr(forward_fn=None, inputs=None)
+
+
+def test_call_runs_forward_under_allocator_cap(monkeypatch):
+    """The forward pass runs while the allocator cap is active."""
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    mgr.configure(device="cpu")
+    cap = MagicMock()
+    monkeypatch.setattr(mgr, "_cap_allocator_to_host_memory", cap)
+
+    def forward_fn(x):
+        cap.return_value.__enter__.assert_called_once()
+        return x
+
+    mgr(forward_fn, OrderedDict(x=torch.zeros(1, 1, 1)))
+
+
+@pytest.mark.parametrize(
+    ("unified_host", "offload", "disk_free_mb", "expected"),
+    [
+        (False, "auto", 0.0, OffloadMode.CPU),
+        (True, "auto", 0.0, OffloadMode.GPU),
+        (True, "auto", 10_000.0, OffloadMode.DISK),
+        (True, "gpu", 0.0, OffloadMode.GPU),
+        (True, "disk", 0.0, OffloadMode.GPU),
+        (True, "cpu", 0.0, OffloadMode.CPU),
+    ],
+)
+def test_offload_mode_depends_on_device_memory(monkeypatch, tmp_path, unified_host, offload, disk_free_mb, expected):
+    """Only a discrete GPU falls back to CPU memory; elsewhere it may be the same RAM and is only used on request.
+
+    On a device that may share host RAM, a tight device or a full disk falls back to disk when
+    there is room, or to the device.
+
+    Non-regression test for https://github.com/soda-inria/tabicl/pull/193.
+    """
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    mgr.configure(device="xpu", offload=offload, disk_offload_dir=str(tmp_path))
+    monkeypatch.setattr(mgr, "_unified_host", unified_host)
+
+    mode, _ = mgr._resolve_offload_mode(
+        output_mb=600.0, gpu_free_mb=500.0, cpu_free_mb=8000.0, disk_free_mb=disk_free_mb
+    )
+    assert mode is expected
+
+
+def test_auto_offload_skips_cpu_on_mps():
+    """MPS shares memory with the host, so a tight device does not offload to CPU memory."""
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    mgr.configure(device="mps")
+
+    mode, _ = mgr._resolve_offload_mode(output_mb=600.0, gpu_free_mb=500.0, cpu_free_mb=8000.0, disk_free_mb=10_000.0)
+    assert mode is OffloadMode.GPU
+
+
+@pytest.mark.parametrize("device", ["xpu", "mps"])
+def test_cpu_output_not_pinned_on_unified_memory(monkeypatch, device):
+    """A pinned output would take memory the device allocates from, on integrated GPUs and on MPS."""
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    mgr.configure(device=device)
+    monkeypatch.setattr(mgr, "_unified_host", True)
+
+    out, _ = mgr._allocate_output_buffer(OffloadMode.CPU, (2, 3), torch.float32)
+    assert not out.is_pinned()
+
+
+def test_output_too_large_on_integrated_gpu_suggests_disk_offload(monkeypatch):
+    """Without disk offload, an output that does not fit on an integrated GPU raises with a hint."""
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    mgr.configure(device="xpu")
+    monkeypatch.setattr(mgr, "_unified_host", True)
+    monkeypatch.setattr(torch, "empty", MagicMock(side_effect=RuntimeError("simulated out of memory")))
+
+    with pytest.raises(RuntimeError, match="Not enough memory for the .* output.*disk_offload_dir"):
+        mgr._allocate_output_buffer(OffloadMode.GPU, (2, 3), torch.float32)
+
+
+def test_output_too_large_on_integrated_gpu_goes_to_disk(monkeypatch, tmp_path):
+    """With disk offload, an output that does not fit on an integrated GPU goes to disk without trying CPU memory."""
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    mgr.configure(device="xpu", disk_offload_dir=str(tmp_path))
+    monkeypatch.setattr(mgr, "_unified_host", True)
+    empty = MagicMock(side_effect=RuntimeError("simulated out of memory"))
+    monkeypatch.setattr(torch, "empty", empty)
+
+    out, _ = mgr._allocate_output_buffer(OffloadMode.GPU, (2, 3), torch.float32)
+    assert isinstance(out, DiskTensor)
+    empty.assert_called_once()
 
 
 
@@ -34167,10 +34755,15 @@ def test_tabicl_fits_all_constant_features():
 ================================================
 FILE: tests/test_oom_retry.py
 ================================================
+from collections import OrderedDict
+
+import pytest
 import torch
 
+from tabicl._model.inference import InferenceManager
 from tabicl._model.kv_cache import KVCache
 from tabicl._model.tabicl import TabICL
+from tests.torch_devices_helpers import skip_if_device_unusable
 
 
 def test_icl_predictions_leave_their_input_unchanged():
@@ -34192,6 +34785,29 @@ def test_icl_predictions_leave_their_input_unchanged():
         icl._icl_predictions(R, y_train)
         icl._icl_predictions_with_cache(R, KVCache(), y_train=y_train, store_cache=True)
     assert torch.equal(R, R_before)
+
+
+@pytest.mark.parametrize("device", ["cuda", "xpu", "mps"])
+def test_oom_in_single_batch_retries_with_smaller_batches(device):
+    """An OOM when all inputs fit in one batch is retried with half the batch size.
+
+    Non-regression test for https://github.com/soda-inria/tabicl/pull/179.
+    """
+    skip_if_device_unusable(device)
+    mgr = InferenceManager(enc_name="tf_icl", out_dim=3)
+    mgr.configure(device=device)
+    batch_sizes = []
+
+    def forward(x):
+        batch_sizes.append(x.shape[0])
+        if len(batch_sizes) == 1:
+            raise torch.OutOfMemoryError("simulated")
+        return x * 2
+
+    x = torch.randn(4, 8, 3, device=device)
+    out = mgr(forward, OrderedDict(x=x))
+    assert batch_sizes == [4, 2, 2]
+    assert torch.equal(out, x * 2)
 
 
 
@@ -34453,16 +35069,80 @@ def test_get_shap_values_gives_clear_error_for_string_categories():
 
 
 ================================================
+FILE: tests/test_shuffler.py
+================================================
+import pytest
+
+from tabicl._sklearn.preprocessing import Shuffler
+
+
+@pytest.mark.parametrize(
+    "random_state, n_elements, expected",
+    [
+        (0, 2, [[0, 1], [1, 0]]),
+        (0, 4, [[3, 2, 1, 0], [0, 1, 2, 3], [1, 3, 0, 2], [2, 0, 3, 1]]),
+        (
+            42,
+            7,
+            [
+                [5, 2, 0, 6, 4, 3, 1],
+                [6, 4, 5, 3, 1, 2, 0],
+                [0, 3, 1, 5, 2, 6, 4],
+                [3, 1, 6, 2, 0, 4, 5],
+                [1, 6, 4, 0, 3, 5, 2],
+                [4, 5, 2, 1, 6, 0, 3],
+                [2, 0, 3, 4, 5, 1, 6],
+            ],
+        ),
+    ],
+)
+def test_latin_shuffle_consistency(random_state, n_elements, expected):
+    """The Latin-square permutations for a given seed must not change, since they
+    determine the ensemble members and therefore the predictions.
+
+    Non-regression test to make sure https://github.com/soda-inria/tabicl/pull/196 does not change the order.
+    """
+    shuffles = Shuffler(
+        n_elements=n_elements, method="latin", random_state=random_state
+    ).shuffle(n_estimators=4)
+
+    assert shuffles == expected
+
+
+@pytest.mark.parametrize(
+    "method, n_orders", [("none", 1), ("shift", 5), ("latin", 5), ("random", 4)]
+)
+def test_shuffles_are_distinct_permutations(method, n_orders):
+    """Every method returns permutations containing all elements, without repeating
+    one.
+
+    Note: "none" returns [list(range(n_elements))], "shift" and "latin" return all
+    possible permutations and "random" returns `n_estimators` permutations.
+    """
+    shuffles = Shuffler(
+        n_elements=5, method=method, random_state=0
+    ).shuffle(n_estimators=4)
+
+    assert len(shuffles) == n_orders
+    assert all(sorted(shuffle) == list(range(5)) for shuffle in shuffles)
+    assert len(set(map(tuple, shuffles))) == len(shuffles)
+
+
+
+================================================
 FILE: tests/test_sklearn.py
 ================================================
 import copy
 
 import numpy as np
 import pytest
+import sklearn
 from numpy.testing import assert_allclose
-from sklearn.datasets import make_classification
+from sklearn.datasets import make_classification, make_regression
 from sklearn.utils.estimator_checks import parametrize_with_checks
+from sklearn.utils.fixes import parse_version
 
+from conftest import model_path
 from tabicl import TabICLClassifier, TabICLRegressor
 from tests.torch_devices_helpers import skip_if_device_unusable, DEVICES
 
@@ -34481,10 +35161,20 @@ _SKLEARN_ESTIMATORS = [
     )
 ]
 
+# scikit-learn < 1.4 forces aligned memmaps when OpenBLAS may be the Prescott
+# architecture, and aligned memmaps reject estimator objects.
+_SKLEARN_MEMMAP_PICKLE_BUG = parse_version(sklearn.__version__) < parse_version("1.4")
+
 
 @parametrize_with_checks(_SKLEARN_ESTIMATORS)
 def test_sklearn_compatible_estimator(estimator, check):
     skip_if_device_unusable(estimator.get_params()["device"])
+    if (
+        _SKLEARN_MEMMAP_PICKLE_BUG
+        and check.func.__name__ == "check_estimators_pickle"
+        and check.keywords.get("readonly_memmap")
+    ):
+        pytest.skip("scikit-learn < 1.4 may fail to memmap estimators")
     check(estimator)
 
 
@@ -34516,6 +35206,27 @@ def test_all_nan_column():
     assert proba.shape == (10, 2)
     assert np.all(np.isfinite(proba))
     assert_allclose(proba.sum(axis=1), 1.0)
+
+
+@pytest.mark.parametrize("scale, shift", [(1.0, 1000.0), (3.0, 0.0)])
+def test_regression_variance_target_transform(scale, shift):
+    """Variance is invariant to target shifts and scales quadratically (gh-180)."""
+    X, y = make_regression(n_samples=50, n_features=5, noise=10.0, random_state=0)
+    X_train, X_test, y_train = X[:40], X[40:], y[:40]
+    reg = TabICLRegressor(n_estimators=2, device="cpu", random_state=0, **model_path("regressor"))
+    reg.fit(X_train, y_train)
+    original = reg.predict(X_test, output_type=["mean", "variance"])
+    variance = reg.predict(X_test, output_type="variance")
+    assert variance.shape == (len(X_test),)
+    assert_allclose(variance, original["variance"])
+
+    reg.fit(X_train, scale * y_train + shift)
+    transformed = reg.predict(X_test, output_type=["mean", "variance"])
+    assert_allclose(transformed["variance"], scale**2 * original["variance"], rtol=1e-4, atol=1e-4)
+    assert_allclose(transformed["mean"], scale * original["mean"] + shift, rtol=1e-4, atol=1e-4)
+    for prediction in (original, transformed):
+        assert np.all(np.isfinite(prediction["variance"]))
+        assert np.all(prediction["variance"] >= 0)
 
 
 
@@ -34594,6 +35305,54 @@ def test_string_numpy_object_array_raises(Estimator):
 
     with pytest.raises(ValueError, match="castable to a numeric dtype"):
         est.fit(X, y)
+
+
+================================================
+FILE: tests/test_torch_devices.py
+================================================
+"""Tests for shared torch device helpers."""
+
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from tabicl._torch_devices import device_uses_unified_host_memory
+from tests.torch_devices_helpers import skip_if_device_unusable
+
+
+@pytest.mark.parametrize(("device", "expected"), [("cpu", False), ("mps", True)])
+def test_shared_memory_by_device_type(device, expected):
+    """CPU never counts as sharing; MPS always does, decided from the type alone so it works without Metal."""
+    assert device_uses_unified_host_memory(device) is expected
+
+
+def test_missing_flag_counts_as_shared(monkeypatch):
+    """Device properties without an integrated-GPU flag (XPU before torch 2.13) count as shared, with a warning."""
+    monkeypatch.setattr(torch, "xpu", SimpleNamespace(get_device_properties=lambda _: SimpleNamespace()), raising=False)
+    with pytest.warns(RuntimeWarning, match="shares memory with the host"):
+        assert device_uses_unified_host_memory("xpu") is True
+
+
+@pytest.mark.parametrize(("device_backend", "flag"), [("cuda", "is_integrated"), ("xpu", "is_integrated_gpu")])
+def test_shared_memory_matches_device_properties(device_backend, flag):
+    """On a real XPU/CUDA device the classification follows the backend's integrated-GPU flag."""
+    skip_if_device_unusable(device_backend)
+    props = getattr(torch, device_backend).get_device_properties(0)
+    if not hasattr(props, flag):
+        pytest.skip(f"{device_backend} device properties do not expose {flag}")
+    assert device_uses_unified_host_memory(device_backend) is bool(getattr(props, flag))
+
+
+def test_shared_memory_for_other_backends(monkeypatch):
+    """Any backend whose device properties flag a discrete GPU has its own memory; others count as shared."""
+    props = SimpleNamespace(is_integrated=False)
+    monkeypatch.setattr(torch, "hpu", SimpleNamespace(get_device_properties=lambda _: props), raising=False)
+    assert device_uses_unified_host_memory("hpu") is False
+
+    monkeypatch.setattr(torch, "hpu", SimpleNamespace(), raising=False)
+    assert device_uses_unified_host_memory("hpu") is True
+
 
 
 ================================================
@@ -36357,6 +37116,175 @@ plt.show()
 
 
 ================================================
+FILE: .github/workflows/publish-to-pypi.yml
+================================================
+name: Publish tabicl distribution 📦 to PyPI
+# Taken from:
+# https://packaging.python.org/en/latest/guides/publishing-package-distribution-releases-using-github-actions-ci-cd-workflows/
+# Based on the joblib/loky and joblib/threadpoolctl workflows.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+# The test workflow in this repository sets explicit read permissions.
+# Jobs that publish or create a release replace these with their own.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build distribution 📦
+    # Don't run on forked repositories
+    if: github.event.repository.fork != true
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.x"
+
+    - name: Check that the tag matches the package version
+      run: |
+        python - <<'PY'
+        import os
+        import pathlib
+        import re
+
+        about = pathlib.Path("src/tabicl/__about__.py").read_text()
+        match = re.search(r"""__version__\s*=\s*['"]([^'"]+)['"]""", about)
+        if match is None:
+            raise SystemExit("Could not read __version__ from src/tabicl/__about__.py")
+        version = match.group(1)
+        tag = os.environ["GITHUB_REF_NAME"]
+        print(f"package version: {version}")
+        print(f"git tag: {tag}")
+        if tag != f"v{version}":
+            raise SystemExit(
+                f"Package version {version} does not match tag {tag} "
+                f"(expected v{version})."
+            )
+        PY
+
+    - name: Write GitHub release notes
+      run: python scripts/release_notes.py --output release-notes.md
+
+    - name: Install pypa/build
+      run: python -m pip install build --user
+
+    - name: Build a binary wheel and a source tarball
+      run: python -m build
+
+    - name: Store the distribution packages
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: python-package-distributions
+        path: dist/
+        # Keep the built distributions long enough for a later security audit.
+        retention-days: 90
+
+    - name: Store the release notes
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: release-notes
+        path: release-notes.md
+        if-no-files-found: warn
+        retention-days: 90
+
+  publish-to-pypi:
+    name: >-
+      Publish tabicl distribution 📦 to PyPI
+    needs:
+    - build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/tabicl/
+    permissions:
+      id-token: write  # IMPORTANT: mandatory for trusted publishing
+
+    steps:
+    - name: Download all the dists
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: python-package-distributions
+        path: dist/
+    - name: Publish distribution 📦 to PyPI
+      uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+
+  github-release:
+    name: >-
+      Sign the tabicl distribution 📦 with Sigstore
+      and upload them to GitHub Release
+    needs:
+    - publish-to-pypi
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write  # IMPORTANT: mandatory for making GitHub Releases
+      id-token: write  # IMPORTANT: mandatory for sigstore
+
+    steps:
+    - name: Download all the dists
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: python-package-distributions
+        path: dist/
+    - name: Download the release notes
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      continue-on-error: true
+      with:
+        name: release-notes
+        path: .
+    - name: Sign the dists with Sigstore
+      uses: sigstore/gh-action-sigstore-python@790bc6befb9d733738f18d8f895854b453640ec9 # v3.5.0
+      with:
+        inputs: >-
+          ./dist/*.tar.gz
+          ./dist/*.whl
+    - name: Create GitHub Release
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          echo "GitHub Release $GITHUB_REF_NAME already exists"
+        elif [ -s release-notes.md ] && gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --notes-file release-notes.md; then
+          echo "Created GitHub Release $GITHUB_REF_NAME"
+        else
+          echo "Release notes could not be used; creating the release with a short summary"
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --notes "TabICL ${GITHUB_REF_NAME}"
+        fi
+    - name: Upload artifact signatures to GitHub Release
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      # dist/ contains the built packages and the sigstore signatures.
+      # Assets already on the release are left in place so a rerun can
+      # upload anything that was missed.
+      run: |
+        existing="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+        shopt -s nullglob
+        for file in dist/*; do
+          name="$(basename "$file")"
+          if printf '%s\n' "$existing" | grep -Fxq "$name"; then
+            echo "Asset $name is already on the release"
+            continue
+          fi
+          gh release upload "$GITHUB_REF_NAME" "$file" --repo "$GITHUB_REPOSITORY"
+        done
+
+
+
+================================================
 FILE: .github/workflows/testing.yml
 ================================================
 name: 'test'
@@ -36385,12 +37313,17 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        python-version: ['3.10', '3.14', '3.15']
+        exclude:
+          - os: macos-latest
+            python-version: '3.10'
+          - os: macos-latest
+            python-version: '3.14'
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install uv
@@ -36412,7 +37345,7 @@ jobs:
           TABICL_DISABLE_MKLDNN: ${{ runner.os == 'Windows' && '1' || '0' }}
         run: hatch test
       - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v4.5.0
+        uses: codecov/codecov-action@e28ff129e5465c2c0dcc6f003fc735cb6ae0c673  # v4.5.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           slug: soda-inria/tabicl
@@ -36421,9 +37354,9 @@ jobs:
     # Run tests that require optional extras (finetune, forecast).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: '3.12'
       - name: Install uv
@@ -36441,9 +37374,9 @@ jobs:
     # Dependencies without a lower bound are left at their latest compatible version.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: '3.10'
       - name: Install uv
@@ -36480,9 +37413,9 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: '3.13'
       - name: Install uv

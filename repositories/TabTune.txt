@@ -5,6 +5,7 @@ Directory structure:
     ├── mkdocs.yml
     ├── pyproject.toml
     ├── requirements.txt
+    ├── SECURITY.md
     ├── setup.py
     ├── docs/
     │   ├── index.md
@@ -1477,6 +1478,7 @@ Directory structure:
     │   ├── pytest.ini
     │   ├── test_bridge_series_features.py
     │   ├── test_caching.py
+    │   ├── test_cascade_labels.py
     │   ├── test_causal.py
     │   ├── test_causilo_integration.py
     │   ├── test_chronos2_adapter.py
@@ -1485,6 +1487,7 @@ Directory structure:
     │   ├── test_config.py
     │   ├── test_data_processor.py
     │   ├── test_distillation.py
+    │   ├── test_ensemble_defaults.py
     │   ├── test_episodic_finetune.py
     │   ├── test_evaluation.py
     │   ├── test_evaluation_advanced.py
@@ -1503,14 +1506,17 @@ Directory structure:
     │   ├── test_mitrav2_integration.py
     │   ├── test_model_integration.py
     │   ├── test_multiclass.py
+    │   ├── test_orionmsp_sklearn_compat.py
     │   ├── test_peft.py
     │   ├── test_registry.py
+    │   ├── test_sklearn_compat.py
     │   ├── test_t0_adapter.py
     │   ├── test_tababax_integration.py
     │   ├── test_tabfm_finetune.py
     │   ├── test_tabfm_integration.py
     │   ├── test_tabfm_model.py
     │   ├── test_tabldm_integration.py
+    │   ├── test_tabpfn_regression_feature_consistency.py
     │   ├── test_tabpfnv26.py
     │   ├── test_tabpfnv3.py
     │   ├── test_tabpfnv35_integration.py
@@ -1540,11 +1546,14 @@ Directory structure:
     │   └── logging/
     │       └── test_logger.py
     └── .github/
+        ├── CODEOWNERS
+        ├── dependabot.yml
         ├── scripts/
         │   └── release.py
         └── workflows/
             ├── publish.yaml
-            └── release.yaml
+            ├── release.yaml
+            └── tests.yml
 
 ================================================
 FILE: README.md
@@ -3053,7 +3062,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tabtune"
-version = "0.2.2"
+version = "0.2.4"
 authors = [
   { name="Aditya Tanna", email="aditya.tanna@lexsi.ai" },
   { name="Pratinav Seth", email="pratinav.seth@lexsi.ai" },
@@ -3091,7 +3100,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "torch>=2.7.0",
+    "torch>=2.13.0",
     "transformers>=4.56.0,<5.0.0",
     "scikit-learn>=1.6.0",
     "pandas>=2.2.0,<2.4.0",
@@ -3173,7 +3182,7 @@ colab = [
     "scikit-learn==1.6.1",
 ]
 strict = [
-    "torch==2.7.0",
+    "torch==2.13.0",
     "transformers==4.56.0",
     "scikit-learn==1.7.0",
     "pyzmq==27.0.1",
@@ -3251,6 +3260,15 @@ markers = [
     "model_timestral: tests of the Timestral adapter",
     "model_t0: tests of the T0 adapter",
     "episodic_finetune: tests of the validated episodic fine-tuning driver",
+    "calibration: tests for calibration functionality",
+    "fairness: tests for fairness evaluation functionality",
+    "finetuning: tests for model fine-tuning",
+    "leaderboard: tests for leaderboard functionality",
+    "model_exaone: tests for EXAONE model functionality",
+    "model_iltm: tests for ILTM model functionality",
+    "model_tabfm: tests for TabFM model functionality",
+    "model_xrfm: tests for XRFM model functionality",
+    "requires_gpu: tests that require a GPU",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning:pythonjsonlogger.*",
@@ -3316,7 +3334,7 @@ ignore = ["E501", "B008"]
 ================================================
 FILE: requirements.txt
 ================================================
-torch>=2.7.0
+torch>=2.13.0
 transformers>=4.56.0,<5.0.0
 scikit-learn>=1.6.0
 pandas>=2.2.0,<2.4.0
@@ -3362,6 +3380,53 @@ pyarrow>=14.0
 rotary-embedding-torch>=0.8.6
 jaxtyping>=0.2.29
 typeguard>=2.13.3,<3
+
+
+
+================================================
+FILE: SECURITY.md
+================================================
+# Security Policy
+
+## Supported Versions
+
+Security fixes are released for the latest published version of TabTune only. Please upgrade to the latest release before reporting an issue.
+
+| Version        | Supported          |
+| -------------- | ------------------ |
+| Latest release | :white_check_mark: |
+| Older releases | :x:                |
+
+## Reporting a Vulnerability
+
+**Please do not report security vulnerabilities through public GitHub issues.**
+
+Report privately using GitHub's private vulnerability reporting: https://github.com/Lexsi-Labs/TabTune/security/advisories/new (or open the repository's **Security** tab and choose **Report a vulnerability**).
+
+### What to Include
+
+1. A description of the vulnerability
+2. Steps to reproduce the issue
+3. The potential impact
+4. Affected versions (if known)
+5. A suggested fix (if you have one)
+
+### What to Expect
+
+- Acknowledgment of your report within 7 days
+- An assessment of severity and an update on our progress
+- A fix released as a patch version, noted in the [release notes](docs/about/release-notes.md)
+- Credit for the report in the advisory, with your permission
+
+## Disclosure Policy
+
+We will prepare a security advisory, release a patch, and disclose the issue publicly after users have had time to update.
+
+## Security Practices
+
+- Never commit API keys or tokens.
+- Only load models, checkpoints and datasets from sources you trust: pickled pipelines and model weights can run code when loaded.
+- Dependencies and GitHub Actions are monitored with Dependabot, and the code is scanned with CodeQL.
 
 
 
@@ -9736,13 +9801,12 @@ y = df['price']
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2)
 
 pipeline = TabularPipeline(
-    model_name='TabICL',
+    model_name='TabICLv2',
     task_type='regression',
-    tuning_strategy='base-ft',
+    tuning_strategy='finetune',
     tuning_params={
         'device': 'cuda',
-        'epochs': 5,
-        'learning_rate': 2e-5
+        'epochs': 1
     }
 )
 
@@ -9778,7 +9842,7 @@ def cross_validate_regression(X, y, model_name, params, k=5):
         pipeline = TabularPipeline(
             model_name=model_name,
             task_type='regression',
-            tuning_strategy='base-ft',
+            tuning_strategy='finetune',
             tuning_params=params
         )
 
@@ -9813,13 +9877,12 @@ X, y, _, _ = dataset.get_data(target=dataset.default_target_attribute)
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2)
 
 pipeline = TabularPipeline(
-    model_name='OrionMSP1.5',
+    model_name='TabPFN',
     task_type='regression',
-    tuning_strategy='peft',
+    tuning_strategy='finetune',
     tuning_params={
         'device': 'cuda',
-        'epochs': 5,
-        'peft_config': {'r': 8}
+        'epochs': 5
     }
 )
 
@@ -11999,6 +12062,8 @@ FILE: docs/models/orion-bix.md
 
 Orion BIX (Biaxial Interaction eXpert) enhances scalable ICL with biaxial (row × column) interaction modules to better capture complex feature dependencies.
 
+**Task support:** classification only. `TabularPipeline(model_name="OrionBix", task_type="regression")` raises `UnsupportedTaskError` when the pipeline is built; for regression see [Regression](../regression/regression.md).
+
 ## Key ideas
 - Biaxial interaction layers improve feature–feature and sample–sample coupling
 - Robust ensembling across transformed feature orders
@@ -12073,6 +12138,8 @@ FILE: docs/models/orion-msp.md
 # OrionMSP
 
 OrionMSP is a scalable in-context learning model that leverages multi‑scale synthetic priors and episodic adaptation for robust tabular classification.
+
+**Task support:** classification only. `TabularPipeline(model_name="OrionMSP", task_type="regression")` raises `UnsupportedTaskError` when the pipeline is built; for regression see [Regression](../regression/regression.md).
 
 ## Key ideas
 - Multi‑scale synthetic priors to initialize inductive biases
@@ -12154,6 +12221,7 @@ OrionMSP v1.5 (a.k.a. `orionmsp_v15` in TabTune) is an in-context learning (ICL)
 - **ICL predictor with optional thinking tokens**
 - **Inference-time acceleration via KV caching**
 
+**Task support:** classification only. `TabularPipeline(model_name="OrionMSP1.5", task_type="regression")` raises `UnsupportedTaskError` when the pipeline is built; for regression see [Regression](../regression/regression.md).
 
 ---
 
@@ -13242,6 +13310,8 @@ FILE: docs/models/tabicl.md
 # TabICL: In-Context Learning for Tabular Data
 
 TabICL is a scalable, ensemble-based in-context learning model designed for general-purpose tabular classification. This document provides comprehensive guidance for using TabICL with TabTune.
+
+**Task support:** classification only. `TabularPipeline(model_name="TabICL", task_type="regression")` raises `UnsupportedTaskError` when the pipeline is built; for regression see [Regression](../regression/regression.md).
 
 ---
 
@@ -23673,7 +23743,7 @@ from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 from typing import TYPE_CHECKING, Any
 
-__version__ = "0.2.2"
+__version__ = "0.2.4"
 try:
     __version__ = _pkg_version("tabtune")
 except PackageNotFoundError:  
@@ -25727,17 +25797,15 @@ FILE: tabtune/_internal/sklearn_compat.py
 ================================================
 """Compatibility shim for the scikit-learn 1.6 -> 1.8 validation API change.
 
-scikit-learn deprecated ``check_array(force_all_finite=...)`` in 1.6 in favour
-of ``ensure_all_finite=...`` and **removed** the old name in 1.8. The vendored
-TabICL, OrionMSP, OrionMSPv1.5 and OrionBix preprocessors all call it with the
-old keyword, so on scikit-learn 1.8 they raise::
+scikit-learn deprecated ``force_all_finite`` on ``check_array`` and
+``check_X_y`` in 1.6 in favour of ``ensure_all_finite`` and removed the old name
+in 1.8. Vendored preprocessors still use the old keyword; importing these
+wrappers keeps their validation calls compatible.
 
-    TypeError: check_array() got an unexpected keyword argument 'force_all_finite'
-
-Since ``pyproject.toml`` permits ``scikit-learn>=1.6``, a fresh ``pip install
-tabtune`` resolves to 1.8 and four of the thirteen bundled models fail on their
-first ``fit``. This module normalises the keyword so the same source works
-across the whole supported range.
+Since ``pyproject.toml`` permits ``scikit-learn>=1.6``, the validators must work
+with both APIs. This module normalises the keyword so the same source works
+across the whole supported range, preferring the modern spelling to avoid
+deprecation warnings on 1.6 and 1.7.
 
 Usage:
     from ..._internal.sklearn_compat import check_array
@@ -25751,13 +25819,45 @@ import inspect
 from typing import Any
 
 from sklearn.utils import check_array as _sklearn_check_array
+from sklearn.utils.validation import check_X_y as _sklearn_check_X_y
 
-__all__ = ["check_array", "SUPPORTS_FORCE_ALL_FINITE"]
+__all__ = ["check_array", "check_X_y", "SUPPORTS_FORCE_ALL_FINITE"]
 
 #: Whether the installed scikit-learn still accepts the pre-1.8 keyword.
 SUPPORTS_FORCE_ALL_FINITE: bool = (
     "force_all_finite" in inspect.signature(_sklearn_check_array).parameters
 )
+
+_CHECK_ARRAY_SUPPORTS_ENSURE: bool = (
+    "ensure_all_finite" in inspect.signature(_sklearn_check_array).parameters
+)
+_CHECK_X_Y_SUPPORTS_ENSURE: bool = (
+    "ensure_all_finite" in inspect.signature(_sklearn_check_X_y).parameters
+)
+
+
+def _normalise_finite_kwargs(
+    kwargs: dict[str, Any], *, supports_ensure: bool, validator: str
+) -> dict[str, Any]:
+    """Translate the finite-value option without changing validation policy."""
+    has_force = "force_all_finite" in kwargs
+    has_ensure = "ensure_all_finite" in kwargs
+
+    if has_force and has_ensure:
+        if kwargs["force_all_finite"] != kwargs["ensure_all_finite"]:
+            raise TypeError(
+                f"{validator} received conflicting values for 'force_all_finite' "
+                "and 'ensure_all_finite'; pass only one."
+            )
+        kwargs.pop("force_all_finite")
+        has_force = False
+
+    if supports_ensure:
+        if has_force:
+            kwargs["ensure_all_finite"] = kwargs.pop("force_all_finite")
+    elif has_ensure:
+        kwargs["force_all_finite"] = kwargs.pop("ensure_all_finite")
+    return kwargs
 
 
 def check_array(array: Any, **kwargs: Any) -> Any:
@@ -25776,26 +25876,28 @@ def check_array(array: Any, **kwargs: Any) -> Any:
         TypeError: If both spellings are supplied with different values, which
             is a caller bug rather than a compatibility question.
     """
-    has_force = "force_all_finite" in kwargs
-    has_ensure = "ensure_all_finite" in kwargs
+    return _sklearn_check_array(
+        array,
+        **_normalise_finite_kwargs(
+            kwargs, supports_ensure=_CHECK_ARRAY_SUPPORTS_ENSURE, validator="check_array"
+        ),
+    )
 
-    if has_force and has_ensure:
-        if kwargs["force_all_finite"] != kwargs["ensure_all_finite"]:
-            raise TypeError(
-                "check_array received conflicting values for 'force_all_finite' "
-                "and 'ensure_all_finite'; pass only one."
-            )
-        kwargs.pop("force_all_finite")
-        has_force = False
 
-    if SUPPORTS_FORCE_ALL_FINITE:
-        if has_ensure:
-            kwargs["force_all_finite"] = kwargs.pop("ensure_all_finite")
-    else:
-        if has_force:
-            kwargs["ensure_all_finite"] = kwargs.pop("force_all_finite")
+def check_X_y(X: Any, y: Any, **kwargs: Any) -> tuple[Any, Any]:
+    """Validate features and targets, accepting either finite-value keyword.
 
-    return _sklearn_check_array(array, **kwargs)
+    Uses the same translation as :func:`check_array`, detecting support from
+    ``check_X_y`` itself. All other arguments and sklearn validation errors
+    are preserved; conflicting keyword values raise ``TypeError``.
+    """
+    return _sklearn_check_X_y(
+        X,
+        y,
+        **_normalise_finite_kwargs(
+            kwargs, supports_ensure=_CHECK_X_Y_SUPPORTS_ENSURE, validator="check_X_y"
+        ),
+    )
 
 
 
@@ -38455,6 +38557,42 @@ def _get_metric_fn(
     return metrics[metric_name]
 
 
+def _labels_to_column_indices(
+    y: np.ndarray, n_columns: int, classes: Optional[Any] = None
+) -> np.ndarray:
+    """Map classification labels to probability-column indices.
+
+    With ``classes`` (the label of each column, in column order) the labels
+    are looked up there. Without it they must already be whole numbers in
+    ``0..n_columns-1``; anything else raises instead of being scored against
+    the wrong columns.
+    """
+    y = np.asarray(y)
+    if classes is not None:
+        classes = np.asarray(classes)
+        if len(classes) != n_columns:
+            raise ValueError(
+                f"classes has {len(classes)} entries but the probabilities have "
+                f"{n_columns} columns."
+            )
+        index = {c: i for i, c in enumerate(classes.tolist())}
+        unknown = sorted({v for v in y.tolist() if v not in index}, key=str)
+        if unknown:
+            raise ValueError(f"y_val labels not in classes: {unknown[:10]}")
+        return np.array([index[v] for v in y.tolist()], dtype=int)
+    if y.dtype.kind in "iub" or (
+        y.dtype.kind == "f" and np.all(np.isfinite(y)) and np.all(y == np.round(y))
+    ):
+        idx = y.astype(int)
+        if idx.size == 0 or (idx.min() >= 0 and idx.max() < n_columns):
+            return idx
+    raise ValueError(
+        "y_val must hold probability-column indices 0.."
+        f"{n_columns - 1}, or pass classes= (the label of each column, e.g. a "
+        "fitted model's classes_) to map the original labels."
+    )
+
+
 def _probas_to_preds(probas: np.ndarray) -> np.ndarray:
     """Convert a ``(n, k)`` probability matrix to ``(n,)`` class predictions."""
     if probas.ndim != 2:
@@ -38693,8 +38831,9 @@ class GreedyEnsembleSelection:
         Number of greedy iterations (default 50).
     task_type : str
         ``"classification"`` or ``"regression"``.
-    metric : str
-        Validation metric to maximise / minimise.
+    metric : str or None
+        Validation metric to maximise / minimise. If omitted or ``None``,
+        defaults to ``"accuracy"`` for classification and ``"r2"`` for regression.
     with_replacement : bool
         If ``True`` (default) a model can be selected more than once.
 
@@ -38710,7 +38849,7 @@ class GreedyEnsembleSelection:
         self,
         ensemble_size: int = 50,
         task_type: str = "classification",
-        metric: str = "accuracy",
+        metric: Optional[str] = None,
         with_replacement: bool = True,
     ) -> None:
         if ensemble_size < 1:
@@ -38722,7 +38861,9 @@ class GreedyEnsembleSelection:
             )
         self.ensemble_size = ensemble_size
         self.task_type = task_type
-        self.metric = metric
+        self.metric = metric if metric is not None else (
+            "r2" if task_type == "regression" else "accuracy"
+        )
         self.with_replacement = with_replacement
         self.weights_: Optional[Dict[str, float]] = None
         self.model_names_: Optional[List[str]] = None
@@ -39299,6 +39440,7 @@ class CascadeStackingEnsemble:
         model_outputs_per_level: List[Dict[str, np.ndarray]],
         y_val: np.ndarray,
         model_names: Optional[List[str]] = None,
+        classes: Optional[np.ndarray] = None,
     ) -> "CascadeStackingEnsemble":
         """Fit the cascade by applying final GES across all level outputs.
 
@@ -39312,8 +39454,16 @@ class CascadeStackingEnsemble:
             One dict per level.  Each dict maps stacker names to their
             ``(n_val, n_classes)`` probability arrays on the validation set.
         y_val : array-like
+            Classification: labels already encoded as probability-column
+            indices ``0..n_classes-1``, or original labels together with
+            ``classes``.
         model_names : list[str] or None
             Base model names (used for labelling).
+        classes : array-like or None
+            Classification only: the label of each probability column, in
+            column order (e.g. a fitted model's ``classes_``). Used to map
+            original ``y_val`` labels to column indices. It is not inferred
+            from ``y_val``, which may lack some classes.
 
         Returns
         -------
@@ -39322,7 +39472,9 @@ class CascadeStackingEnsemble:
         Raises
         ------
         ValueError
-            If no stacker outputs are provided.
+            If no stacker outputs are provided, or (classification) if
+            ``y_val`` holds labels that are not column indices and
+            ``classes`` is not given or does not contain them.
         """
         y_val = _to_numpy(y_val)
         self.model_names_ = model_names or []
@@ -39347,6 +39499,9 @@ class CascadeStackingEnsemble:
 
         if not val_blocks:
             raise ValueError("[CascadeStackingEnsemble] No stacker outputs provided.")
+
+        if self.task_type == "classification":
+            y_val = _labels_to_column_indices(y_val, val_blocks[0].shape[1], classes)
 
         _, _, ges_weights = self._greedy_select_blocks(
             val_blocks, val_blocks, y_val, self.ges_size,
@@ -39633,6 +39788,7 @@ def get_strategy(name: str, **kwargs: Any) -> Any:
         ) from exc
 
 
+
 ================================================
 FILE: tabtune/ensemble/tabular_ensemble.py
 ================================================
@@ -39737,8 +39893,9 @@ class TabularEnsemble:
     task_type : str
         ``"classification"`` or ``"regression"``.
 
-    metric : str
-        Metric for weight optimisation.
+    metric : str or None
+        Metric for weight optimisation. If omitted or ``None``, defaults to
+        ``"accuracy"`` for classification and ``"r2"`` for regression.
 
         * Classification: ``"accuracy"``, ``"log_loss"``, ``"f1_score"``
         * Regression: ``"mse"``, ``"rmse"``, ``"r2"``, ``"mae"``
@@ -39798,7 +39955,7 @@ class TabularEnsemble:
         models: List[Dict[str, Any]],
         ensemble_strategy: str = "greedy_selection",
         task_type: str = "classification",
-        metric: str = "accuracy",
+        metric: Optional[str] = None,
         cv_folds: int = 5,
         holdout_fraction: float = 0.2,
         meta_learner: str = "lr",
@@ -39837,7 +39994,9 @@ class TabularEnsemble:
         self.models = models
         self.ensemble_strategy = ensemble_strategy
         self.task_type = task_type
-        self.metric = metric
+        self.metric = metric if metric is not None else (
+            "r2" if task_type == "regression" else "accuracy"
+        )
         self.cv_folds = cv_folds
         self.holdout_fraction = holdout_fraction
         self.meta_learner = meta_learner
@@ -40889,6 +41048,7 @@ class TabularEnsemble:
             "fit_times": dict(self.fit_times_),
             "is_fitted": self._is_fitted,
         }
+
 
 
 ================================================
@@ -42069,7 +42229,7 @@ class GroupedSplit:
         folds = np.array_split(order, self.n_splits)
         indices = np.arange(len(keys))
         for fold in folds:
-            held_out = set(unique[fold].tolist())
+            held_out = set(unique[fold])
             mask = np.array([k in held_out for k in keys])
             yield indices[~mask], indices[mask]
 
@@ -144538,52 +144698,36 @@ from sklearn.preprocessing import (
     QuantileTransformer,
     RobustScaler,
 )
-from sklearn.utils.validation import check_is_fitted, check_X_y
+from sklearn.utils.validation import check_is_fitted
 
-# scikit-learn removed check_array(force_all_finite=...) in 1.8; the shim
-# accepts either spelling so this file works across the supported range.
-from ...._internal.sklearn_compat import check_array
+# scikit-learn renamed force_all_finite -> ensure_all_finite in 1.6 and removed
+# the old name in 1.8, on both check_array and check_X_y. The shim accepts
+# either spelling. check_X_y must go through it too: this module's
+# _validate_data backport below calls check_X_y(..., force_all_finite="allow-nan").
+from ...._internal.sklearn_compat import check_array, check_X_y
 
 # -----------------------------------------------------------------------------
 # sklearn compatibility shim:
-# Older scikit-learn versions don't have BaseEstimator._validate_data.
-# We implement it using sklearn validators so your existing code works unchanged.
+# This module validates with its own backport on every scikit-learn version,
+# because the estimators here must accept NaN. BaseEstimator._validate_data
+# (present up to 1.6) rejects NaN unless told otherwise, and it was removed in
+# 1.7. The backport is also installed on BaseEstimator where that is missing.
+# Validators go through tabtune._internal.sklearn_compat so force_all_finite
+# still works after that argument was removed.
 # -----------------------------------------------------------------------------
-if not hasattr(BaseEstimator, "_validate_data"):
-    def _validate_data(self, X, y=None, reset=True, **kwargs):
-        """
-        Backport of sklearn BaseEstimator._validate_data using sklearn validators.
+def _validate_data(self, X, y=None, reset=True, **kwargs):
+    """
+    Backport of sklearn BaseEstimator._validate_data that allows NaN in X.
 
-        Supports the subset of parameters used in this codebase:
-          - reset: bool
-          - copy: bool
-        """
-        copy = bool(kwargs.get("copy", False))
+    Supports the subset of parameters used in this codebase:
+      - reset: bool
+      - copy: bool
+    """
+    copy = bool(kwargs.get("copy", False))
 
-        if y is None:
-            Xc = check_array(
-                X,
-                accept_sparse=False,
-                ensure_2d=True,
-                dtype=None,
-                force_all_finite="allow-nan",
-            )
-            if copy:
-                Xc = Xc.copy()
-
-            if reset:
-                self.n_features_in_ = Xc.shape[1]
-            else:
-                if hasattr(self, "n_features_in_") and Xc.shape[1] != self.n_features_in_:
-                    raise ValueError(
-                        f"X has {Xc.shape[1]} features, but {self.__class__.__name__} "
-                        f"is expecting {self.n_features_in_} features."
-                    )
-            return Xc
-
-        Xc, yc = check_X_y(
+    if y is None:
+        Xc = check_array(
             X,
-            y,
             accept_sparse=False,
             ensure_2d=True,
             dtype=None,
@@ -144600,8 +144744,31 @@ if not hasattr(BaseEstimator, "_validate_data"):
                     f"X has {Xc.shape[1]} features, but {self.__class__.__name__} "
                     f"is expecting {self.n_features_in_} features."
                 )
-        return Xc, yc
+        return Xc
 
+    Xc, yc = check_X_y(
+        X,
+        y,
+        accept_sparse=False,
+        ensure_2d=True,
+        dtype=None,
+        force_all_finite="allow-nan",
+    )
+    if copy:
+        Xc = Xc.copy()
+
+    if reset:
+        self.n_features_in_ = Xc.shape[1]
+    else:
+        if hasattr(self, "n_features_in_") and Xc.shape[1] != self.n_features_in_:
+            raise ValueError(
+                f"X has {Xc.shape[1]} features, but {self.__class__.__name__} "
+                f"is expecting {self.n_features_in_} features."
+            )
+    return Xc, yc
+
+
+if not hasattr(BaseEstimator, "_validate_data"):
     BaseEstimator._validate_data = _validate_data
 
 
@@ -144765,7 +144932,7 @@ class UniqueFeatureFilter(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Learn which features to keep based on unique value counts."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
 
         # If there are very few samples, keep all features
         if X.shape[0] <= self.threshold:
@@ -144782,7 +144949,7 @@ class UniqueFeatureFilter(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Filter features according to unique value counts."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False)
+        X = _validate_data(self, X, reset=False)
         return X[:, self.features_to_keep_]
 
 
@@ -144800,7 +144967,7 @@ class OutlierRemover(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Learn clipping bounds from training data using two-stage Z-score method."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
 
         # First stage: Identify outliers using initial statistics
         self.means_ = np.nanmean(X, axis=0)
@@ -144838,7 +145005,7 @@ class OutlierRemover(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Clip values based on learned bounds with log-based adjustments."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False)
+        X = _validate_data(self, X, reset=False)
         X = np.maximum(-np.log1p(np.abs(X)) + self.lower_bounds_, X)
         X = np.minimum(np.log1p(np.abs(X)) + self.upper_bounds_, X)
 
@@ -144855,7 +145022,7 @@ class CustomStandardScaler(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Compute the mean and std to be used for scaling."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
 
         self.mean_ = np.mean(X, axis=0)
         self.scale_ = np.std(X, axis=0) + self.epsilon
@@ -144865,7 +145032,7 @@ class CustomStandardScaler(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Standardize features by removing the mean and scaling to unit variance."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False)
+        X = _validate_data(self, X, reset=False)
 
         X_scaled = (X - self.mean_) / self.scale_
         X_clipped = np.clip(X_scaled, self.clip_min, self.clip_max)
@@ -144933,7 +145100,7 @@ class PreprocessingPipeline(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Fit the preprocessing pipeline."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
 
         # 1. Apply standard scaling
         self.standard_scaler_ = CustomStandardScaler()
@@ -144973,7 +145140,7 @@ class PreprocessingPipeline(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Apply the preprocessing pipeline."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False, copy=True)
+        X = _validate_data(self, X, reset=False, copy=True)
         # Standard scaling
         X = self.standard_scaler_.transform(X)
         # Normalization
@@ -145090,7 +145257,7 @@ class EnsembleGenerator(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y):
         """Create ensemble configurations and fit preprocessing pipelines."""
-        self._validate_data(X, y)
+        _validate_data(self, X, y)
 
         if self.norm_methods is None:
             self.norm_methods_ = ["none", "power"]
@@ -145205,7 +145372,7 @@ class EnhancedNanHandler(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Compute feature means for replacing NaNs."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
 
         # Ensure float dtype so np.finfo works even when upstream produced ints (e.g., all-categorical datasets)
         X = X.astype(np.float32, copy=False)
@@ -145216,7 +145383,7 @@ class EnhancedNanHandler(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Handle NaNs with indicator features."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False, copy=True)
+        X = _validate_data(self, X, reset=False, copy=True)
 
         # Ensure float dtype so np.finfo works even when upstream produced ints (e.g., all-categorical datasets)
         X = X.astype(np.float32, copy=False)
@@ -145252,7 +145419,7 @@ class NormalizeByUsedFeatures(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Compute number of used (non-constant) features."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
         # Count non-constant features
         sel = (X[1:] == X[0]).sum(0) != (X.shape[0] - 1)
         self.number_of_used_features_ = np.clip(sel.sum(), a_min=1, a_max=None)
@@ -145261,7 +145428,7 @@ class NormalizeByUsedFeatures(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Normalize by used features."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False, copy=True)
+        X = _validate_data(self, X, reset=False, copy=True)
 
         if self.normalize_by_sqrt:
             # Scale to maintain unit variance with appended zeros
@@ -145295,7 +145462,7 @@ class PreprocessingPipeline(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Fit the enhanced preprocessing pipeline."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
 
         # Remove empty features
         if self.remove_empty_features:
@@ -145350,7 +145517,7 @@ class PreprocessingPipeline(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Apply the enhanced preprocessing pipeline."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False, copy=True)
+        X = _validate_data(self, X, reset=False, copy=True)
 
         # Apply all transformations in order
         if self.remove_empty_features:
@@ -374254,15 +374421,21 @@ class TabularPipeline:
 
             
 
+            # TabPFN v2.6 / v3 regressors are fitted on the processed frame,
+            # because predict() and predict_quantiles() send them
+            # ``processor.transform(X)``. Fitting on the raw ``X`` meant
+            # TabPFNPreprocessor's ordinal encoding (string columns, and numeric
+            # columns with <= 30 distinct values) was applied at predict time
+            # only, and it also skipped context sampling.
             if isinstance(self.model, TabPFNv26RegressorWrapper):
                 if self.tuning_strategy == "inference":
-                    logger.info(f"[Pipeline] Fitting {self.model_name} regressor in inference mode")
-                    self.model.fit(X, y)
+                    logger.info(f"[Pipeline] Fitting {self.model_name} regressor in inference mode (processed data)")
+                    self.model.fit(X_to_tune, y_to_tune)
                 elif self.tuning_strategy == "finetune":
-                    logger.info(f"[Pipeline] Fine-tuning {self.model_name} regressor (-> TuningManager)")
+                    logger.info(f"[Pipeline] Fine-tuning {self.model_name} regressor (processed data -> TuningManager)")
                     self.model = self.tuner.tune(
                         self.model,
-                        X, y,
+                        X_to_tune, y_to_tune,
                         strategy="finetune",
                         params=self.tuning_params,
                         processor=None,
@@ -374275,13 +374448,13 @@ class TabularPipeline:
 
             if isinstance(self.model, TabPFNv3RegressorWrapper):
                 if self.tuning_strategy == "inference":
-                    logger.info(f"[Pipeline] Fitting {self.model_name} regressor in inference mode")
-                    self.model.fit(X, y)
+                    logger.info(f"[Pipeline] Fitting {self.model_name} regressor in inference mode (processed data)")
+                    self.model.fit(X_to_tune, y_to_tune)
                 elif self.tuning_strategy == "finetune":
-                    logger.info(f"[Pipeline] Fine-tuning {self.model_name} regressor (-> TuningManager)")
+                    logger.info(f"[Pipeline] Fine-tuning {self.model_name} regressor (processed data -> TuningManager)")
                     self.model = self.tuner.tune(
                         self.model,
-                        X, y,
+                        X_to_tune, y_to_tune,
                         strategy="finetune",
                         params=self.tuning_params,
                         processor=None,
@@ -374849,7 +375022,9 @@ class TabularPipeline:
         if isinstance(self.model, TabPFNRegressorWrapper):
             mean_pred = self.predict(X)
             quantiles = [lower_quantile, upper_quantile]
-            quantile_preds = self.model.predict(X, output_type="quantiles", quantiles=quantiles)
+            # Same features the model was fitted on (and that predict() uses).
+            X_processed = self.processor.transform(X)
+            quantile_preds = self.model.predict(X_processed, output_type="quantiles", quantiles=quantiles)
             lower = quantile_preds[0]
             upper = quantile_preds[1]
             
@@ -378550,7 +378725,9 @@ def season_length(freq: str, *, natural: bool = False) -> int:
         offset = to_offset(freq)
     except ValueError:
         return 1
-    code = _BASE_CODES.get(offset.name.split("-")[0].lower())
+    name = offset.name.split("-")[0]
+    # pandas spells milliseconds "ms" and month start "MS"; lowering merges them.
+    code = None if name == "ms" else _BASE_CODES.get(name.lower())
     period = (_NATURAL_SEASONS if natural else _SEASONS).get(code, 1)
     n = max(int(getattr(offset, "n", 1) or 1), 1)
     return period // n if period % n == 0 else 1
@@ -388900,12 +389077,19 @@ def uncertainty_report(
     """Summarise a fitted pipeline's uncertainty behaviour in one dict.
 
     For classification the calibration block (``ece``, ``mce``, ``brier``) is
-    always computed, reusing :func:`tabtune.evaluation.metrics.calibration_metrics`
+    always returned, reusing :func:`tabtune.evaluation.metrics.calibration_metrics`
     so the numbers agree with ``evaluate()`` and the leaderboard. When a
     calibration split is also given, a :class:`ConformalClassifier` is fitted
     on it and evaluated on the test split, adding ``coverage``,
     ``avg_set_size``, ``sscs`` (see :func:`size_stratified_coverage`) and
     ``alpha``.
+
+    The calibration block needs the label of each probability column. It is
+    taken from the calibration split's conformal fit, else from the
+    estimator's own ``classes_``, else from a ``TabularPipeline``'s training
+    labels, else from the classes in ``y_test``. If ``y_test`` lacks a class
+    and none of the others is available, the
+    block is NaN and a warning is logged; pass ``X_cal``/``y_cal`` then.
 
     For regression there are no probabilities to score, so the report *requires*
     the calibration split and returns ``coverage``, ``avg_width`` and ``alpha``
@@ -388962,6 +389146,26 @@ def uncertainty_report(
     if X_cal is not None:
         conformal_probe.calibrate(X_cal, y_cal)
         labels = conformal_probe.classes_
+    else:
+        # A scikit-learn estimator's own ``classes_`` gives the column order in the
+        # label space it was fitted on. TabularPipeline has none: its columns are the
+        # training labels in sorted order (its model's ``classes_`` can be the encoded
+        # space, so that is not used).
+        own = getattr(pipeline, "classes_", None)
+        train_y = getattr(pipeline, "y_context_train_", None)
+        if own is None and train_y is not None:
+            own = np.unique(train_y.dropna().to_numpy())
+        if own is not None and len(own) == proba.shape[1]:
+            labels = np.asarray(own)
+        else:
+            n_test = len(np.unique(np.asarray(getattr(y_test, "values", y_test))))
+            if n_test != proba.shape[1]:
+                logger.warning(
+                    "[uncertainty_report] y_test has %d classes but predict_proba has %d "
+                    "columns, so the columns cannot be matched to labels: ece, mce and "
+                    "brier are NaN. Pass X_cal and y_cal to resolve the class order.",
+                    n_test, proba.shape[1],
+                )
 
     calibration = calibration_metrics(y_test, proba, n_bins=n_bins, labels=labels)
     out: dict[str, float] = {
@@ -390649,6 +390853,60 @@ def test_disk_cache_keeps_its_directory_across_pickling(tmp_path, frame):
         "scope", frame, "predict", lambda: pytest.fail("should have hit disk")
     )
     assert np.array_equal(result, np.array([9]))
+
+
+
+================================================
+FILE: tests/test_cascade_labels.py
+================================================
+"""CascadeStackingEnsemble maps classification labels to probability columns (issue #36)."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from tabtune.ensemble.strategies import CascadeStackingEnsemble
+
+pytestmark = pytest.mark.unit
+
+
+def _one_hot(cols, n=3):
+    return np.eye(n)[cols] * 0.9 + 0.1 / n
+
+
+# Validation labels lack class 1; "good" predicts them, "wrong" predicts class 1 instead of 2.
+_COLS = [0, 0, 2, 2]
+_GOOD, _WRONG = _one_hot([0, 0, 2, 2]), _one_hot([0, 0, 1, 1])
+
+
+def _weights(y_val, **kw):
+    ens = CascadeStackingEnsemble(n_levels=1, ges_size=5)
+    ens.fit([{"good": _GOOD, "wrong": _WRONG}], y_val, **kw)
+    return ens.weights_
+
+
+def test_encoded_labels_pick_the_correct_block_even_when_a_class_is_missing():
+    assert _weights(np.array(_COLS)) == {"L1_good": 1.0, "L1_wrong": 0.0}
+
+
+def test_original_labels_with_classes_match_encoded_labels():
+    classes = np.array(["cat", "dog", "eel"])
+    assert _weights(classes[_COLS], classes=classes) == {"L1_good": 1.0, "L1_wrong": 0.0}
+    ints = np.array([10, 20, 30])
+    assert _weights(ints[_COLS], classes=ints) == {"L1_good": 1.0, "L1_wrong": 0.0}
+
+
+@pytest.mark.parametrize("y_val", [np.array(["cat", "cat", "eel", "eel"]), np.array([1, 1, 3, 3])])
+def test_labels_that_are_not_column_indices_raise_without_classes(y_val):
+    with pytest.raises(ValueError, match="classes="):
+        _weights(y_val)
+
+
+def test_classes_must_cover_y_val_and_match_the_columns():
+    with pytest.raises(ValueError, match="not in classes"):
+        _weights(np.array(["cat", "cat", "fox", "fox"]), classes=np.array(["cat", "dog", "eel"]))
+    with pytest.raises(ValueError, match="columns"):
+        _weights(np.array(_COLS), classes=np.array([0, 1]))
 
 
 
@@ -393009,6 +393267,10 @@ from sklearn.model_selection import train_test_split
 from sklearn.datasets import make_classification, make_regression
 warnings.filterwarnings("ignore")
 
+# Fits real TabPFN / TabICLv2 teachers (weights downloaded from the Hugging Face
+# Hub); about 17 minutes on a CPU runner.
+pytestmark = [pytest.mark.slow, pytest.mark.weights]
+
 from tabtune import TabularPipeline
 from tabtune.logger import setup_logger
 from tabtune.distillation import TabDistiller
@@ -393217,6 +393479,110 @@ if __name__=="__main__":
     print(f"  Passed: {len(ok)}/21")
     if failed: print(f"  Failed: {failed}")
     print()
+
+
+
+================================================
+FILE: tests/test_ensemble_defaults.py
+================================================
+"""Task-aware metric defaults for tabular ensembles and greedy selection."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from sklearn.dummy import DummyRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.tree import DecisionTreeClassifier
+
+from tabtune.ensemble import GreedyEnsembleSelection, TabularEnsemble
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("constructor", [TabularEnsemble, GreedyEnsembleSelection])
+@pytest.mark.parametrize(
+    "task_type, expected", [("classification", "accuracy"), ("regression", "r2")]
+)
+@pytest.mark.parametrize("metric_kwargs", [{}, {"metric": None}])
+def test_task_aware_defaults(constructor, task_type, expected, metric_kwargs):
+    kwargs = {"models": [{"model_name": "linear"}]} if constructor is TabularEnsemble else {}
+    ensemble = constructor(task_type=task_type, **kwargs, **metric_kwargs)
+    assert ensemble.metric == expected
+
+
+@pytest.mark.parametrize("constructor", [TabularEnsemble, GreedyEnsembleSelection])
+@pytest.mark.parametrize(
+    "task_type, metric", [("classification", "f1_score"), ("regression", "mae")]
+)
+def test_explicit_metric_is_preserved(constructor, task_type, metric):
+    kwargs = {"models": [{"model_name": "linear"}]} if constructor is TabularEnsemble else {}
+    ensemble = constructor(task_type=task_type, metric=metric, **kwargs)
+    assert ensemble.metric == metric
+
+
+def test_greedy_regression_default_fits_and_selects_best_model():
+    y = np.array([1.0, 3.0, 5.0, 7.0])
+    outputs = {"perfect": y.copy(), "constant": np.full_like(y, y.mean())}
+    ensemble = GreedyEnsembleSelection(task_type="regression", ensemble_size=3)
+    assert ensemble.fit(outputs, y) is ensemble
+    assert ensemble.weights_ == {"perfect": 1.0, "constant": 0.0}
+    np.testing.assert_allclose(ensemble.predict(outputs), y)
+
+
+def test_greedy_classification_default_still_fits():
+    y = np.array([0, 1, 0, 1])
+    outputs = {"perfect": np.eye(2)[y], "wrong": np.eye(2)[1 - y]}
+    ensemble = GreedyEnsembleSelection(ensemble_size=3)
+    ensemble.fit(outputs, y)
+    assert ensemble.metric == "accuracy"
+    assert ensemble.weights_ == {"perfect": 1.0, "wrong": 0.0}
+    np.testing.assert_array_equal(ensemble.predict(outputs), y)
+
+
+@pytest.mark.parametrize("metric_kwargs", [{}, {"metric": None}, {"metric": "mse"}])
+def test_tabular_regression_default_fit_and_predict(monkeypatch, metric_kwargs):
+    """Run the real ensemble workflow with small, weight-free base estimators."""
+    ensemble = TabularEnsemble(
+        models=[{"model_name": "linear"}, {"model_name": "constant"}],
+        task_type="regression",
+        greedy_ensemble_size=3,
+        verbose=False,
+        **metric_kwargs,
+    )
+    monkeypatch.setattr(
+        ensemble,
+        "_build_pipeline",
+        lambda config: LinearRegression() if config["model_name"] == "linear" else DummyRegressor(),
+    )
+    X = np.arange(20, dtype=float).reshape(-1, 1)
+    y = 2 * X[:, 0] + 1
+    assert ensemble.fit(X, y) is ensemble
+    expected_metric = "mse" if metric_kwargs.get("metric") == "mse" else "r2"
+    assert ensemble.strategy_.metric == expected_metric
+    np.testing.assert_allclose(ensemble.predict(X), y)
+    assert ensemble.ensemble_score_ == pytest.approx(1.0)
+
+
+def test_tabular_classification_default_fit_and_predict(monkeypatch):
+    ensemble = TabularEnsemble(
+        models=[{"model_name": "tree"}], greedy_ensemble_size=3, verbose=False
+    )
+    monkeypatch.setattr(
+        ensemble, "_build_pipeline", lambda config: DecisionTreeClassifier(random_state=42)
+    )
+    X = np.arange(20, dtype=float).reshape(-1, 1)
+    y = (X[:, 0] >= 10).astype(int)
+    ensemble.fit(X[:], y, X_val=X, y_val=y)
+    assert ensemble.strategy_.metric == "accuracy"
+    np.testing.assert_array_equal(ensemble.predict(X), y)
+
+
+def test_explicit_invalid_regression_metric_is_not_overridden():
+    y = np.array([1.0, 3.0, 5.0, 7.0])
+    ensemble = GreedyEnsembleSelection(task_type="regression", metric="accuracy")
+    with pytest.raises(ValueError, match="Unknown metric 'accuracy'.*regression"):
+        ensemble.fit({"model": y}, y)
 
 
 
@@ -393618,6 +393984,17 @@ def test_grouped_split_accepts_explicit_group_array(grouped_frame):
     groups = grouped_frame["patient"].to_numpy()
     folds = list(GroupedSplit(5).split(grouped_frame, groups=groups))
     assert len(folds) == 5
+
+
+@pytest.mark.parametrize("tz", [None, "UTC"])
+def test_grouped_split_holds_out_datetime_groups(tz):
+    days = pd.date_range("2024-01-01", periods=4, freq="D", tz=tz, unit="ns").repeat(3)
+    frame = pd.DataFrame({"day": days, "f": range(len(days))})
+    seen: list[int] = []
+    for train_idx, test_idx in GroupedSplit(2, group_col="day").split(frame):
+        assert set(days[train_idx]).isdisjoint(set(days[test_idx]))
+        seen.extend(test_idx.tolist())
+    assert sorted(seen) == list(range(len(frame)))
 
 
 def test_grouped_split_rejects_too_few_groups():
@@ -399387,6 +399764,73 @@ class TestMulticlassClassification:
 
 
 ================================================
+FILE: tests/test_orionmsp_sklearn_compat.py
+================================================
+"""Regression tests for OrionMSP validation on scikit-learn 1.6 and 1.8+.
+
+scikit-learn 1.8 removed ``force_all_finite`` and ``BaseEstimator._validate_data``.
+OrionMSPv1.5's ``_validate_data`` backport then called ``check_X_y`` with the
+old keyword and ``fit`` raised ``TypeError``.
+"""
+
+import numpy as np
+import pytest
+
+from tabtune._internal.sklearn_compat import check_X_y
+
+
+def test_check_X_y_accepts_legacy_force_all_finite_with_nan():
+    X = np.array([[1.0, np.nan], [3.0, 4.0]])
+    y = np.array([0, 1])
+
+    X_out, y_out = check_X_y(
+        X,
+        y,
+        accept_sparse=False,
+        ensure_2d=True,
+        dtype=None,
+        force_all_finite="allow-nan",
+    )
+
+    assert X_out.shape == (2, 2)
+    assert np.isnan(X_out[0, 1])
+    assert list(y_out) == [0, 1]
+
+
+def test_check_X_y_rejects_conflicting_finite_keywords():
+    X = np.array([[1.0, 2.0]])
+    y = np.array([0])
+    with pytest.raises(TypeError, match="conflicting values"):
+        check_X_y(
+            X,
+            y,
+            force_all_finite="allow-nan",
+            ensure_all_finite=True,
+        )
+
+
+def test_orionmsp_v15_ensemble_fit_allows_nan_on_current_sklearn():
+    """The fit path that used to call raw check_X_y(..., force_all_finite=...)."""
+    from tabtune.models.orionmsp_v15.sklearn.preprocessing import EnsembleGenerator
+
+    X = np.array([[1.0, 2.0, 3.0], [4.0, np.nan, 6.0], [7.0, 8.0, 9.0], [2.0, 3.0, 4.0]])
+    y = np.array([0, 1, 0, 1])
+
+    generator = EnsembleGenerator(
+        n_estimators=2,
+        norm_methods=["none"],
+        feat_shuffle_method="random",
+        class_shift=False,
+        random_state=0,
+    )
+    generator.fit(X, y)
+
+    assert generator.n_features_in_ == X.shape[1]
+    assert generator.n_classes_ == 2
+
+
+
+================================================
 FILE: tests/test_peft.py
 ================================================
 """
@@ -400186,6 +400630,153 @@ def test_exaone_regression_is_experimental_because_no_weights_are_published():
 
 
 
+
+
+
+================================================
+FILE: tests/test_sklearn_compat.py
+================================================
+"""Validation compatibility and the OrionMSPv1.5 preprocessing regression."""
+
+from __future__ import annotations
+
+import warnings
+
+import numpy as np
+import pytest
+
+from tabtune._internal import sklearn_compat as compat
+from tabtune.models.orionmsp_v15.sklearn import preprocessing as orion_preprocessing
+from tabtune.models.orionmsp_v15.sklearn.preprocessing import EnsembleGenerator
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.fixture
+def data():
+    X = np.array([[1.0, 4.0], [2.0, 3.0], [3.0, 2.0], [4.0, 1.0]])
+    y = np.array([0, 1, 0, 1])
+    return X, y
+
+
+@pytest.mark.parametrize("validator", ["check_array", "check_X_y"])
+@pytest.mark.parametrize("keyword", ["force_all_finite", "ensure_all_finite"])
+@pytest.mark.parametrize("policy", [True, False, "allow-nan"])
+def test_finite_validation_policy(data, validator, keyword, policy):
+    X, y = data
+    validate = getattr(compat, validator)
+    args = (X, y) if validator == "check_X_y" else (X,)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        validate(*args, **{keyword: policy})
+
+        X[0, 0] = np.nan
+        if policy is True:
+            with pytest.raises(ValueError, match="NaN"):
+                validate(*args, **{keyword: policy})
+        else:
+            result = validate(*args, **{keyword: policy})
+            checked_X = result[0] if validator == "check_X_y" else result
+            assert np.isnan(checked_X[0, 0])
+
+        X[0, 0] = np.inf
+        if policy is False:
+            validate(*args, **{keyword: policy})
+        else:
+            with pytest.raises(ValueError, match="infinity|inf"):
+                validate(*args, **{keyword: policy})
+
+
+@pytest.mark.parametrize("validator", ["check_array", "check_X_y"])
+def test_duplicate_keywords(data, validator):
+    X, y = data
+    validate = getattr(compat, validator)
+    args = (X, y) if validator == "check_X_y" else (X,)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        validate(*args, force_all_finite="allow-nan", ensure_all_finite="allow-nan")
+    with pytest.raises(TypeError, match=f"{validator} received conflicting values"):
+        validate(*args, force_all_finite=True, ensure_all_finite=False)
+
+
+@pytest.mark.parametrize("validator", ["check_array", "check_X_y"])
+def test_legacy_validator_keyword_and_argument_forwarding(data, monkeypatch, validator):
+    """A validator without the new spelling still receives the old spelling."""
+    X, y = data
+
+    def legacy_array(array, *, force_all_finite, copy):
+        assert array is X
+        assert force_all_finite == "allow-nan"
+        assert copy is True
+        return array.copy()
+
+    def legacy_X_y(features, targets, *, force_all_finite, copy):
+        assert targets is y
+        return legacy_array(features, force_all_finite=force_all_finite, copy=copy), y
+
+    if validator == "check_array":
+        monkeypatch.setattr(compat, "_sklearn_check_array", legacy_array)
+        monkeypatch.setattr(compat, "_CHECK_ARRAY_SUPPORTS_ENSURE", False)
+        result = compat.check_array(X, ensure_all_finite="allow-nan", copy=True)
+    else:
+        monkeypatch.setattr(compat, "_sklearn_check_X_y", legacy_X_y)
+        monkeypatch.setattr(compat, "_CHECK_X_Y_SUPPORTS_ENSURE", False)
+        result, checked_y = compat.check_X_y(X, y, ensure_all_finite="allow-nan", copy=True)
+        assert checked_y is y
+    np.testing.assert_array_equal(result, X)
+    assert result is not X
+
+
+def test_check_X_y_preserves_length_and_target_validation(data):
+    X, y = data
+    with pytest.raises(ValueError, match="inconsistent numbers of samples"):
+        compat.check_X_y(X, y[:-1], force_all_finite="allow-nan")
+    with pytest.raises(ValueError, match="NaN"):
+        compat.check_X_y(X, [0, np.nan, 0, 1], force_all_finite="allow-nan")
+
+
+def test_orion_ensemble_fit_and_transform(data):
+    """Exercise the fit path from issue #42 without loading model weights."""
+    X, y = data
+    ensemble = EnsembleGenerator(n_estimators=1, norm_methods=["none"], random_state=42)
+    with warnings.catch_warnings():
+        # sklearn 1.6 separately deprecates BaseEstimator._validate_data;
+        # only the finite-value keyword warning belongs to this regression.
+        warnings.filterwarnings("error", message=".*force_all_finite.*", category=FutureWarning)
+        assert ensemble.fit(X, y) is ensemble
+        transformed = ensemble.transform(X)
+        with pytest.raises(ValueError, match="expecting 2 features"):
+            ensemble._validate_data(X[:, :1], reset=False)
+    assert transformed
+    assert ensemble.n_features_in_ == X.shape[1]
+
+
+def test_orion_validation_preserves_nan_copy_and_feature_count(data):
+    X, y = data
+    X[0, 0] = np.nan
+    ensemble = EnsembleGenerator(n_estimators=1)
+    checked_X, checked_y = orion_preprocessing._validate_data(ensemble, X, y, copy=True)
+    assert np.isnan(checked_X[0, 0])
+    assert checked_X is not X
+    np.testing.assert_array_equal(checked_y, y)
+    assert ensemble.n_features_in_ == X.shape[1]
+    with pytest.raises(ValueError, match="expecting 2 features"):
+        orion_preprocessing._validate_data(ensemble, X[:, :1], y, reset=False)
+
+
+@pytest.mark.parametrize("invalid", ["infinity", "length"])
+def test_orion_ensemble_rejects_invalid_training_data(data, invalid):
+    X, y = data
+    if invalid == "infinity":
+        X[0, 0] = np.inf
+        match = "infinity|inf"
+    else:
+        y = y[:-1]
+        match = "inconsistent numbers of samples"
+    ensemble = EnsembleGenerator(n_estimators=1, norm_methods=["none"])
+    with pytest.raises(ValueError, match=match):
+        ensemble.fit(X, y)
 
 
 
@@ -402099,6 +402690,131 @@ class TestParameterVocabulary:
 
 
 ================================================
+FILE: tests/test_tabpfn_regression_feature_consistency.py
+================================================
+"""
+TabPFN regression must see the same features at fit and predict time.
+
+``TabularPipeline`` used to fit the TabPFN v2.6 / v3 regressors on the raw
+frame but predict on ``processor.transform(X)``. TabPFNPreprocessor
+ordinal-encodes string columns and numeric columns with few distinct values,
+so those columns were silently remapped at predict time only (a ``rooms``
+column of 1..10 at fit became 0..9 at predict). TabPFN v2's
+``predict_intervals`` had the mirror-image bug: fitted on processed features,
+queried on raw ones.
+
+These tests swap the real estimator for a recorder after construction, so no
+weights are downloaded.
+"""
+import numpy as np
+import pandas as pd
+import pytest
+
+from tabtune import TabularPipeline
+from tabtune.models.regression.tabpfn.regressor import TabPFNRegressorWrapper
+from tabtune.models.regression.tabpfnv26.regressor import TabPFNv26RegressorWrapper
+from tabtune.models.regression.tabpfnv3.regressor import TabPFNv3RegressorWrapper
+
+pytestmark = pytest.mark.unit
+
+
+def _recorder(base):
+    """An instance of ``base`` that records the frames it receives."""
+
+    class Recorder(base):
+        def __init__(self):  # skip the upstream constructor: no weights needed
+            self.fit_X = None
+            self.predict_calls = []
+
+        def fit(self, X, y):
+            self.fit_X = pd.DataFrame(X).reset_index(drop=True)
+            return self
+
+        def predict(self, X, output_type="mean", quantiles=None):
+            self.predict_calls.append((output_type, pd.DataFrame(X).reset_index(drop=True)))
+            n = len(X)
+            if output_type == "quantiles":
+                return [np.zeros(n) for _ in quantiles]
+            return np.zeros(n)
+
+    return Recorder()
+
+
+@pytest.fixture
+def mixed_frame():
+    # >= 100 rows so TabPFNPreprocessor's low-cardinality heuristic is active.
+    rng = np.random.default_rng(0)
+    n = 150
+    X = pd.DataFrame({
+        "rooms": rng.integers(1, 11, size=n),          # numeric, 10 distinct values
+        "area": rng.normal(100.0, 25.0, size=n),        # continuous
+        "city": rng.choice(["oslo", "lima", "pune"], size=n),
+    })
+    y = pd.Series(3.0 * X["rooms"] + 0.1 * X["area"] + rng.normal(size=n), name="price")
+    return X, y
+
+
+def _build(model_name, base, processor_params=None):
+    pipe = TabularPipeline(
+        model_name=model_name,
+        task_type="regression",
+        tuning_strategy="inference",
+        model_params={"device": "cpu"},
+        processor_params=processor_params,
+    )
+    pipe.model = _recorder(base)
+    return pipe
+
+
+@pytest.mark.parametrize(
+    "model_name, base",
+    [("TabPFNv26", TabPFNv26RegressorWrapper), ("TabPFNv3", TabPFNv3RegressorWrapper)],
+)
+class TestTabPFNv26v3Regression:
+    def test_fit_and_predict_see_identical_features(self, mixed_frame, model_name, base):
+        X, y = mixed_frame
+        pipe = _build(model_name, base)
+        pipe.fit(X, y)
+        pipe.predict(X)
+
+        fit_X = pipe.model.fit_X
+        (_, predict_X), = pipe.model.predict_calls
+        pd.testing.assert_frame_equal(fit_X, predict_X)
+
+        # Concretely: the low-cardinality numeric column is encoded the same way
+        # on both sides, rather than raw 1..10 at fit and codes 0..9 at predict.
+        assert fit_X["rooms"].min() == predict_X["rooms"].min()
+
+    def test_predict_quantiles_uses_fit_features(self, mixed_frame, model_name, base):
+        X, y = mixed_frame
+        pipe = _build(model_name, base)
+        pipe.fit(X, y)
+        pipe.predict_quantiles(X, quantiles=[0.1, 0.9])
+
+        (output_type, predict_X), = pipe.model.predict_calls
+        assert output_type == "quantiles"
+        pd.testing.assert_frame_equal(pipe.model.fit_X, predict_X)
+
+    def test_context_sampling_is_applied(self, mixed_frame, model_name, base):
+        X, y = mixed_frame
+        pipe = _build(model_name, base, processor_params={"context_size": 60})
+        pipe.fit(X, y)
+        assert len(pipe.model.fit_X) == 60
+
+
+def test_tabpfn_v2_predict_intervals_uses_fit_features(mixed_frame):
+    X, y = mixed_frame
+    pipe = _build("TabPFN", TabPFNRegressorWrapper)
+    pipe.fit(X, y)
+    pipe.predict_intervals(X, confidence=0.9)
+
+    quantile_calls = [frame for kind, frame in pipe.model.predict_calls if kind == "quantiles"]
+    assert len(quantile_calls) == 1
+    pd.testing.assert_frame_equal(pipe.model.fit_X, quantile_calls[0])
+
+
+
+================================================
 FILE: tests/test_tabpfnv26.py
 ================================================
 """
@@ -403610,7 +404326,7 @@ SCHEMA = TimeSeriesSchema(target="target", item_id="item_id")
 @pytest.mark.parametrize(
     ("freq", "benchmark", "natural"),
     [("h", 24, 24), ("D", 1, 7), ("W-SUN", 1, 52), ("MS", 12, 12), ("QS", 4, 4), ("15min", 96, 4),
-     ("B", 5, 5), ("YS", 1, 1), ("s", 3600, 60), ("7h", 1, 1)],
+     ("B", 5, 5), ("YS", 1, 1), ("s", 3600, 60), ("7h", 1, 1), ("ms", 1, 1), ("4ms", 1, 1)],
 )
 def test_season_length_conventions(freq, benchmark, natural):
     assert season_length(freq) == benchmark
@@ -409890,6 +410606,53 @@ class TestTrainingFrameGuard:
         assert conformal.q_hat_ is not None
 
 
+class _ThreeClassModel:
+    """Fixed probabilities over classes [0, 1, 2], as in issue #48."""
+
+    classes_ = np.array([0, 1, 2])
+
+    def predict_proba(self, X):
+        return np.tile([0.7, 0.2, 0.1], (len(X), 1))
+
+
+def test_uncertainty_report_uses_the_estimators_classes_when_y_test_lacks_one():
+    X = np.zeros((30, 2))
+    y_two = np.array([0, 1] * 15)
+    y_three = np.array([0, 1, 2] * 10)
+    without_cal = uncertainty_report(_ThreeClassModel(), X, y_two)
+    with_cal = uncertainty_report(_ThreeClassModel(), X, y_two, X_cal=X + 1, y_cal=y_three)
+    for key in ("ece", "mce", "brier"):
+        assert np.isfinite(without_cal[key])
+        assert without_cal[key] == pytest.approx(with_cal[key])
+
+
+def test_uncertainty_report_uses_a_pipelines_training_labels():
+    """TabularPipeline has no ``classes_``; its columns are the sorted training labels (#48)."""
+
+    class _Pipeline:
+        y_context_train_ = pd.Series(["eel", "cat", "dog", "cat"])
+
+        def predict_proba(self, X):
+            return np.tile([0.7, 0.2, 0.1], (len(X), 1))
+
+    X = np.zeros((30, 2))
+    report = uncertainty_report(_Pipeline(), X, np.array(["cat", "dog"] * 15))
+    expected = uncertainty_report(_ThreeClassModel(), X, np.array([0, 1] * 15))
+    for key in ("ece", "mce", "brier"):
+        assert report[key] == pytest.approx(expected[key])
+
+
+def test_uncertainty_report_warns_when_columns_cannot_be_matched(caplog):
+    class NoClasses:
+        def predict_proba(self, X):
+            return np.tile([0.7, 0.2, 0.1], (len(X), 1))
+
+    with caplog.at_level("WARNING"):
+        report = uncertainty_report(NoClasses(), np.zeros((30, 2)), np.array([0, 1] * 15))
+    assert np.isnan(report["ece"])
+    assert any("Pass X_cal" in r.getMessage() for r in caplog.records)
+
+
 
 ================================================
 FILE: tests/test_xrfm_finetune.py
@@ -411065,6 +411828,44 @@ def test_nested_failure_has_one_traceback():
 
 
 ================================================
+FILE: .github/CODEOWNERS
+================================================
+* @aryapratinavseth @adityatanna29-arya
+
+
+
+================================================
+FILE: .github/dependabot.yml
+================================================
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      pip:
+        patterns: ["*"]
+    # Major upgrades (e.g. transformers 4 -> 5) are left to the maintainers.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      github-actions:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+
+
+================================================
 FILE: .github/scripts/release.py
 ================================================
 #!/usr/bin/env python3
@@ -411129,13 +411930,18 @@ on:
   push:
     tags:
       - "v*"
+      - "[0-9]*"
+
+# GITHUB_TOKEN only reads the release here; PyPI and Slack use their own secrets.
+permissions:
+  contents: read
 
 jobs:
   pypi:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3
         with:
           fetch-depth: 0
 
@@ -411151,7 +411957,7 @@ jobs:
           echo "TAG_NAME=${TAG_NAME}" >> $GITHUB_OUTPUT
           echo "RELEASE_NOTES=${RELEASE_NOTES}" >> $GITHUB_OUTPUT
         env:
-          GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
 
       - name: Install dependencies and run tests
         run: |
@@ -411177,7 +411983,7 @@ jobs:
 
       - name: Send release notes to Slack
         id: slack
-        uses: slackapi/slack-github-action@v1.24.0
+        uses: slackapi/slack-github-action@e28cf165c92ffef168d23c5c9000cffc8a25e117 # v1.24.0
         with:
           # Slack channel id, channel name, or user id to post message.
           # See also: https://api.slack.com/methods/chat.postMessage#channels
@@ -411214,6 +412020,7 @@ jobs:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
 
 
+
 ================================================
 FILE: .github/workflows/release.yaml
 ================================================
@@ -411225,16 +412032,91 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   github:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3
       - name: Make script executable
         run: chmod +x .github/scripts/release.py
       - name: Create new release
         run: .github/scripts/release.py
         env:
-          GITHUB_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+      # A release or tag created with GITHUB_TOKEN does not start other workflows, so start the PyPI publish here.
+      - name: Publish the new release to PyPI
+        run: gh workflow run publish.yaml
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+
+
+
+================================================
+FILE: .github/workflows/tests.yml
+================================================
+# Runs the CPU test selection on pull requests and on pushes to main.
+#
+# Excluded by marker (-m): gpu / requires_gpu (need a CUDA device), weights
+# (download model weights), slow, and integration (end-to-end, heavy).
+# Everything runs on CPU only; CUDA is hidden from torch.
+#
+# tests/test_distillation.py is marked slow and weights (it fits real teachers),
+# so it is excluded by the marker expression.
+# Also deselected by name with -k (a --deselect node id never matched: pytest.ini sits in tests/, so
+# node ids have no tests/ prefix). Flaky; it fails the same way on main, so it is not
+# caused by pull requests):
+#   tests/test_exaone_model.py ... test_model_output_is_bit_identical_with_and_without_row_chunking
+# A per-test timeout stops any other hang from eating the whole job.
+name: Tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU torch, the package and test extras
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev,distillation,serving]" pytest-timeout
+      - name: Run CPU tests
+        run: >
+          pytest tests -q -p no:cacheprovider --timeout=300
+          -k "not test_model_output_is_bit_identical_with_and_without_row_chunking"
+          -m "not gpu and not requires_gpu and not weights and not slow and not integration"
+      # pyproject allows scikit-learn>=1.6 and the colab extra pins 1.6.1, whose own
+      # validation differs from newer releases, so run the validation tests there too.
+      - name: Validation tests on scikit-learn 1.6.1
+        run: |
+          pip install "scikit-learn==1.6.1"
+          pytest tests/test_orionmsp_sklearn_compat.py tests/test_sklearn_compat.py -q -p no:cacheprovider --timeout=300
+
 

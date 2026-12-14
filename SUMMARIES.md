@@ -1,10 +1,18 @@
 # Literature on Tabular Foundation Models
 
-The 77 papers here ask how much of the work of fitting a predictor can be done before seeing its target table. The shortest route through them starts with four papers. Müller et al. give the [PFN objective](#pfns-2021). Hollmann et al. turn it into [TabPFN for small classification tasks](#tabpfn-v1), then make [classification and regression competitive across small tables](#tabpfn-v2-nature). Qu et al.’s [TabICL](#tabicl-2025) shows why compressing each row changes the size of problem a model can tackle. These four also lead the available Google Scholar counts in this collection’s Zotero records, captured between 28 October and 3 November 2026: 2,284 for the Nature paper, 1,574 for the original TabPFN, 681 for the PFN paper and 472 for TabICL. Their influence is visible in the experiments below: later authors reuse their checkpoints, compare against them or rebuild parts of their architectures.
+The 90 papers here ask how much of the work of fitting a predictor can be done before seeing its target table. The shortest route through them starts with four papers. Müller et al. give the [PFN objective](#pfns-2021). Hollmann et al. turn it into [TabPFN for small classification tasks](#tabpfn-v1), then make [classification and regression competitive across small tables](#tabpfn-v2-nature). Qu et al.’s [TabICL](#tabicl-2025) shows why compressing each row changes the size of problem a model can tackle. These four also lead the available Google Scholar counts in this collection’s Zotero records, captured between 28 October and 3 November 2026: 2,284 for the Nature paper, 1,574 for the original TabPFN, 681 for the PFN paper and 472 for TabICL. Their influence is visible in the experiments below: later authors reuse their checkpoints, compare against them or rebuild parts of their architectures.
 
 Three follow-up readings expose what those successes leave open. [*Beyond IID*](#beyond-iid) changes the train–test split, [*TabReliBench*](#tabrelibench) measures who receives reliable intervals, and [*Do Tabular Foundation Models Agree with Themselves?*](#do-tabular-foundation) asks whether predictions for related targets can describe a common distribution. None of these questions can be answered from a single accuracy ranking.
 
 The overview and full entries follow filed-version chronology. Each entry gives the method, the evidence and its limits. The [synthesis](SYNTHESIS.md) follows the scientific argument across papers.
+
+<a id="tabpfn-4-preview"></a>
+
+### Online technical report · Prior Labs, 19 November 2026
+
+[TabPFN-4: The next step for predictive intelligence](https://priorlabs.ai/technical-reports/tabpfn-4-preview) is a vendor preview published in HTML. Zotero citation key `2026.PRIORLABS.tabpfn4nextsteppredictiveintelligence`.
+
+**Where it fits.** The preview extends [TabPFN-3.5](#tabpfn-3-5) to much larger contexts. **What it contains.** Prior Labs describes subquadratic computation and reports support for ten million rows. In its BeyondArena comparison, using four estimators, one seed and a group identifier feature, the reported Elo scores are 1,521 for TabPFN-4 and 1,370 for TabPFN-3.5. **Strengths.** The same report includes smaller tasks where the gap to competitors narrows. **Limitations.** The TabArena estimates for TabPFN-4 and LimiX-2 have overlapping uncertainty intervals. Elo depends on the comparison pool, and the ten-million-row claim describes capacity under the provider’s setup. This report is tracked separately from the 90 papers below.
 
 ## Overview table
 
@@ -27,10 +35,13 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 | 2025-02 | McCarter | **What exactly has TabPFN learned to do?** | Black-box toy probes of v1 expose duplication oddities, no periodicity detection and reliance on ensembling (then ~1-NN behaviour); the v2 appendix finds bumpier toy surfaces but >99% accuracy on 10-bit parity from 127 rows. | [pdf](papers/2025/02_McCarter_What_exactly_has_TabPFN_learned_to_do.pdf) |
 | 2025-05 | Müller et al. | Position — The Future of Bayesian Prediction Is Prior-Fitted | Position paper (ICML 2025): with real data scarce and compute cheap, prior-fitted networks should become the default route to Bayesian prediction; sets an agenda (extensions, understanding, scaling/speed/architecture fixes) and lists current PFN limitations. | [pdf](papers/2025/05_Muller_et_al._Position_The_Future_of_Bayesian_Prediction_Is_Prior_Fitted.pdf) |
 | 2025-05 | Qu et al. | TabICL — A Tabular Foundation Model for In-Context Learning on Large Data | Set-Transformer column embedding and [CLS] row compression before ICL, tree-SCM prior and size curriculum; ties TabPFNv2 on 200 TALENT classification datasets at 1.5–10× speed and beats it and CatBoost above 10K rows. | [pdf](papers/2025/05_Qu_et_al._TabICL_A_Tabular_Foundation_Model_for_In_Context_Learning_on_Large_Data.pdf) |
+| 2025-05 | Fey et al. | KumoRFM: A Foundation Model for In-Context Learning on Relational Data | KumoRFM builds each example from linked records available at prediction time. | [pdf](papers/2025/05_Fey_et_al._KumoRFM_A_Foundation_Model_for_In_Context_Learning_on_Relational_Data.pdf) |
 | 2025-06 | Robertson et al. | FairPFN — A Tabular Foundation Model for Causal Fairness | PFN trained to map biased SCM data to fair targets (protected attribute's edges dropped), removing its causal effect without a graph; Pareto-optimal on 40% of 600 synthetic datasets, prediction ATE < 0.01 on Law School and Adult. | [pdf](papers/2025/06_Robertson_et_al._FairPFN_A_Tabular_Foundation_Model_for_Causal_Fairness.pdf) |
 | 2025-06 | Rubachev et al. | **On Finetuning Tabular Foundation Models** | Single-dataset fine-tuning study of TabPFNv2: full FT matches PEFT, converges fastest and sharpens query–key retrieval; a 5-run FT ensemble ranks first among tuned DL baselines, but results are less stable on temporally shifted TabReD. | [pdf](papers/2025/06_Rubachev_et_al._On_Finetuning_Tabular_Foundation_Models_1.pdf) |
 | 2025-06 | Ye et al. | A Closer Look at TabPFN v2 — Understanding Its Strengths and Extending Its Capabilities | Probes TabPFNv2's randomized attribute tokens and leave-one-fold-out embeddings on 273 TALENT datasets; retraining-free feature bagging, decimal label encoding and -SQ/-DF improve v2 on wide, many-class and large data but trail CatBoost/RealMLP at scale. | [pdf](papers/2025/06_Ye_et_al._A_Closer_Look_at_TabPFN_v2_Understanding_Its_Strengths_and_Extending_Its_Capabilities.pdf) |
+| 2025-06 | Kim et al. | Table Foundation Models: on knowledge pre-training for tabular learning | TARTE tests when knowledge learned from other tables helps a new task. | [pdf](papers/2025/06_Kim_et_al._Table_Foundation_Models_on_knowledge_pre_training_for_tabular_learning.pdf) |
 | 2025-07 | Garg et al. | **Real-TabPFN** — Improving Tabular Foundation Models via Continued Pre-training With Real-World Data | **The reference continued-pretraining recipe.** Continue-pretrains TabPFNv2 on 71 curated real datasets with L2-SP; normalised ROC-AUC 0.954 → 0.976 on 29 AMLB datasets (Wilcoxon p = 0.0045). | [pdf](papers/2025/07_Garg_et_al._Real_TabPFN_Improving_Tabular_Foundation_Models_via_Continued_Pre_training_With_Real_World_Data.pdf) |
+| 2025-07 | Mráz et al. | Towards Benchmarking Foundation Models for Tabular Data With Text | TextTabBench asks whether keeping the meaning of a text field improves prediction. | [pdf](papers/2025/07_Mraz_et_al._Towards_Benchmarking_Foundation_Models_for_Tabular_Data_With_Text.pdf) |
 | 2025-10 | Zhang et al. | Mitra — Mixed Synthetic Priors for Enhancing Tabular Foundation Models | Selects a synthetic-prior mixture (SCM plus five tree-based priors) by performance, diversity and distinctiveness; with ensembling and fine-tuning it narrowly leads Attic and TabPFNv2 on 137 classification datasets, but trails v2 on larger regression. | [pdf](papers/2025/10_Zhang_et_al._Mitra_Mixed_Synthetic_Priors_for_Enhancing_Tabular_Foundation_Models.pdf) |
 | 2025-10 | Wu and Bergman | **APT** — Zero-shot Meta-learning for Tabular Prediction Tasks with Adversarially Pre-trained Transformer | Makes the synthetic prior *adaptive*: adversarial data agents shift their generating distribution to challenge the model, and a mixture block removes the class-count cap; best mean rank (3.86) on 35 unfiltered small OpenML-CC18 datasets. | [pdf](papers/2025/10_Wu_and_Bergman_Zero_shot_Meta_learning_for_Tabular_Prediction_Tasks_with_Adversarially_Pre_trained_Transformer.pdf) |
 | 2025-11 | Robertson et al. | Do-PFN — In-Context Learning for Causal Effect Estimation | PFN trained on paired observational/interventional SCM data predicts conditional interventional outcomes without a causal graph; beats CATE baselines when unconfoundedness fails, competitive on RealCause, and widens uncertainty when effects are unidentifiable. | [pdf](papers/2025/11_Robertson_et_al._Do_PFN_In_Context_Learning_for_Causal_Effect_Estimation.pdf) |
@@ -43,7 +54,6 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 | 2025-12 | Arazi et al. | **TabSTAR** — A Tabular Foundation Model for Tabular Data with Text Fields | Verbalised features plus target-value tokens through a partly unfrozen e5 encoder, then per-task LoRA fine-tuning; best text-tabular classification (0.83 vs TabM-Tuned 0.73, ≤10K rows), behind GBDTs on regression. | [pdf](papers/2025/12_Arazi_et_al._TabSTAR_A_Tabular_Foundation_Model_for_Tabular_Data_with_Text_Fields.pdf) |
 | 2025-12 | Spinaci et al. | **ConTextTab** — A Semantics-Aware Tabular In-Context Learner | TabPFN-style backbone with per-modality (text/date/number/column-name) embeddings, pretrained on 2.18M real T4 tables; best rank on the semantic CARTE benchmark (1.55), on par but not first on non-semantic benchmarks. | [pdf](papers/2025/12_Spinaci_et_al._ConTextTab_A_Semantics_Aware_Tabular_In_Context_Learner.pdf) |
 | 2025-12 | Arbel et al. | **EquiTabPFN** — A Target-Permutation Equivariant Prior Fitted Network | Proves non-target-equivariant PFNs pay a non-negative "equivariance gap"; per-class target tokens, two-axis attention and an attention decoder make predictions class-order invariant and give the best median accuracy on 10 TabZilla tasks with >10 classes. | [pdf](papers/2025/12_Arbel_et_al._EquiTabPFN_A_Target_Permutation_Equivariant_Prior_Fitted_Network.pdf) |
-| 2026-01 | Hoo et al. | From Tables to Time — Extending TabPFN-v2 to Time Series Forecasting | Recasts forecasting as tabular regression on timestamp-derived features (index, calendar, seasonal) fed to frozen TabPFN-v2; strongest overall on 28 fev-bench covariate tasks and close behind TiRex, Toto and Moirai-2 on GIFT-Eval, at ~30× Chronos-Bolt's inference time. | [pdf](papers/2026/01_Hoo_et_al._From_Tables_to_Time_Extending_TabPFN_v2_to_Time_Series_Forecasting.pdf) |
 | 2026-01 | Klein and Hoffart | Position — Foundation Models for Tabular Data within Systemic Contexts Need Grounding | SAP position paper with no experiments: TFMs trained on isolated tables miss the operational context (business rules, code, data models) behind enterprise data; proposes Semantically Linked Tables, an FMSLT model class and an "Operational Turing Test". | [pdf](papers/2026/01_Klein_and_Hoffart_Position_Foundation_Models_for_Tabular_Data_within_Systemic_Contexts_Need_Grounding.pdf) |
 | 2026-01 | Ma et al. | TabDPT — Scaling Tabular Foundation Models on Real Data | Row-based TFM pretrained only on 123 real OpenML tables with random-column self-supervised targets and kNN-retrieved contexts; matches TabPFN v2 on CC18/CTR23 (AUC 0.933 vs 0.932) and follows a joint power law in model and data size. | [pdf](papers/2026/01_Ma_et_al._TabDPT_Scaling_Tabular_Foundation_Models_on_Real_Data.pdf) |
 | 2026-02 | Grinsztajn et al. | **TabPFN-2.5** — Advancing the State of the Art in Tabular Foundation Models | Deeper v2 architecture (18/24 layers) on an undisclosed synthetic prior for up to 50K×2K; default model beats AutoGluon 1.4 extreme on TabArena-Lite classification and the real-data Real-TabPFN-2.5 variant leads tuned ensembles; non-commercial weights. | [pdf](papers/2026/02_Grinsztajn_et_al._TabPFN_2.5_Advancing_the_State_of_the_Art_in_Tabular_Foundation_Models.pdf) |
@@ -56,6 +66,9 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 | 2026-05 | Tanna et al. | **Data Presentation Over Architecture** — Resampling Strategies for Credit Risk Prediction with TFMs | Seven context-construction strategies × five TFMs on Home Credit and Lending Club: class-balanced contexts add ~3 AUC points on Home Credit (~1 on Lending Club) over uniform sampling, more than the inter-TFM gap, and restore default recall; baselines untuned and unweighted. | [pdf](papers/2026/05_Tanna_et_al._Data_Presentation_Over_Architecture_Resampling_Strategies_for_Credit_Risk_Prediction_with_Tabular_Foundation_Models.pdf) |
 | 2026-05 | Hosseinzadeh et al. | **TabDPT-Turbo** — Efficient In-Context Learning for Tabular Prediction | Drops TabDPT's retrieval for **long-context pretraining**, stays row-based, scales the real corpus to 1,445 tables; fourth on TabArena-Lite Elo and ≈2.4× faster total time than TabPFN-3 (≈13× than TabICLv2) on shared hardware. Shipped as TabDPT v1.2. | [pdf](papers/2026/05_Hosseinzadeh_et_al._TabDPT_Turbo_Efficient_In_Context_Learning_for_Tabular_Prediction.pdf) |
 | 2026-05 | Schambach et al. | **Benchmarking Attention for Tabular Foundation Models** | H100 microbenchmarks of five attention backends on tabular shapes: cuDNN SDPA wins feature-axis attention (2.5–3× efficient SDPA for 128–2,048 features), FlashAttention-3 wins sample-axis attention (up to 3.5×) by avoiding tensor copies. | [pdf](papers/2026/05_Schambach_et_al._Benchmarking_Attention_for_Tabular_Foundation_Models.pdf) |
+| 2026-05 | Bergström et al. | Modular Multimodal Classification Without Fine-Tuning: A Simple Compositional Approach | CoMET combines frozen modality encoders with a tabular classifier. | [pdf](papers/2026/05_Bergstrom_et_al._Modular_Multimodal_Classification_Without_Fine_Tuning_A_Simple_Compositional_Approach.pdf) |
+| 2026-06 | Kim et al. | MultiModalPFN: Extending Prior-Data Fitted Networks for Multimodal Tabular Learning | MultiModalPFN learns how to mix image or text tokens with table cells. | [pdf](papers/2026/06_Kim_et_al._MultiModalPFN_Extending_Prior_Data_Fitted_Networks_for_Multimodal_Tabular_Learning.pdf) |
+| 2026-06 | Tajjar et al. | Towards Pretraining Text Encoders for TabPFN | A learned text adapter helps more on TextTabBench regression than on classification. | [pdf](papers/2026/06_Tajjar_et_al._Towards_Pretraining_Text_Encoders_for_TabPFN.pdf) |
 | 2026-07 | Luo et al. | **Memory Efficient Tabular Foundation Models** | Post-training INT4 quantization (GPTQ, AWQ, K-Means) of TabPFN v2.5/2.6 shrinks BZIP2-compressed checkpoints 6.06–7.65× with ≤0.005 accuracy loss on 30 OpenML datasets; inference memory (~4.7 GB) and runtime are unchanged. | [pdf](papers/2026/07_Luo_et_al._Memory_Efficient_Tabular_Foundation_Models.pdf) |
 | 2026-07 | Kothapalli et al. | PluRel: Synthetic Data unlocks Scaling Laws for Relational Foundation Models | Synthetic schemas, keys and values give a relational transformer a useful starting point for training on real databases. | [pdf](papers/2026/07_Kothapalli_et_al._PluRel_Synthetic_Data_unlocks_Scaling_Laws_for_Relational_Foundation_Models.pdf) |
 | 2026-08 | Shaheen et al. | **Understanding the Surprising Generalization Properties of Tabular Foundation Models** | Single-real-table pretraining (88 models, 107 held-out datasets) transfers broadly; feature and task count, not row count, drive transfer (meta-model R² 0.67); column cleaning helps, ≥30-feature filtering hurts; argues for **retrieval-and-aggregation** over prior-fitted Bayesian inference. | [pdf](papers/2026/08_Shaheen_et_al._Understanding_the_Surprising_Generalization_Properties_of_Tabular_Foundation_Models.pdf) |
@@ -67,7 +80,6 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 | 2026-09 | Wang et al. | LimiX-2M: Mitigating Low-Rank Collapse and Attention Bottlenecks in Tabular Foundation Models | Radial-basis cell embeddings (RaBEL) fix early low-rank collapse and sample→FFN→feature attention feeds the readout; the 1.92M model beats TabPFN v2 on 9 of 11 suites and TabICL v1 on all comparable ones, ~2× faster than v2 on GPU. ICML 2026. | [pdf](papers/2026/09_Wang_et_al._LimiX_2M_Mitigating_Low_Rank_Collapse_and_Attention_Bottlenecks_in_Tabular_Foundation_Models.pdf) |
 | 2026-09 | Kong et al. (Google) | **TabFM**: A Zero-Shot Foundation Model for Tabular Data | 408.7M row-compression TFM (learned Fourier cell embeddings, two column-ISAB/row-SAB stages, 24-layer ICL predictor) pretrained on SCM tables up to 16,384 × 100; zero-shot first among default TFMs in its TabArena pool (1,769 classification / 2,055 regression Elo), raised further by frozen-weight ensembling (TabFM+) and Gemini-driven program search (TabFM-Auto); no ablations, and the pool omits TabPFN-3.5, LimiX-2 and Causilo; non-commercial weights. | [pdf](papers/2026/09_Kong_et_al._TabFM_A_Zero_Shot_Foundation_Model_for_Tabular_Data.pdf) |
 | 2026-10 | Purucker et al. | **Beyond IID: How General Are Tabular Foundation Models, Really?** | BeyondArena (142 datasets, 11 main models): TFMs excel on small/IID tables. v2 separates correlated regime effects: after controlling for size, >100k rows and grouped splits remain significant weaknesses; temporal structure, dimensionality and high cardinality do not. Fine-tuning untested. | [pdf](papers/2026/10_Purucker_et_al._Beyond_IID_How_General_Are_Tabular_Foundation_Models_Really.pdf) |
-| 2026-10 | Arazi et al. | **MulTaBench**: Benchmarking Multimodal Tabular Learning with Text and Image | Benchmark of 40 text/image-tabular datasets curated so both modalities add signal and target-tuned (LoRA) encoders beat frozen embeddings; the gain generalises to new learners (significant on 37/40 when pooling all learners) and encoder sizes; 40 further candidates released. | [pdf](papers/2026/10_Arazi_et_al._MulTaBench_Benchmarking_Multimodal_Tabular_Learning_with_Text_and_Image.pdf) |
 | 2026-10 | Hayler et al. | Advancing Open and Reproducible Relational Learning: **RelArena-α**, **TabPFN-Rel** and RPI | Prior Labs' audit of non-comparable RelBench practice, a standardised relational benchmark (21 tasks) and a deep-feature-synthesis + TabPFN-3 harness: TabPFN-Rel tops the model board (Elo 1,821 with text), RT-PluRel tops with systems; reruns cut RelGNN by ~450 Elo. | [pdf](papers/2026/10_Hayler_et_al._Advancing_Open_and_Reproducible_Relational_Learning_RelArena_alpha_TabPFN_Rel_and_RPI.pdf) |
 | 2026-10 | Ning et al. | **Test-Time Compute for Tabular Foundation Models: Mechanisms, Gains, and Limits** | Factorises test-time compute into adaptation, aggregation and context: DiagScale (0.003–0.03% of parameters) matches full finetuning on three backbones (+26/+82/+20 Elo); greedy selection over 96 configurations cuts TabPFN-3 error 2.4% where averaging hurts; retrieval helps or fails; combined +93 Elo costs 253 GPU-hours. | [pdf](papers/2026/10_Ning_et_al._Test_Time_Compute_for_Tabular_Foundation_Models_Mechanisms_Gains_and_Limits.pdf) |
 | 2026-10 | Zhao et al. | **TabReliBench** — Evaluating Tabular Foundation Models Beyond Predictive Accuracy | Reliability benchmark (160 classification + 81 regression OpenML datasets, 11 TFMs vs BART/RealMLP/XGBoost): rankings shift across metrics; near-nominal marginal coverage but heterogeneous **worst-slab (subgroup) coverage**; ensembling and nine conformal methods do not reliably fix calibration or subgroup gaps. | [pdf](papers/2026/10_Zhao_et_al._TabReliBench_Evaluating_Tabular_Foundation_Models_Beyond_Predictive_Accuracy.pdf) |
@@ -78,8 +90,9 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 | 2026-10 | Baesens et al. | **Tabular Foundation Models for Credit Risk Prediction: A Dedicated Review and Empirical Comparison** (v1/v2 title: *Foundation Models for Credit Risk Prediction: A Game Changer?*) | PFN review plus a re-run benchmark of untuned TFMs against tuned baselines on 14 PD and 7 LGD credit datasets (33/27 methods, TFMs included): TabPFN-3 first on both tasks (AUC 0.764 vs CatBoost 0.750; R² 0.537 vs 0.487), gains largest at small samples and rare defaults, but mean PD underpredicted on all 14 datasets. | [pdf](papers/2026/10_Baesens_et_al._Tabular_Foundation_Models_for_Credit_Risk_Prediction_A_Dedicated_Review_and_Empirical_Comparison.pdf) |
 | 2026-10 | Bouadi et al. | **O'Prior** — Shaping the Prior: How Synthetic Task Distributions Determine TFM Quality (v2; first released May) | **Controlled prior study** on nanoTabPFN: architecture, optimiser and budget fixed, only the synthetic task distribution varied. Mechanism diversity drives transfer most (Hybrid SCM alone: TabArena ROC-AUC 0.834 vs 0.791 for the TabICL-v2 prior); the full curriculum does not beat the best single components. | [pdf](papers/2026/10_Bouadi_et_al._Shaping_the_Prior_How_Synthetic_Task_Distributions_Determine_Tabular_Foundation_Model_Quality.pdf) |
 | 2026-10 | Ranjan et al. | RT-J: Large-Scale Pretraining of Relational Transformers for Context-Efficient Predictions | Continued pretraining on 639 real databases and retrieval along database links improve prediction with few labelled examples. | [pdf](papers/2026/10_Ranjan_et_al._RT_J_Large_Scale_Pretraining_of_Relational_Transformers_for_Context_Efficient_Predictions.pdf) |
-| 2026-11 | Grinsztajn et al. | **TabPFN-3** — Technical Report (v3; first released May) | **The May 2026 TabPFN generation.** TabICL-style column→row→ICL architecture with retrieval many-class decoder, row-chunking to 1M rows on one H100, synthetic-only prior and API-only "Thinking" mode; one forward pass beats tuned+ensembled models on TabArena (+72 Elo over Real-TabPFN-2.5), Thinking >200 Elo over non-TabPFN models. | [pdf](papers/2026/11_Grinsztajn_et_al._TabPFN_3_Technical_Report.pdf) |
-| 2026-11 | Jäger et al. | **TabPFN-3.5** — Technical Report (v3; first released September) | TabPFN-3 with Fourier and ECDF cell encodings, doubled width at constant KV cache (220M), one multitask checkpoint and a prior retuned for grouped/wide/high-cardinality data; the family (often API-only variants) ranks 1st on seven benchmarks, though tuned MLPs still lead BeyondArena's grouped/temporal/large slices. Restrictive weight licence. | [pdf](papers/2026/11_Jager_et_al._TabPFN_3.5_Technical_Report.pdf) |
+| 2026-10 | Rafe and Das | Estimating uncoded crash factors with tabular foundation and system one models: Kumo Tabular and Jev | Kumo Tabular and Jev help estimate how often coded crash records omit factors mentioned in narratives. | [pdf](papers/2026/10_Rafe_and_Das_Estimating_uncoded_crash_factors_with_tabular_foundation_and_system_one_models_Kumo_Tabular_and_Jev.pdf) |
+| 2026-11 | Grinsztajn et al. | **TabPFN-3** — Technical Report (v4; first released May) | **The May 2026 TabPFN generation.** TabICL-style column→row→ICL architecture with retrieval many-class decoder, row-chunking to 1M rows on one H100, synthetic-only prior and API-only "Thinking" mode; one forward pass beats tuned+ensembled models on TabArena (+72 Elo over Real-TabPFN-2.5), Thinking >200 Elo over non-TabPFN models. | [pdf](papers/2026/11_Grinsztajn_et_al._TabPFN_3_Technical_Report.pdf) |
+| 2026-11 | Jäger et al. | **TabPFN-3.5** — Technical Report (v4; first released September) | TabPFN-3 with Fourier and ECDF cell encodings, doubled width at constant KV cache (220M), one multitask checkpoint and a prior retuned for grouped/wide/high-cardinality data; the family (often API-only variants) ranks 1st on seven benchmarks, though tuned MLPs still lead BeyondArena's grouped/temporal/large slices. Restrictive weight licence. | [pdf](papers/2026/11_Jager_et_al._TabPFN_3.5_Technical_Report.pdf) |
 | 2026-11 | Xu et al. | Why Tabular Foundation Models Excel on Relational Data They Have Never Seen | Relational encoders plus frozen TFMs are competitive across six settings, leading the compared relational FMs on five; KumoRFM-2 leads RelBench v1 regression. Locality and expressivity arguments explain possible transfer without RDB pretraining; v2 adds full results and an agentic proof of concept. | [pdf](papers/2026/11_Xu_et_al._Why_Tabular_Foundation_Models_Excel_on_Relational_Data_They_Have_Never_Seen.pdf) |
 | 2026-11 | Klötergens et al. | Do Tabular Foundation Models Agree with Themselves? (v2; first released August) | Label-free marginalization and factorization consistency tests (factorization implies marginalization): every evaluated TFM (TabPFN v2/v3, TabICL v1/v2, TabDPT, TabFM) violates both on all 17 target pairs, independently of accuracy. v2 proves each violation lower-bounds the distance to the data-generating distribution; numbers unchanged. | [pdf](papers/2026/11_Klotergens_et_al._Do_Tabular_Foundation_Models_Agree_with_Themselves.pdf) |
 | 2026-11 | Hoo et al. | Weights & Caches: LLMs Can Program Tabular Foundation Models | An LLM constructs nanoTabPFN weights, repairs a signed-product failure in TabPFN-3.5 and steers frozen predictions through cache edits. | [pdf](papers/2026/11_Hoo_et_al._Weights_Caches_LLMs_Can_Program_Tabular_Foundation_Models.pdf) |
@@ -87,6 +100,14 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 | 2026-11 | Hog et al. | Towards Reliable Scaling Laws for Tabular Foundation Models | Across more than 6,000 training runs, increasing the maximum rows and features of synthetic tables helps scaling. A close fit on a few real datasets can still select a poor configuration for a new one. | [pdf](papers/2026/11_Hog_et_al._Towards_Reliable_Scaling_Laws_for_Tabular_Foundation_Models.pdf) |
 | 2026-11 | Zhang et al. | **LimiX-2** — A Contextual Mechanism Network Towards General Structured-Data Intelligence | Cell-level dual-axis model pretrained on target prediction plus masked-feature reconstruction (CCMM); the 406M model ranks 1st on TabArena (Elo 1,963), TALENT and BCCO with log-linear capacity scaling; feature attention estimates undirected skeletons (F1 0.80), not effects. | [pdf](papers/2026/11_Zhang_et_al._LimiX_2_A_Contextual_Mechanism_Network_Towards_General_Structured_Data_Intelligence.pdf) |
 | 2026-11 | Zhang et al. | TabPFN — One Model to Rule Them All? | Reads TabPFN v2 as approximate Bayesian inference for statisticians; tests specialist estimators on their published designs and checks predictive intervals on five real regression datasets. | [pdf](papers/2026/11_Zhang_et_al._TabPFN_One_Model_to_Rule_Them_All.pdf) |
+| 2026-11 | Gobbi et al. | InducedTFMs: A Family of Sub-Quadratic Tabular Foundation Models Using Induced Attention | Induced attention preserves cell representations while reducing the cost of long, narrow tables. | [pdf](papers/2026/11_Gobbi_et_al._InducedTFMs_A_Family_of_Sub_Quadratic_Tabular_Foundation_Models_Using_Induced_Attention.pdf) |
+| 2026-11 | Qiao et al. | RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning | RoFE rotates projected embeddings before scaling to preserve distances with few labels. | [pdf](papers/2026/11_Qiao_et_al._RoFE_Rotated_Frozen_Embeddings_for_Low_Data_Multimodal_Tabular_Learning.pdf) |
+| 2026-11 | Angebault et al. | Seldon TFM family: Seldon-Mini, Seldon and Seldon+ | Seldon separates the speed and accuracy of two downloadable models from a hosted classifier. | [pdf](papers/2026/11_Angebault_et_al._Seldon_TFM_family_Seldon_Mini_Seldon_and_Seldon+.pdf) |
+| 2026-11 | Xia et al. | Tabular Foundation Models for Weighted Regression and Classification | WeightedPFN lets observations contribute unequally to a prediction. | [pdf](papers/2026/11_Xia_et_al._Tabular_Foundation_Models_for_Weighted_Regression_and_Classification.pdf) |
+| 2026-11 | Luo et al. | Scaling Context Down for On-Device Tabular Foundation Models | A 128-row context saves time on a laptop, with substantial variation in accuracy loss. | [pdf](papers/2026/11_Luo_et_al._Scaling_Context_Down_for_On_Device_Tabular_Foundation_Models.pdf) |
+| 2026-11 | Hoo et al. | From Tables to Time — Extending TabPFN-v2 to Time Series Forecasting | Recasts forecasting as tabular regression on timestamp-derived features (index, calendar, seasonal) fed to frozen TabPFN-v2; strongest overall on 28 fev-bench covariate tasks and close behind TiRex, Toto and Moirai-2 on GIFT-Eval, at ~30× Chronos-Bolt's inference time. | [pdf](papers/2026/11_Hoo_et_al._From_Tables_to_Time_Extending_TabPFN_v2_to_Time_Series_Forecasting.pdf) |
+| 2026-11 | Arazi et al. | **MulTaBench**: Benchmarking Multimodal Tabular Learning with Text and Image | Benchmark of 40 text/image-tabular datasets curated so both modalities add signal and target-tuned (LoRA) encoders beat frozen embeddings; the gain generalises to new learners (significant on 37/40 when pooling all learners) and encoder sizes; 40 further candidates released. | [pdf](papers/2026/11_Arazi_et_al._MulTaBench_Benchmarking_Multimodal_Tabular_Learning_with_Text_and_Image.pdf) |
+| 2026-12 | Li | Robustness from the Prior: Regression in Context from Contaminated Tables | Training on corrupted synthetic outcomes improves robustness to errors in the context. | [pdf](papers/2026/12_Li_Robustness_from_the_Prior_Regression_in_Context_from_Contaminated_Tables.pdf) |
 
 ---
 
@@ -987,6 +1008,26 @@ measured up to 150K training rows, with 500K shown only as a memory demonstratio
 
 ---
 
+<a id="kumorfm-a-foundation"></a>
+
+## 2025-05 — Fey et al. — KumoRFM: A Foundation Model for In-Context Learning on Relational Data
+
+**Venue / provenance.** [Kumo technical report, May 2025](https://docs.nvidia.com/sdgm/research/concepts-models/kumorfm-paper). **PDF:** [open](papers/2025/05_Fey_et_al._KumoRFM_A_Foundation_Model_for_In_Context_Learning_on_Relational_Data.pdf).
+
+**Zotero citation key:** `2025.FEY.kumorfmfoundationmodelincontextlearningrelationaldata`
+
+**Where it fits.** [KumoRFM-2](#kumorfm-2-scaling) builds on this account of how to give a model examples when a row alone says very little.
+
+**What it contains.** To predict a customer’s next purchase, the model can follow links from the customer to earlier orders and their products. A relational graph transformer embeds these time-bounded neighbourhoods and uses labelled examples for the new task. The authors report 30 tasks on seven RelBench datasets, separating entity classification (AUROC) from regression (MAE).
+
+**Strengths.** The comparisons distinguish what the pretrained model can do in context from what it gains through fine-tuning.
+
+**Limitations.** A single-table comparison can change the information available to the learner. Fair comparisons require the same access to historical records.
+
+**Evidence locations.** RelBench dataset statistics and entity prediction tables, especially Tables 1–2.
+
+---
+
 <a id="fairpfn"></a>
 
 ## 2025-06 — Robertson et al. — FairPFN
@@ -1167,6 +1208,26 @@ hyperparameters.
 
 ---
 
+<a id="table-foundation-models"></a>
+
+## 2025-06 — Kim et al. — Table Foundation Models: on knowledge pre-training for tabular learning
+
+**Venue / provenance.** [arXiv 2505.14415v2](https://arxiv.org/abs/2505.14415v2), 2025-06-30 (filed preprint). Published in TMLR in August 2025. **PDF:** [open](papers/2025/06_Kim_et_al._Table_Foundation_Models_on_knowledge_pre_training_for_tabular_learning.pdf).
+
+**Zotero citation key:** `2025.KIM.tablefoundationmodelsknowledgepretrainingtabularlearning`
+
+**Where it fits.** [CARTE](#carte-pretraining-and) represents a row as a graph. TARTE uses that starting point to investigate the value of the knowledge supplied before fitting.
+
+**What it contains.** Names, strings and relationships carry information across tables whose columns need never coincide. Kim et al. vary the pretraining data and examine where fine-tuning a pretrained predictor, alone or combined with conventional learners, improves prediction. The gains depend on the target table and the information in its features.
+
+**Strengths.** The analysis relates variation in performance to dataset characteristics, giving readers a reason to inspect their strings before discarding them.
+
+**Limitations.** A combined predictor also benefits from its other learners. Its score alone cannot isolate the contribution of pretraining.
+
+**Evidence locations.** Tables 1–2 on success factors and pretraining corpora, followed by the predictive comparisons.
+
+---
+
 <a id="real-tabpfn"></a>
 
 ## 2025-07 — Garg et al. — Real-TabPFN
@@ -1235,11 +1296,31 @@ released.
 
 ---
 
+<a id="towards-benchmarking-foundation"></a>
+
+## 2025-07 — Mráz et al. — Towards Benchmarking Foundation Models for Tabular Data With Text
+
+**Venue / provenance.** [arXiv 2507.07829v1](https://arxiv.org/abs/2507.07829v1), 2025-07-10. **PDF:** [open](papers/2025/07_Mraz_et_al._Towards_Benchmarking_Foundation_Models_for_Tabular_Data_With_Text.pdf).
+
+**Zotero citation key:** `2025.MRAZ.benchmarkingfoundationmodelstabulardatatext`
+
+**Where it fits.** The benchmark gives the [TabPFN text adapter](#towards-pretraining-text) a test where reading the words might actually matter.
+
+**What it contains.** A product description may carry information about the target or simply identify a product. Mráz et al. curate tables with meaningful text and compare dropping those columns, treating the strings as categories and using their embeddings. Comparing each approach on the same table helps distinguish a benefit from seeing the field from a benefit from encoding its meaning.
+
+**Strengths.** Removing text supplies a baseline that a comparison between two language encoders would miss.
+
+**Limitations.** The selection deliberately favours potentially informative text. It cannot estimate how often ordinary string columns benefit from language models.
+
+**Evidence locations.** Tables 1–3, especially the with-text and without-text comparison.
+
+---
+
 <a id="mitra"></a>
 
 ## 2025-10 — Zhang et al. — Mitra: Mixed Synthetic Priors
 
-**Venue:** NeurIPS 2025 (stated on the filed PDF; Zotero lists the arXiv preprint) · **arXiv:** [2510.21204](https://arxiv.org/abs/2510.21204) (filed v1, 24 October 2025) · **PDF:**
+**Venue:** [NeurIPS 2025](https://proceedings.neurips.cc/paper_files/paper/2025/hash/177d68f4adef163b7b123b5c5adb3c60-Abstract-Conference.html), vol. 38, pp. 15795–15840 · [DOI 10.52202/085713-0535](https://doi.org/10.52202/085713-0535) · **arXiv:** [2510.21204](https://arxiv.org/abs/2510.21204) (filed v1, 24 October 2025) · **PDF:**
 [open](papers/2025/10_Zhang_et_al._Mitra_Mixed_Synthetic_Priors_for_Enhancing_Tabular_Foundation_Models.pdf)
 
 **Citation key:** `2025.ZHANG.mitramixedsyntheticpriorsenhancingtabularfoundationmodels`
@@ -1360,7 +1441,7 @@ hyperparameters and no GBDT comparison; no calibration analysis.
 
 ## 2025-11 — Robertson et al. — Do-PFN
 
-**Venue:** NeurIPS 2025 (stated on the filed PDF; Zotero lists the arXiv preprint) · **arXiv:** [2506.06039](https://arxiv.org/abs/2506.06039) (filed v3, 20 November 2025) · **PDF:**
+**Venue:** [NeurIPS 2025](https://proceedings.neurips.cc/paper_files/paper/2025/hash/ff997469ac66cf893c4183efeb22212a-Abstract-Conference.html), vol. 38, pp. 174811–174848 · [DOI 10.52202/085713-5814](https://doi.org/10.52202/085713-5814) · **arXiv:** [2506.06039](https://arxiv.org/abs/2506.06039) (filed v3, 20 November 2025) · **PDF:**
 [open](papers/2025/11_Robertson_et_al._Do_PFN_In_Context_Learning_for_Causal_Effect_Estimation.pdf)
 
 **Citation key:** `2025.ROBERTSON.dopfnincontextlearningcausaleffectestimation`
@@ -1982,72 +2063,6 @@ figures; critical-difference diagrams appear only in the appendix (Figs. 7–8).
 
 ---
 
-<a id="from-tables-to-time"></a>
-
-## 2026-01 — Hoo et al. — From Tables to Time
-
-**Provenance.** TMLR (journal version per Zotero) · arXiv
-[2501.02945v4](https://arxiv.org/abs/2501.02945v4) (filed version, 26 January 2026) · University
-of Freiburg / Prior Labs / ELLIS Tübingen · code:
-[PriorLabs/tabpfn-time-series](https://github.com/PriorLabs/tabpfn-time-series) · **PDF:**
-[open](papers/2026/01_Hoo_et_al._From_Tables_to_Time_Extending_TabPFN_v2_to_Time_Series_Forecasting.pdf)
-
-**Citation key:** `2026.HOO.tablestimeextendingtabpfnv2timeseriesforecasting`.
-
-**Where it fits.** The full version of the same authors' workshop paper, [Hoo 2024, *TabPFN
-Outperforms Specialized Time Series Forecasting Models*](#2024-12--hoo-et-al--tabpfn-outperforms-specialized-time-series-forecasting-models).
-It recasts forecasting as *tabular regression* and uses the **unmodified** pretrained TabPFN-v2
-([Hollmann 2025, *Accurate predictions on small data with a tabular foundation
-model*](#tabpfn-v2-nature)) as the forecaster, released as **TabPFN-TS**. It is the main evidence
-in this collection that a synthetic tabular prior transfers to another modality without
-modality-specific pretraining.
-
-**What it contains.** Each time step of a series becomes one table row (§3.1, Fig. 3.1). The
-features are all derived from the timestamp, so they are known for the forecast horizon:
-
-* a **running index** (time progression);
-* **calendar features**: sin/cos encodings of eight cyclic components (second of minute up to
-  month of year) plus the calendar year;
-* **automatic seasonal features**: the top-*k* periods found by an FFT of the linearly detrended,
-  Hann-windowed, zero-padded series (Algorithm 1), encoded as sin/cos pairs;
-* optional **known-in-advance covariates** (e.g. holidays, control inputs).
-
-Lagged and rolling features are deliberately excluded, since they would require recursive
-multi-step prediction. The historical rows form the context and the horizon rows the query set;
-TabPFN-v2's binned predictive distribution gives the mean, median and arbitrary quantiles
-(§3.2). Each series needs its own forward pass; there is no fine-tuning.
-
-**Key results.**
-
-* **Covariate-informed forecasting (fev-bench, §4.2, Fig. 4.2).** On the 28 tasks with
-  covariates known over both history and horizon (30 eligible; two excluded for exceeding the
-  6-hour limit), TabPFN-TS (11M parameters) has the strongest overall MASE and WQL against
-  TiRex, Chronos-Bolt, Toto-1.0, Moirai-2.0 and Sundial.
-* **Univariate forecasting (GIFT-Eval, 97 tasks, §4.1, Fig. 4.1).** It ranks closely behind
-  TiRex, Toto-1.0 and Moirai-2 and on par with TimesFM-2.0 and Chronos-Bolt, models the authors
-  describe as over two orders of magnitude larger.
-* **Backbone swap (§5.4, Fig. 5.5).** TabDPT as backbone (point forecasts only, 78 of 97 tasks)
-  gives usable forecasts at roughly Chronos-Bolt-Tiny level, well below TabPFN-TS; see [Ma 2026,
-  *TabDPT*](#tabdpt).
-* **Featurisation ablation (§5.5, Fig. 5.6, 81 smallest tasks).** Index, calendar and automatic
-  seasonal features are complementary; index-only or seasonal-only is much worse.
-* **Cost (§6.2, Fig. 6.1).** About 30× the single-GPU-equivalent inference time of
-  Chronos-Bolt-Base and TimesFM-2.0.
-
-**Strengths.** A simple, fully specified construction with public code; tested on two
-standard benchmarks against current TSFMs; quantile forecasts come for free; the qualitative
-analyses (§5.1–5.3) and the backbone swap explain *why* it works rather than only reporting a
-rank.
-
-**Limitations.** Author-stated (§6): trends cannot be extrapolated beyond the range of observed
-targets, a structural consequence of the interpolation-oriented pretraining objective, and
-inference is ~30× slower because of one forward pass per series and quadratic attention.
-Reviewer reading: the univariate result is "competitive", not a win; fev-bench admits only tasks
-whose covariates are known over the horizon, which is the setting the tabular formulation is
-built for, and drops two tasks that timed out.
-
----
-
 <a id="klein-grounding"></a>
 
 ## 2026-01 — Klein and Hoffart — Position: Foundation Models for Tabular Data within Systemic Contexts Need Grounding
@@ -2265,7 +2280,7 @@ used commercially or in production, including for internal commercial decisions 
 
 ## 2026-02 — Ma et al. — Foundation Models for Causal Inference via Prior-Data Fitted Networks
 
-**Provenance.** ICLR 2026 (conference paper) · arXiv
+**Provenance.** [ICLR 2026](https://openreview.net/forum?id=d2L1ndOKjq) · arXiv
 [2506.10914v3](https://arxiv.org/abs/2506.10914v3) (filed version, 24 February 2026) · LMU
 Munich & MCML · code: [CausalFM](https://github.com/yccm/CausalFM) and the
 [CausalFM Toolkit](https://github.com/yccm/CausalFM-toolkit) · **PDF:**
@@ -2904,12 +2919,71 @@ same ranking on A100/B200, with causal masks, or for staged architectures.
 
 ---
 
+<a id="modular-multimodal-classification"></a>
+
+## 2026-05 — Bergström et al. — Modular Multimodal Classification Without Fine-Tuning: A Simple Compositional Approach
+
+**Venue / provenance.** [arXiv 2605.20674v1](https://arxiv.org/abs/2605.20674v1), 2026-05-20. **PDF:** [open](papers/2026/05_Bergstrom_et_al._Modular_Multimodal_Classification_Without_Fine_Tuning_A_Simple_Compositional_Approach.pdf).
+
+**Zotero citation key:** `2026.BERGSTROM.modularmultimodalclassificationfinetuningsimplecompositionalapproach`
+
+**Where it fits.** [RoFE](#rofe-rotated-frozen) revisits what happens between these two components when labelled rows are scarce.
+
+**What it contains.** CoMET turns images and text into numeric features for a tabular model. The paper compares pooling strategies, including learned PALPooling, and uses a hierarchy to break large label spaces into smaller classification problems. Its scalability experiments reach more than half a million examples and 2,000 classes.
+
+**Strengths.** Separating the encoder, pooling rule and classifier makes it possible to improve one component while keeping the others fixed.
+
+**Limitations.** The hierarchy changes the task seen by each classifier. Its total dataset size is a poor proxy for a single forward pass. Learned pooling also has a training cost.
+
+**Evidence locations.** Tables 1–3 and the hierarchical classification experiments.
+
+---
+
+<a id="multimodalpfn-extending-prior"></a>
+
+## 2026-06 — Kim et al. — MultiModalPFN: Extending Prior-Data Fitted Networks for Multimodal Tabular Learning
+
+**Venue / provenance.** [CVPR, June 2026](https://openaccess.thecvf.com/content/CVPR2026/html/Kim_MultiModalPFN_Extending_Prior-Data_Fitted_Networks_for_Multimodal_Tabular_Learning_CVPR_2026_paper.html). **PDF:** [open](papers/2026/06_Kim_et_al._MultiModalPFN_Extending_Prior_Data_Fitted_Networks_for_Multimodal_Tabular_Learning.pdf).
+
+**Zotero citation key:** `2026.KIM.multimodalpfnextendingpriordatafittednetworksmultimodaltabularlearning`
+
+**Where it fits.** Where [CoMET](#modular-multimodal-classification) supplies ready-made features, MultiModalPFN learns the interaction between modalities.
+
+**What it contains.** Kim et al. use a gated module and cross-attention to retain a compact set of tokens from the additional modality. This limits the influence of a long image or text sequence on a short row. Across four tasks in each comparison the model averages rank 1.50 for tables with images and 2.25 for tables with text.
+
+**Strengths.** The ablations relate token count to representation quality and let readers see where a smaller representation still works.
+
+**Limitations.** The ranks depend on the competing methods and hide the size of the gaps. A text specialist can still win on an individual table.
+
+**Evidence locations.** Tables 2–4 on predictive results and token counts.
+
+---
+
+<a id="towards-pretraining-text"></a>
+
+## 2026-06 — Tajjar et al. — Towards Pretraining Text Encoders for TabPFN
+
+**Venue / provenance.** [arXiv 2606.04876v1](https://arxiv.org/abs/2606.04876v1), 2026-06-03 ([2nd ICML Workshop on Foundation Models for Structured Data](https://openreview.net/forum?id=dA8IZj8R46)). **PDF:** [open](papers/2026/06_Tajjar_et_al._Towards_Pretraining_Text_Encoders_for_TabPFN.pdf).
+
+**Zotero citation key:** `2026.TAJJAR.pretrainingtextencoderstabpfn`
+
+**Where it fits.** [TextTabBench](#towards-benchmarking-foundation) supplies a common test for a learned connection between two frozen models.
+
+**What it contains.** Tajjar et al. map text representations into TabPFN early enough for its layers to combine them with table features. On 13 datasets the adapter lowers the normalized regression error from 38.9 with 30 principal components to 23.3. On the normalized classification scale the corresponding AUC scores are 86.4 for PCA and 84.5 for the adapter.
+
+**Strengths.** Keeping both large models fixed narrows the comparison to how the text enters the predictor.
+
+**Limitations.** The aggregate scores are normalized within the benchmark. A difference of 1.9 on that scale is not a raw AUROC difference.
+
+**Evidence locations.** Workshop paper, Tables 1–3 on aggregate results, ablations and individual tasks.
+
+---
+
 <a id="memory-efficient-tfms"></a>
 
 ## 2026-07 — Luo et al. — Memory Efficient Tabular Foundation Models
 
-**Provenance.** Workshop paper, 2nd Foundation Models for Structured Data (FMSD) Workshop at
-ICML 2026 · arXiv [2607.27546v1](https://arxiv.org/abs/2607.27546v1) (filed version, 30 July
+**Provenance.** [2nd ICML Workshop on Foundation Models for Structured Data, 2026](https://openreview.net/forum?id=1Ov4RAWuW4) · arXiv [2607.27546v1](https://arxiv.org/abs/2607.27546v1) (filed version, 30 July
 2026) · Commonwealth Bank of Australia and Australian Institute for Machine Learning (University
 of Adelaide) · no code release found in the paper · **PDF:**
 [open](papers/2026/07_Luo_et_al._Memory_Efficient_Tabular_Foundation_Models.pdf)
@@ -3159,7 +3233,7 @@ Models*](#shaheen-retrieval).
 
 ## 2026-09 — Qu et al. — TabICLv2
 
-**Provenance.** ICML 2026 (PMLR 306), first posted 11 February 2026 · arXiv
+**Provenance.** [ICML 2026, PMLR 306, pp. 102477–102555](https://proceedings.mlr.press/v306/qu26a.html), first posted 11 February 2026 · arXiv
 [2602.11139v2](https://arxiv.org/abs/2602.11139v2) (filed version, 16 September 2026) · Inria
 SODA team with Probabl · fully open: inference, pretraining and prior code at
 [soda-inria/tabicl](https://github.com/soda-inria/tabicl), plus a minimal educational
@@ -3741,77 +3815,6 @@ preprocessing best practices for non-IID and text data remain open. Reviewer rea
 temporal and grouped sub-benchmarks are small (21 and 18 datasets), sub-benchmarks overlap (a
 large dataset may also be temporal), and imputing TabPFN-2.6/TabDPT beyond 100k rows with a
 random forest affects the large-data comparison.
-
----
-
-<a id="multabench-benchmarking-multimodal"></a>
-
-## 2026-10 — Arazi et al. — MulTaBench: Benchmarking Multimodal Tabular Learning with Text and Image
-
-**Provenance.** NeurIPS 2026, Evaluations and Datasets track (stated on the filed PDF; Zotero
-records the arXiv preprint) · arXiv [2605.10616v3](https://arxiv.org/abs/2605.10616v3) (filed version, 2026-10-30) · Technion with Prior Labs, NVIDIA, Inria SODA, Freiburg, Probabl
-and ELLIS Tübingen · code on [GitHub](https://github.com/alanarazi7/MulTaBench), datasets on
-Kaggle · **PDF:**
-[open](papers/2026/10_Arazi_et_al._MulTaBench_Benchmarking_Multimodal_Tabular_Learning_with_Text_and_Image.pdf)
-
-**Citation key:** `2026.ARAZI.multabenchbenchmarkingmultimodaltabularlearningtextimage`.
-
-**Where it fits.** An evaluation paper in the mirrored collection, not a new TFM. It turns the
-representation argument of [Arazi 2025, *TabSTAR: A Tabular Foundation Model for Tabular Data
-with Text Fields*](#2025-12--arazi-et-al--tabstar) into a benchmark for both text and images,
-and asks where the frozen embeddings that [Spinaci 2025, *ConTextTab: A Semantics-Aware Tabular
-In-Context Learner*](#2025-12--spinaci-et-al--contexttab) relies on lose target-relevant
-information. Like [Purucker 2026, *Beyond IID*](#beyond-iid), it qualifies what a benchmark win
-implies, here through modality and representation rather than split design. [Lefebvre 2026,
-*TILE*](#tile-bridging-llms) answers the same gap from the opposite side, with a frozen,
-label-free LLM interface.
-
-**What it contains.** A curation pipeline and the benchmark it produces (§3–4, Appendix A):
-
-* **Four conditions per dataset**: structured-only, unstructured-only, joint frozen, and joint
-  **target-aware representations (TAR)**. Embeddings come from e5-small-v2 (text) and
-  DINOv3-small (images), reduced to 30 PCA components. TAR fine-tunes the encoder's top three
-  layers with LoRA on the target, on the training split only (90/10 checkpoint selection),
-  **without the structured features**, as a preprocessing step shared by all learners.
-  Regression targets are binned into 20 equal-frequency classes for this step.
-* **Acceptance rule**: a dataset enters if, for at least three of five curation learners
-  (LightGBM, CatBoost, TabM, TabPFNv2, TabPFN-2.5), joint frozen beats both unimodal conditions
-  (**Joint Signal**) *and* TAR beats joint frozen (**Task-awareness**), each by at least 0.001
-  in rounded mean AUC/R². Five seeds, training capped at 10,000 rows, default hyperparameters.
-* **Benchmark**: **40 datasets, 20 text-tabular and 20 image-tabular**, 400–114,000 rows and
-  1–245 structured features, plus **40 further candidates** that pass Joint Signal only (80
-  released in total). Of 56 existing text-tabular datasets, about 41% pass both criteria; of 16
-  existing image-tabular datasets, 5 do, so most image tasks were newly collected from Kaggle.
-
-**Key results.**
-
-* **TAR generalises beyond the curation panel (§5, Fig. 4).** XGBoost, RandomForest, RealMLP,
-  TabDPT and TabICLv2 also gain from TAR; GBDTs gain most. A paired, Benjamini–Hochberg-corrected
-  test finds significant TAR gains on **37/40 datasets** (Appendix G.1), but it pools all
-  learners with both conditions, *including* the five curation models.
-* **Not an artefact of size or compression.** TAR-small beats frozen-large encoders (Fig. 5);
-  the gain holds at 15, 30 and 60 PCA components and without PCA in a reduced run (Fig. 6,
-  Appendix G.5). Re-curating with other 5-learner panels leaves the accepted set largely
-  unchanged (Appendix G.6).
-* **ConTextTab**, state of the art on CARTE, scores below every TAR variant on the text subset
-  and is significantly outperformed by AutoGluon-Multimodal and TabSTAR.
-* **Trimodality is rare**: of nine image-tabular datasets that also contain text, only two pass
-  the strict trimodal criterion (PetFinder: TAR on both modalities gives the best AUC for every
-  learner, Table 2).
-
-**Strengths.** Makes complementary modality signal and representation adaptation separately
-testable, with unimodal controls, extra learners, encoder-size and dimension checks, and
-sensitivity analyses for the learner panel and thresholds. The authors state the selection
-bias openly (§7) and release the broader candidate set so methods can also be checked where
-frozen embeddings suffice. Attention maps (Fig. 7) show what TAR changes in the image encoder.
-
-**Limitations.** Selection deliberately keeps tasks where this TAR recipe helps (author-stated),
-so neither the model ranking nor the prevalence of TAR gains estimates general multimodal
-performance, and the curation models cannot be ranked fairly. No per-dataset tuning of
-learners or TAR; fine-tuning cost can dominate (Appendix G.3). TAR must be redone inside each
-evaluation fold, since a globally target-tuned embedding cache would leak labels. Adaptation is
-supervised and ignores the structured features, so the results motivate, but do not
-demonstrate, a jointly conditioned or ICL-only multimodal TFM; none is proposed.
 
 ---
 
@@ -4640,15 +4643,32 @@ the winning prior is the authors' own (Lexsi Labs), so independent replication m
 
 ---
 
+<a id="estimating-uncoded-crash"></a>
+
+## 2026-10 — Rafe and Das — Estimating uncoded crash factors with tabular foundation and system one models: Kumo Tabular and Jev
+
+**Venue / provenance.** [arXiv 2610.10321v1](https://arxiv.org/abs/2610.10321v1), 2026-10-07. **PDF:** [open](papers/2026/10_Rafe_and_Das_Estimating_uncoded_crash_factors_with_tabular_foundation_and_system_one_models_Kumo_Tabular_and_Jev.pdf).
+
+**Zotero citation key:** `2026.RAFE.estimatinguncodedcrashfactorstabularfoundationsystemonemodelskumotabularjev`
+
+**Where it fits.** The application gives [Kumo Tabular](#nvidia-kumo-tabular) a different objective from benchmark prediction. The quantity of interest is a population total.
+
+**What it contains.** Rafe and Das use the coded fields for 5,601,890 Texas crashes in 2017–2025. Kumo Tabular covers that population. Jev reads narratives in probability samples, and human review helps correct the estimates. The authors estimate that narratives document phone use in 15,074 injury crashes, compared with 7,340 in the coded fields.
+
+**Strengths.** The sampling design makes the cost of further human reading part of the analysis.
+
+**Limitations.** A factor can go unmentioned in both records. The difference measures documentation and cannot establish the causal contribution of phone use.
+
+**Evidence locations.** Sampling phases in Table 2, factor totals and the validation of priority rereading.
+
+---
+
 <a id="tabpfn-3"></a>
 
 ## 2026-11 — Grinsztajn et al. — TabPFN-3 (Technical Report)
 
 **Provenance.** Vendor technical report (Prior Labs Team), arXiv preprint · arXiv
-[2605.13986v3](https://arxiv.org/abs/2605.13986v3) (filed version, 3 November 2026; report dated
-12 May 2026; v2 28 May 2026). Against v2, v3 changes only typesetting, the LUMI funding
-acknowledgement and the Koshil et al. reference [33] (now the 2025 TRL workshop paper); methods,
-tables and numbers are unchanged · Prior Labs · open weights under the TABPFN-3.0 License v1.0 (research and
+[2605.13986v4](https://arxiv.org/abs/2605.13986v4) (filed 26 November 2026). The fourth version updates the acknowledgements. · Prior Labs · open weights under the TABPFN-3.0 License v1.0 (research and
 internal evaluation only; no commercial or production use); TabPFN-3-Plus and its Thinking mode
 only via API/enterprise licence · **PDF:**
 [open](papers/2026/11_Grinsztajn_et_al._TabPFN_3_Technical_Report.pdf)
@@ -4748,9 +4768,7 @@ commercial and production use, including using outputs for internal commercial d
 ## 2026-11 — Jäger et al. — TabPFN-3.5: Technical Report
 
 **Provenance.** Technical report (Prior Labs Team, contributors in Appendix A), arXiv preprint ·
-arXiv [2609.17895v3](https://arxiv.org/abs/2609.17895v3) (filed version, 3 November 2026;
-report dated 14 September 2026; v2 22 September 2026). Against v2, v3 changes only typesetting
-and the LUMI funding acknowledgement; methods, tables and numbers are unchanged · Prior Labs · code ([`tabpfn`](https://github.com/PriorLabs/TabPFN),
+arXiv [2609.17895v4](https://arxiv.org/abs/2609.17895v4) (filed 26 November 2026). The fourth version updates the acknowledgements. · Prior Labs · code ([`tabpfn`](https://github.com/PriorLabs/TabPFN),
 client SDK) under Apache 2.0; TabPFN-3.5 and -Fast weights downloadable under the restrictive
 TABPFN-3.5 License v1.0; -Plus and -Thinking API/enterprise only ·
 **PDF:** [open](papers/2026/11_Jager_et_al._TabPFN_3.5_Technical_Report.pdf)
@@ -4834,7 +4852,7 @@ outputs feeding internal commercial decisions (§4). A vendor report, not peer r
 
 ## 2026-11 — Xu et al. — Why Tabular Foundation Models Excel on Relational Data They Have Never Seen
 
-**Venue / provenance.** arXiv preprint [2611.02936v2](https://arxiv.org/abs/2611.02936v2), filed version 3 November 2026 (v1 2 November 2026); University of Hong Kong and Shanghai X-Lab. No peer-reviewed venue confirmed. v2 leaves the main text unchanged apart from typesetting and resolved appendix pointers (v1's "Proposition ??" is Proposition A.3), and adds the appendix v1 referred to but omitted: the continuum and ensembling analysis (A), encoder label usage (B), ICL sampling (C), LLM-agent leakage (D), setup and full results behind Figures 1–3 (E–G), a real-world agentic experiment (H) and proofs (I). **PDF:** [open](papers/2026/11_Xu_et_al._Why_Tabular_Foundation_Models_Excel_on_Relational_Data_They_Have_Never_Seen.pdf); [generated text](papers/text/2026/11_Xu_et_al._Why_Tabular_Foundation_Models_Excel_on_Relational_Data_They_Have_Never_Seen.txt).
+**Venue / provenance.** arXiv preprint [2611.02936v3](https://arxiv.org/abs/2611.02936v3), filed 20 November 2026. **PDF:****PDF:** [open](papers/2026/11_Xu_et_al._Why_Tabular_Foundation_Models_Excel_on_Relational_Data_They_Have_Never_Seen.pdf); [generated text](papers/text/2026/11_Xu_et_al._Why_Tabular_Foundation_Models_Excel_on_Relational_Data_They_Have_Never_Seen.txt).
 
 **Citation key:** `2026.XU.whytabularfoundationmodelsexcelrelationaldatatheyhaveneverseen`.
 
@@ -4843,6 +4861,8 @@ outputs feeding internal commercial decisions (§4). A vendor report, not peer r
 **What it contains.** A comparison across six benchmark settings (SALT, RelBench v2 classification/regression, 4DBInfer, and RelBench v1/RelArena-α classification/regression) combines parameter-free relational encoders with frozen single-table TFMs. A construction induces relational schemas from ordinary temporal tables, testing whether extra relations distract the predictor. The theoretical sections study locality under an expanding-database generative process, feature-preserving aggregation, expressivity and integration with agentic systems (§§3–7).
 
 **Key results.** Figure 1's caption places a TFM-based method first among the compared relational foundation models on every benchmark; this is a normalized average-rank comparison, not a common pooled accuracy score. The full tables added in v2 (App. E.4) support it on five of the six settings, e.g. RDBLearn 80.64 average AUROC on RelBench v2 classification (KumoRFM-2 79.78) and 0.88 average MRR on SALT (KumoRFM-2 0.82), and TabPFN-Rel 76.70 on RelBench v1 classification (KumoRFM-2 75.74 as originally reported). On RelBench v1 regression, however, KumoRFM-2's original results have the better geometric-mean MAE (0.986 vs 1.051 TabPFN-Rel, 1.058 TabPFN-Rel-OSS, 1.066 RDBLearn) and rank, also in Figure 1(f). On RDBs induced from single temporal tables (Figure 2, App. F Table 6), RDBLearn with TabPFN-v3 trails single-table TabPFN-v3 on classification (0.805 vs 0.836 average ROC-AUC) and slightly exceeds it on regression (R² 0.556 vs 0.543). Both clearly beat RT-J, and KumoRFM-2 runs out of memory on four tasks. In a single-pass proof of concept (App. H), agent-generated SQL features lift RDBLearn on TabPFN-v3.5 from 0.760 to 0.784 average AUROC on 12 RelBench v1 tasks, on par with the fully supervised RelAgent (GPT-5.2), 0.784. Two leaking features were removed after a trace check. Proposition 5.2 gives a necessary locality condition under the stated distributional and encoder-sufficiency assumptions; the discussion argues why uniform context sampling and parameter-free encoders may align with single-table pretraining. This is not a finite-sample guarantee for an arbitrary deployed TFM.
+
+The revised sampling analysis compares how many distinct task labels each context actually exposes. Uniform sampling can improve accuracy over random walks even with a smaller label budget. Some comparison values are read from a published plot, so the precise differences are approximate (Appendix C, Table 2).
 
 **Strengths.** Makes relational flattening a serious baseline and expands evaluation beyond RelBench v1. It connects empirical observations with an explicit generative setup rather than relying only on a leaderboard claim. Time-aware neighborhood sampling is stated explicitly.
 
@@ -5096,5 +5116,222 @@ calibration evaluation.
 **Limitations.** These case studies concern one checkpoint and particular data-generating processes. A dense linear signal with many small coefficients is a counterexample to broad claims about adaptivity. The real-data calibration study uses five regression datasets and one comparator. Under confounding, a good outcome predictor alone does not establish a valid treatment-effect estimate.
 
 **Evidence locations.** Sections 3–5, Figures 1–7, Tables 2–5 and Appendix D (Figure 19 and Table 11). [Authors’ reproduction code](https://github.com/qinglong-tian/tabpfn_study).
+
+---
+
+<a id="inducedtfms-a-family"></a>
+
+## 2026-11 — Gobbi et al. — InducedTFMs: A Family of Sub-Quadratic Tabular Foundation Models Using Induced Attention
+
+**Venue / provenance.** [arXiv 2611.32504v1](https://arxiv.org/abs/2611.32504v1), 2026-11-24. **PDF:** [open](papers/2026/11_Gobbi_et_al._InducedTFMs_A_Family_of_Sub_Quadratic_Tabular_Foundation_Models_Using_Induced_Attention.pdf).
+
+**Zotero citation key:** `2026.GOBBI.inducedtfmsfamilysubquadratictabularfoundationmodelsusinginducedattention`
+
+**Where it fits.** [TabICLv2](#tabiclv2) compresses a row before comparing rows. InducedTFMs keep cells available to later layers.
+
+**What it contains.** A fixed bank of learned attention queries mediates interactions along both axes. Gobbi et al. compare architectures under a common pretraining budget, evaluate 38 TabArena classification datasets and then vary table size. On narrow tables the authors report a speedup over TabICLv2 reaching 30× at 640,000 rows.
+
+**Strengths.** Sweeping width as well as row count explains why a method that scales well down a column can still be slow across a row.
+
+**Limitations.** Wide tables can favour row compression. The largest timing ratio should stay attached to the table shape and implementation that produced it.
+
+**Evidence locations.** Tables 1–3 and the inference scaling experiments.
+
+---
+
+<a id="rofe-rotated-frozen"></a>
+
+## 2026-11 — Qiao et al. — RoFE: Rotated Frozen Embeddings for Low-Data Multimodal Tabular Learning
+
+**Venue / provenance.** [arXiv 2611.31049v1](https://arxiv.org/abs/2611.31049v1), 2026-11-23. **PDF:** [open](papers/2026/11_Qiao_et_al._RoFE_Rotated_Frozen_Embeddings_for_Low_Data_Multimodal_Tabular_Learning.pdf).
+
+**Zotero citation key:** `2026.QIAO.roferotatedfrozenembeddingslowdatamultimodaltabularlearning`
+
+**Where it fits.** The paper diagnoses a failure of frozen features in pipelines such as [CoMET](#modular-multimodal-classification).
+
+**What it contains.** With few samples and many embedding coordinates, retaining and standardizing all nonzero principal components can make every pair of training examples equally distant. Qiao et al. rotate the projected features before coordinate-wise scaling. They evaluate the change on image and text tasks, including tasks drawn from MulTaBench and MultiModalPFN.
+
+**Strengths.** A precise geometric failure suggests a cheap diagnostic. Inspect the distribution of pairwise distances before paying for another encoder.
+
+**Limitations.** The exact collapse depends on rank and normalization. Truncating the projection or changing the scaling rule also changes the comparison.
+
+**Evidence locations.** Simplex argument and Tables 1–2 on frozen-feature comparisons.
+
+---
+
+<a id="seldon-tfm-family"></a>
+
+## 2026-11 — Angebault et al. — Seldon TFM family: Seldon-Mini, Seldon and Seldon+
+
+**Venue / provenance.** [arXiv 2611.32257v1](https://arxiv.org/abs/2611.32257v1), 2026-11-24. **PDF:** [open](papers/2026/11_Angebault_et_al._Seldon_TFM_family_Seldon_Mini_Seldon_and_Seldon+.pdf).
+
+**Zotero citation key:** `2026.ANGEBAULT.seldontfmfamilyseldonminiseldonseldon`
+
+**Where it fits.** The report extends the cost comparisons around [TabPFN-3.5](#tabpfn-3-5) with two smaller, synthetically pretrained checkpoints.
+
+**What it contains.** Seldon-Mini (27M parameters) and Seldon (213M) support regression and classification. In the authors’ TabArena runs each lies on the frontier of Elo versus inference time. The hosted Seldon+ classifier leads the authors’ 124-dataset TabBench comparison, including the variant with missing values.
+
+**Strengths.** Reporting separate checkpoints lets a reader choose a feasible model before comparing accuracy.
+
+**Limitations.** The hosted result cannot be attributed to the downloadable checkpoints. The report’s benchmark pool, timing setup and missingness mechanism matter.
+
+**Evidence locations.** Tables 1–2, TabArena timing plots and TabBench dataset list.
+
+---
+
+<a id="tabular-foundation-models"></a>
+
+## 2026-11 — Xia et al. — Tabular Foundation Models for Weighted Regression and Classification
+
+**Venue / provenance.** [arXiv 2611.29789v1](https://arxiv.org/abs/2611.29789v1), 2026-11-22. **PDF:** [open](papers/2026/11_Xia_et_al._Tabular_Foundation_Models_for_Weighted_Regression_and_Classification.pdf).
+
+**Zotero citation key:** `2026.XIA.tabularfoundationmodelsweightedregressionclassification`
+
+**Where it fits.** An extension of [TabPFN-3.5](#tabpfn-3-5) addresses a problem that arises even when every recorded outcome is accurate. Some cases are less likely to be observed.
+
+**What it contains.** Xia et al. incorporate weights into attention and normalize the training loss. On TALENT, when observation depends on both features and outcome, mean scaled RMSE falls from 0.583 for TabPFN-3.5 to 0.547. Under completely random missingness the respective errors are 0.448 and 0.458.
+
+**Strengths.** Varying the observation process reveals when paying attention to weights earns back the variance it can introduce.
+
+**Limitations.** The method needs useful weights. Theoretical guarantees under the paper’s assumptions cannot make an unidentified observation process known.
+
+**Evidence locations.** Tables 1–3 on missingness, treatment selection and ablations.
+
+---
+
+<a id="scaling-context-down"></a>
+
+## 2026-11 — Luo et al. — Scaling Context Down for On-Device Tabular Foundation Models
+
+**Venue / provenance.** [arXiv 2611.36830v1](https://arxiv.org/abs/2611.36830v1), 2026-11-27. **PDF:** [open](papers/2026/11_Luo_et_al._Scaling_Context_Down_for_On_Device_Tabular_Foundation_Models.pdf).
+
+**Zotero citation key:** `2026.LUO.scalingcontextondevicetabularfoundationmodels`
+
+**Where it fits.** [InducedTFMs](#inducedtfms-a-family) change attention to accommodate more rows. Luo et al. ask how many rows a deployed model can afford to leave out.
+
+**What it contains.** Across TabPFN v2.6, TabPFN v3 and TabICL v2 on 32 classification tasks, 58 of 96 model–task pairs stay within five AUC percentage points of full context at 128 labels. For completed TabICL v2 comparisons on a MacBook Air M2, median time and peak memory are 14.4% and 32.1% of their full-context values.
+
+**Strengths.** The authors keep failed full-context runs visible and report memory separately from elapsed time.
+
+**Limitations.** Five points can matter to an application. The resource ratios describe completed pairs on one device and exclude the hardest failures.
+
+**Evidence locations.** Tables 1–3 on resource ratios, task coverage and the distribution of AUC changes.
+
+---
+
+<a id="from-tables-to-time"></a>
+
+## 2026-11 — Hoo et al. — From Tables to Time
+
+**Provenance.** Transactions on Machine Learning Research, June 2026 · arXiv
+[2501.02945v5](https://arxiv.org/abs/2501.02945v5) (filed version, 23 November 2026) · University
+of Freiburg / Prior Labs / ELLIS Tübingen · code:
+[PriorLabs/tabpfn-time-series](https://github.com/PriorLabs/tabpfn-time-series) · **PDF:**
+[open](papers/2026/11_Hoo_et_al._From_Tables_to_Time_Extending_TabPFN_v2_to_Time_Series_Forecasting.pdf)
+
+**Citation key:** `2026.HOO.tablestimeextendingtabpfnv2timeseriesforecasting`.
+
+**Where it fits.** Hoo et al. turn a forecasting horizon into a table of unlabelled rows. Their [earlier study](#tabpfn-ts-2024) motivated this construction. The journal paper asks which parts of it transfer when future covariates are available and which depend on the tabular backbone.
+
+**What it contains.** TabPFN-TS uses the frozen 11M-parameter [TabPFNv2](#tabpfn-v2-nature). Historical rows pair time features with observed values. Future rows supply timestamps and any covariates known at prediction time. A distribution for each future value supplies both point and quantile forecasts. The authors compare univariate forecasts on GIFT-Eval and covariate-informed forecasts on a subset of fev-bench. They also vary the features and backbone.
+
+**Key results.** TabPFN-TS trails the leading specialist models on the univariate comparison but competes with much larger models. Its strongest results come on the covariate-informed tasks. The distinction matters because a future calendar flag can be known in advance, whereas the realised value of a future sensor reading usually cannot.
+
+**Strengths.** The ablations distinguish what the feature engineering contributes from what the pretrained estimator supplies. The paper reports accuracy for both point forecasts and quantiles.
+
+**Limitations.** The covariate comparison covers selected tasks. The individual predictive distributions do not describe the dependence of forecast errors across a whole future path.
+
+**Evidence locations.** Main benchmark and feature ablations, GIFT-Eval Tables 1–3 and the fev-bench task inventory in Table 4.
+
+---
+
+<a id="multabench-benchmarking-multimodal"></a>
+
+## 2026-11 — Arazi et al. — MulTaBench: Benchmarking Multimodal Tabular Learning with Text and Image
+
+**Provenance.** NeurIPS 2026, Evaluations and Datasets track (stated on the filed PDF; Zotero
+records the arXiv preprint) · arXiv [2605.10616v4](https://arxiv.org/abs/2605.10616v4) (filed version, 2026-11-25) · Technion with Prior Labs, NVIDIA, Inria SODA, Freiburg, Probabl
+and ELLIS Tübingen · code on [GitHub](https://github.com/alanarazi7/MulTaBench), datasets on
+Kaggle · **PDF:**
+[open](papers/2026/11_Arazi_et_al._MulTaBench_Benchmarking_Multimodal_Tabular_Learning_with_Text_and_Image.pdf)
+
+**Citation key:** `2026.ARAZI.multabenchbenchmarkingmultimodaltabularlearningtextimage`.
+
+**Where it fits.** An evaluation paper in the mirrored collection, not a new TFM. It turns the
+representation argument of [Arazi 2025, *TabSTAR: A Tabular Foundation Model for Tabular Data
+with Text Fields*](#2025-12--arazi-et-al--tabstar) into a benchmark for both text and images,
+and asks where the frozen embeddings that [Spinaci 2025, *ConTextTab: A Semantics-Aware Tabular
+In-Context Learner*](#2025-12--spinaci-et-al--contexttab) relies on lose target-relevant
+information. Like [Purucker 2026, *Beyond IID*](#beyond-iid), it qualifies what a benchmark win
+implies, here through modality and representation rather than split design. [Lefebvre 2026,
+*TILE*](#tile-bridging-llms) answers the same gap from the opposite side, with a frozen,
+label-free LLM interface.
+
+**What it contains.** A curation pipeline and the benchmark it produces (§3–4, Appendix A):
+
+* **Four conditions per dataset**: structured-only, unstructured-only, joint frozen, and joint
+  **target-aware representations (TAR)**. Embeddings come from e5-small-v2 (text) and
+  DINOv3-small (images), reduced to 30 PCA components. TAR fine-tunes the encoder's top three
+  layers with LoRA on the target, on the training split only (90/10 checkpoint selection),
+  **without the structured features**, as a preprocessing step shared by all learners.
+  Regression targets are binned into 20 equal-frequency classes for this step.
+* **Acceptance rule**: a dataset enters if, for at least three of five curation learners
+  (LightGBM, CatBoost, TabM, TabPFNv2, TabPFN-2.5), joint frozen beats both unimodal conditions
+  (**Joint Signal**) *and* TAR beats joint frozen (**Task-awareness**), each by at least 0.001
+  in rounded mean AUC/R². Five seeds, training capped at 10,000 rows, default hyperparameters.
+* **Benchmark**: **40 datasets, 20 text-tabular and 20 image-tabular**, 400–114,000 rows and
+  1–245 structured features, plus **40 further candidates** that pass Joint Signal only (80
+  released in total). Of 56 existing text-tabular datasets, about 41% pass both criteria; of 16
+  existing image-tabular datasets, 5 do, so most image tasks were newly collected from Kaggle.
+
+**Key results.**
+
+* **TAR generalises beyond the curation panel (§5, Fig. 4).** XGBoost, RandomForest, RealMLP,
+  TabDPT and TabICLv2 also gain from TAR; GBDTs gain most. A paired, Benjamini–Hochberg-corrected
+  test finds significant TAR gains on **37/40 datasets** (Appendix G.1), but it pools all
+  learners with both conditions, *including* the five curation models.
+* **Not an artefact of size or compression.** TAR-small beats frozen-large encoders (Fig. 5);
+  the gain holds at 15, 30 and 60 PCA components and without PCA in a reduced run (Fig. 6,
+  Appendix G.5). Re-curating with other 5-learner panels leaves the accepted set largely
+  unchanged (Appendix G.6).
+* **ConTextTab**, state of the art on CARTE, scores below every TAR variant on the text subset
+  and is significantly outperformed by AutoGluon-Multimodal and TabSTAR.
+* **Trimodality is rare**: of nine image-tabular datasets that also contain text, only two pass
+  the strict trimodal criterion (PetFinder: TAR on both modalities gives the best AUC for every
+  learner, Table 2).
+
+**Strengths.** Makes complementary modality signal and representation adaptation separately
+testable, with unimodal controls, extra learners, encoder-size and dimension checks, and
+sensitivity analyses for the learner panel and thresholds. The authors state the selection
+bias openly (§7) and release the broader candidate set so methods can also be checked where
+frozen embeddings suffice. Attention maps (Fig. 7) show what TAR changes in the image encoder.
+
+**Limitations.** Selection deliberately keeps tasks where this TAR recipe helps (author-stated),
+so neither the model ranking nor the prevalence of TAR gains estimates general multimodal
+performance, and the curation models cannot be ranked fairly. No per-dataset tuning of
+learners or TAR; fine-tuning cost can dominate (Appendix G.3). TAR must be redone inside each
+evaluation fold, since a globally target-tuned embedding cache would leak labels. Adaptation is
+supervised and ignores the structured features, so the results motivate, but do not
+demonstrate, a jointly conditioned or ICL-only multimodal TFM; none is proposed.
+
+---
+
+<a id="robustness-from-the"></a>
+
+## 2026-12 — Li — Robustness from the Prior: Regression in Context from Contaminated Tables
+
+**Venue / provenance.** [arXiv 2612.12150v1](https://arxiv.org/abs/2612.12150v1), 2026-12-07. **PDF:** [open](papers/2026/12_Li_Robustness_from_the_Prior_Regression_in_Context_from_Contaminated_Tables.pdf).
+
+**Zotero citation key:** `2026.LI.robustnesspriorregressioncontextcontaminatedtables`
+
+**Where it fits.** [WeightedPFN](#tabular-foundation-models) changes how much to trust a row given a weight. Li asks what a predictor can learn when nobody identifies the damaged rows.
+
+**What it contains.** Li continues training TabPFN-3.5 with deliberately corrupted context responses while keeping the query targets clean. On 25 confirmation tables with 256 context rows, shifting a fifth of the responses by eight standard deviations gives the adapted model a 54% reduction in error at a 1.4% cost on clean data. A revised TabICLv2 recipe is evaluated on another 12 tables.
+
+**Strengths.** The paper follows a costly first attempt on TabICLv2 with a separate test of the revised recipe and reports both outcomes.
+
+**Limitations.** The largest reduction is tied to severe synthetic errors. Smaller shifts and errors concentrated in particular subgroups warrant their own checks.
+
+**Evidence locations.** Main error comparisons, confirmation experiments and TabICLv2 retest.
 
 ---
