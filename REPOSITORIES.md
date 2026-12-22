@@ -8,7 +8,7 @@ these files.** If a snapshot is stale, replace the whole file with a
 fresh dump using the same filename, so existing greps in the
 codebase keep working.
 
-Listed alphabetically below. Where a repo corresponds to a paper in
+The overview links each snapshot to its source. Where a repo corresponds to a paper in
 [`papers/`](papers/), the paper is linked. Where the file is a
 fresh dump of a public GitHub repo, the upstream URL is linked.
 
@@ -26,7 +26,7 @@ Line counts are approximate snapshot sizes and may change on refresh.
 | `TabPFN-Rel.txt` | 4,210 | [PriorLabs/tabpfn-rel](https://github.com/PriorLabs/tabpfn-rel) | [Hayler 2026](papers/2026/10_Hayler_et_al._Advancing_Open_and_Reproducible_Relational_Learning_RelArena_alpha_TabPFN_Rel_and_RPI.pdf) | TabPFN-Rel: deep feature synthesis into one table, then TabPFN-3/3.5 in context, with recency-pool context selection, calendar/history-lag/text extras and depth-only tuning. |
 | `CausalPFN.txt` | 7,400 | [vdblm/CausalPFN](https://github.com/vdblm/CausalPFN) | [Balazadeh Meresht 2025](papers/2025/12_Balazadeh_Meresht_et_al._CausalPFN_Amortized_Causal_Effect_Estimation_via_In_Context_Learning.pdf) | Amortised causal-effect ICL: the `CausalEstimator` API and the transformer head. Inference/estimation only — no prior generator. Filtered to code (upstream carries ~175 MB of benchmark data). |
 | `Huggingface TabPFN.txt` | 256 | [tabpfn_2_5](https://huggingface.co/Prior-Labs/tabpfn_2_5), [tabpfn_2_6](https://huggingface.co/Prior-Labs/tabpfn_2_6) | [Hollmann 2025](papers/2025/01_Hollmann_et_al._Accurate_predictions_on_small_data_with_a_tabular_foundation_model.pdf), [Grinsztajn 2026](papers/2026/02_Grinsztajn_et_al._TabPFN_2.5_Advancing_the_State_of_the_Art_in_Tabular_Foundation_Models.pdf) | Primary citation source for checkpoint provenance (synthetic vs. real-finetuned, layer counts, intended limits, licence). |
-| `LoCalPFN.txt` | 1,714 | [layer6ai-labs/LoCalPFN](https://github.com/layer6ai-labs/LoCalPFN) | [Thomas 2024](papers/2024/12_Thomas_et_al._Retrieval_Fine_Tuning_for_In_Context_Tabular_Models.pdf) | The retrieval + fine-tuning recipe in ~8 files: `methods/ftknn.py` (LoCalPFN) and `methods/pfknn.py` (TabPFN-kNN). The only k-NN-context implementation in this folder. **No LICENSE upstream** — read, don't redistribute. |
+| `LoCalPFN.txt` | 1,714 | [layer6ai-labs/LoCalPFN](https://github.com/layer6ai-labs/LoCalPFN) | [Thomas 2024](papers/2024/12_Thomas_et_al._Retrieval_Fine_Tuning_for_In_Context_Tabular_Models.pdf) | The retrieval + fine-tuning recipe in ~8 files: `methods/ftknn.py` (LoCalPFN) and `methods/pfknn.py` (TabPFN-kNN). Compare the FAISS retrieval in TabDPT. **No LICENSE upstream** — read, don't redistribute. |
 | `NanoTabICL.txt` | 663 | [soda-inria/nanotabicl](https://github.com/soda-inria/nanotabicl) | [Qu 2026](papers/2026/09_Qu_et_al._TabICLv2_A_better_faster_scalable_and_open_tabular_foundation_model.pdf) | TabICLv2's minimal release: `model.py` + `prior.py` only. The shortest readable path to a complete TFM — architecture and prior in two files. |
 | `NanoTabPFN.txt` | 1,103 | [automl/nanoTabPFN](https://github.com/automl/nanoTabPFN) | [Pfefferle 2025](papers/2025/12_Pfefferle_et_al._nanoTabPFN_A_Lightweight_and_Educational_Reimplementation_of_TabPFN.pdf) | Cleanest end-to-end reference of a PFN training loop; the structural template to copy. |
 | `On Finetuning Tabular Foundation Models.txt` | 97,610 | [yandex-research/tabpfn-finetuning](https://github.com/yandex-research/tabpfn-finetuning) | [Rubachev 2025](papers/2025/06_Rubachev_et_al._On_Finetuning_Tabular_Foundation_Models_1.pdf) | Yandex research repo for TabPFNv2 full/PEFT finetuning: experiment configs, reports, LoRA utilities, vendored TabPFN changes, and practical LR/early-stopping recipes. |
@@ -185,10 +185,7 @@ the production package's ergonomics (sklearn API surface, ensembles,
 distributed training, autocast handling, multiple checkpoints) so
 that the *core training and inference loop* is visible at a glance.
 
-**Why it is the highest-signal file in this folder:** Real-TabPFN's
-source is not public, so the closest available thing to a
-continued-pretraining loop readable end-to-end in a few hundred lines
-lives here.
+**Training scope.** NanoTabPFN trains from scratch on synthetic prior samples. Its short loop shows how to organise training steps. Continuing from an existing model on real tables also requires checkpoint loading, a corpus sampler and a policy for preserving previously learned behaviour.
 
 **Contents in detail:**
 
@@ -279,10 +276,7 @@ Rubachev's experimental design.
 
 **Contents in detail:**
 
-- **`FILE: README.md`** - unreadable in the current dump: gitingest
-  hit a `charmap` codec error, so only the error line remains. Read
-  project-overview / setup claims from the paper PDF
-  (arXiv `2506.08982`), not from this dump.
+- **`FILE: README.md`** is readable in this snapshot. Use it for setup and the paper (arXiv `2506.08982`) for experimental design.
 - **`FILE: pyproject.toml`** - Python pinned to
   `==3.11.11`, with CUDA 12.4 extras and dependencies including
   PyTorch, CatBoost, XGBoost, Optuna, RTDL utilities, and `loralib`.
@@ -325,7 +319,6 @@ should calibrate against, not adopt blindly:
 | **L2-SP / anchor** | **not used** |
 | batch_size | 1 |
 | epoch policy | `n_epochs=-1` + early stop (patience 16) |
-| ensemble/step | clf 2 / **reg 8** (official wrappers) |
 | loss | CE (clf) / bar-dist NLL (reg) |
 The main optimization lesson from this repository is that Rubachev uses
 `weight_decay=0.0`; stacking decay-to-origin on an L2-SP anchor would be a
@@ -389,11 +382,7 @@ distribution off the model's training prior.
   names):
   - `LinearInputEncoderStep`.
   - `ConstantNormalizationInputEncoderStep`.
-  - `NanHandlingEncoderStep`: replaces `NaN` with
-    `nan_indicator`, `+inf` with `inf_indicator`, `-inf` with
-    `neg_inf_indicator`, then concatenates a binary "was-this-NaN"
-    flag along the feature dimension. Confirms that replacing ±inf with NaN
-    upstream is consistent with the model's own handling.
+  - `NanHandlingEncoderStep` imputes non-finite values with feature means. With `keep_nans` it also computes separate indicator codes for NaN (−2), positive infinity (2) and negative infinity (4). A source comment warns that earlier processing may already have converted infinities to NaN. That conversion erases the distinction.
   - `VariableNumFeaturesEncoderStep`.
   - `InputNormalizationEncoderStep` — per-column mean/std
     computed on the context split only.
@@ -414,8 +403,7 @@ canonical ensemble of preprocessing options at inference.
 
 ## `PFNs4BO.txt`
 
-**Upstream:** Same repo as PFNs (BO branch /
-[github.com/automl/PFNs4BO](https://github.com/automl/PFNs4BO)).
+**Upstream:** [automl/PFNs4BO](https://github.com/automl/PFNs4BO) is the optimisation repository. The general PFN snapshot comes from [SamuelGabriel/PFNs](https://github.com/SamuelGabriel/PFNs).
 
 **Related paper:**
 [2023 — Müller et al. — PFNs4BO: In-Context Learning for Bayesian Optimization](papers/2023/05_Muller_et_al._PFNs4BO_In_Context_Learning_for_Bayesian_Optimization.pdf).
@@ -740,20 +728,14 @@ load a v2 checkpoint, run gradient adaptation over it, and evaluate
 the result — the unit-of-work that corpus-level continued
 pretraining sweeps over many datasets.
 
-**Official wrapper defaults (verified against the constants at the
-top of `finetune_classifier.py` / `finetune_regressor.py` in the
-dump).** These are the upstream `FinetunedTabPFN*` settings a
-finetuning grid should be calibrated against:
+**Example script settings.** The constants below come from `finetune_classifier.py` and `finetune_regressor.py` in this snapshot.
 
 | Wrapper | epochs | lr | `n_estimators_finetune` | ctx+query samples |
 |---|---|---|---|---|
 | `FinetunedTabPFNClassifier` | 30 | `2e-5` | 2 | — |
 | `FinetunedTabPFNRegressor` | 30 | `1e-5` | 8 | `n_finetune_ctx_plus_query_samples = 20_000` |
 
-Note the asymmetry: the official regressor uses **8** estimators during
-finetuning against the classifier's 2. A project that copies the
-classifier setting onto a regression track is silently departing from
-the reference.
+The example scripts use two estimators for classification and eight for regression. The package constructors in `TabPFN .txt` instead default to two fine-tuning estimators, a learning rate of `1e-5` and 50,000 context-plus-query samples for both tasks. These settings come from separate snapshots. Neither describes the 342 Rubachev run reports.
 
 **Contents in detail (grep the `FILE: examples/...` headers):**
 
@@ -822,8 +804,7 @@ reduction.
   Euclidean+Ward) and `FeatureAgglomeration(
   n_clusters=n_features, metric='precomputed', linkage='complete')`.
 
-**When to grep this file:** dimensionality-reduction strategies,
-checkpoint resumption, anything wide/high-feature.
+**When to grep this file:** synthetic feature widening and checkpoint resumption. For feature reduction, use a separate implementation.
 
 ---
 
@@ -935,8 +916,8 @@ for pipeline implementation.
 |---|---|---|---|---|
 | Model definition | toy reimpl | full + wide modifications | uses real package | vendored/modified package |
 | Loads real `.ckpt`? | no (trains from scratch) | yes | yes | yes |
-| Has training loop? | yes (synthetic prior) | yes (sweep over real datasets) | yes (single-dataset finetune) | configs/results for single-dataset finetune |
-| Closest to corpus-CPT | training-loop structure | dataset-sweep structure | checkpoint mechanics | hyperparameters + PEFT/full-finetune evidence |
+| Has training loop? | yes (synthetic prior) | yes (continued pretraining on widened synthetic tasks) | yes (single-dataset finetune) | configs/results for single-dataset finetune |
+| Closest to corpus-CPT | training-loop structure | resuming training on a synthetic prior | checkpoint mechanics | hyperparameters + PEFT/full-finetune evidence |
 
 A corpus continued-pretraining implementation typically needs all four:
 V2-Finetuning's checkpoint loading, On-Finetuning's hyperparameter
@@ -945,49 +926,15 @@ training-loop scaffolding.
 
 ---
 
-### Outlier handling: what TabPFN actually does (verified)
+### Outlier handling in `TabPFN .txt`
 
-This is important enough to factor out into its own subsection,
-because it determines how an upstream preprocessing step should treat
-extreme values. The implementation lives in `TabPFN .txt` — grep the
-function `remove_outliers` and the public knob `OUTLIER_REMOVAL_STD`.
+In `TabPFN .txt`, `get_resolved_outlier_removal_std` resolves the automatic threshold to 12 standard deviations for classification. Regression disables it by default. Check the actual inference configuration before assuming clipping is active.
 
-```python
-# TabPFN .txt, grep _REGRESSION_DEFAULT_OUTLIER_REMOVAL_STD
-_REGRESSION_DEFAULT_OUTLIER_REMOVAL_STD: float | None = None
-_CLASSIFICATION_DEFAULT_OUTLIER_REMOVAL_STD: float = 12.0
-```
+The `TorchSoftClipOutliers` class estimates bounds on the training rows. It first computes column means and standard deviations, masks values outside the initial bounds **in a temporary copy**, and recomputes the statistics on that copy. The transform then acts on the original values. For lower and upper bounds L and U, it first takes `max(x, L − log(1 + |x|))` and applies the analogous upper limit to the result. Extreme values can therefore extend beyond the bounds.
 
-```python
-# TabPFN .txt, grep remove_outliers (paraphrased)
-def remove_outliers(X, n_sigma=4, normalize_positions=-1, ...):
-    # 1. Compute per-column mean/std using ONLY the context split.
-    # 2. Mark cells outside [mean ± n_sigma·std] as NaN.
-    # 3. Re-compute mean/std from the now-cleaned data.
-    # 4. Re-derive the [lower, upper] bounds from those robust stats.
-    # 5. Apply a SOFT log-squash (not hard clip):
-    X = max(-log(1+|X|) + lower, X)
-    X = min( log(1+|X|) + upper, X)
-```
+A z-score alone remains sensitive to extreme values. With one value M much larger than the other n − 1 values, the mean is about M/n and the standard deviation about |M|/√n. The ordinary observations become hard to distinguish on that scale. Cutting at the 0.5th and 99.5th percentiles would instead trim near ±2.58 standard deviations for a Gaussian feature, a substantially different operation.
 
-**Three takeaways for an upstream pipeline:**
-
-1. **TabPFN's z-score normalization is *not* a substitute for
-   outlier handling.** Z-scoring is sensitive to the very outliers
-   it's trying to normalise — a single `1e9` value pins the mean
-   and std to `~1e9` and crushes everything else to ~0. That's why
-   the package itself ships an outlier removal step *before* /
-   *alongside* the normalization step.
-2. **The default threshold is `12σ` for classification, and outlier
-   removal is *disabled* by default for regression.** A `[0.5%,
-   99.5%]` quantile cut would be ~ `±2.6σ` for Gaussians, which is
-   far more aggressive than what TabPFN does at inference and would
-   create a train-vs-inference distribution mismatch.
-3. **`OUTLIER_REMOVAL_STD` is an *inference-time* parameter** — when
-   training feeds tensors directly to the underlying torch model, this
-   step is not applied automatically. An upstream step should therefore
-   normalise only `±inf → NaN` and delegate true outlier handling to the
-   package's own machinery at inference time.
+Feeding tensors directly to the network can bypass the package preprocessing. Decide which transformations training and inference should share, fit them on context rows only, and check both paths on the same examples. Preserve the sign of infinities when it carries information. Mapping both signs to a missing value is a separate modelling choice.
 
 ### Fine-tuning wrappers: official package machinery
 
@@ -1144,9 +1091,7 @@ learn from it, do not vendor it.
 **Related paper:**
 [2024 — Thomas et al. — LoCalPFN](papers/2024/12_Thomas_et_al._Retrieval_Fine_Tuning_for_In_Context_Tabular_Models.pdf).
 
-**What it is.** Unusually compact — eight Python files, ~58 KB — and
-entirely unique in this folder: the only implementation of
-**retrieval-based context construction**. `methods/ftknn.py` is LoCalPFN
+**What it is.** This compact example of **retrieval-based context construction** spans eight Python files (about 58 KB). `methods/ftknn.py` is LoCalPFN
 itself (k-NN retrieval plus end-to-end fine-tuning), `methods/pfknn.py`
 the simpler TabPFN-kNN baseline, with `pfn.py`, `dataset.py`, `config.py`,
 `utils.py` and `main.py` around them. Fine-tuning is present; there is no
@@ -1226,11 +1171,11 @@ Knowledge-pretrained row graphs, estimators and preprocessing. Registered in the
 
 Versioned LimiX family inference, encoders and configuration. Registered in the normal refresher, using the bounded source-only downloader. Exact revision: `2fb28fb727859f3f3e558e6632c068491e9097b8`; 78 selected text files. Original notices are retained (See retained version-specific LICENSE.txt). Start with `model/v1_0/encoders.py` and `model/v2_0/transformer.py`. Weights, datasets and generated results are excluded; no upstream code was executed.
 
+The original limix-ldm/LimiX URL redirects to limix-ldm-ai/LimiX, so the original report and later family releases share one snapshot. It contains multiple source versions, not a separately verified archive of every paper configuration. The filed consistency paper supplies no author-linked code repository. These observations were checked on 2026-10-23 and do not establish permanent unavailability.
+
 ## `TabPFNInsurance.txt`
 
 Insurance experiment source and actuarial comparison methods. Registered in the normal refresher, using the bounded source-only downloader. Exact revision: `7005920f956fdb8626250613a5344fee509ae159`; 35 selected text files. Original notices are retained (MIT). Start with `src/methods/glm_model.py` and `src/methods/tabpfn_model.py`. Weights, datasets and generated results are excluded; no upstream code was executed.
-
-The original limix-ldm/LimiX URL redirects to limix-ldm-ai/LimiX, so the original report and later family releases share one snapshot. It contains multiple source versions, not a separately verified archive of every paper configuration. The filed consistency paper supplies no author-linked code repository. These observations were checked on 2026-10-23 and do not establish permanent unavailability.
 
 <a id="relarena-code"></a>
 

@@ -308,8 +308,7 @@ numbers agree.
 
 It lags the running application by an unbounded amount: it has been seen
 reporting 26 collections while the live API reported 16, because the
-deletions were still inside an open transaction. Use the local API. The
-SQLite path is a fallback for when Zotero is closed, nothing more.
+deletions were still inside an open transaction. Use the local API. If the Local API is unavailable, reopen Zotero and rerun the check. The checker has no SQLite fallback.
 
 ---
 
@@ -324,7 +323,7 @@ one project's pipeline. Project-specific notes live in that project's own
 
 | File | What it is |
 |---|---|
-| [`SYNTHESIS.md`](SYNTHESIS.md) | **Start here.** The cross-paper synthesis of the TFM paradigm: lineage timeline (PFNs → TabPFN v1/v2/2.5/3 → scaling / adaptation / extensions), the design axes on which the field varies, recurring weaknesses, where the papers disagree with each other, and open frontiers. It contains no per-paper summaries — those are in `SUMMARIES.md`. |
+| [`SYNTHESIS.md`](SYNTHESIS.md) | **Start here.** The cross-paper synthesis of the TFM paradigm: lineage timeline (PFNs → TabPFN v1/v2/2.5/3 → scaling / adaptation / extensions), the choice of prior, architecture and adaptation method, recurring weaknesses, where the papers disagree with each other, and open frontiers. It contains no per-paper summaries — those are in `SUMMARIES.md`. |
 | [`SUMMARIES.md`](SUMMARIES.md) | **The complete per-paper reference.** One summary per paper, chronological: venue, where it fits, what it contains, strengths, limitations. Opens with an overview table of all papers. |
 | [`REPOSITORIES.md`](REPOSITORIES.md) | The guide to the code dumps: what each one is, why it is kept, and what to grep for when building on it. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Human-readable log of library updates, newest first, one dated section per day. Read it before moving a project's pin. |
@@ -455,7 +454,7 @@ they compose with `maintain.py` and with the pre-commit hook.
 ```bash
 python scripts/checks/check_docs.py
 python scripts/checks/check_symbols.py --verbose
-python scripts/checks/check_zotero_sync.py --collection "Foundation Models"
+python scripts/checks/check_zotero_sync.py --collection "Tabular Foundation Models"
 python scripts/checks/check_paper_versions.py
 ```
 
@@ -533,10 +532,9 @@ Not run directly.
 | [CreditPFN](https://github.com/andreasgoethals/CreditPFN) | `tfm-library/` | 2026-07 | Real-data **continued pretraining** of TabPFN on a credit corpus (PD + LGD) |
 | [CreditICL](https://github.com/andreasgoethals/CreditICL) | `tfm-library/` | 2026-08 | **Pretraining-prior design**: can domain knowledge be encoded in the synthetic prior? Built on TabICL, whose prior generator is open |
 
-The two credit projects attack the same problem from opposite ends of design
-axis (a) in [`SYNTHESIS.md`](SYNTHESIS.md): CreditPFN adapts a finished model
-with real data, CreditICL changes what the model is pretrained on in the
-first place.
+CreditPFN adapts a pretrained model with real data, as discussed in
+[Adaptation](SYNTHESIS.md#adaptation). CreditICL changes the synthetic training
+distribution, as discussed in [Priors and data](SYNTHESIS.md#priors-and-data).
 
 This repository is **public**.
 

@@ -12,14 +12,14 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 
 [TabPFN-4: The next step for predictive intelligence](https://priorlabs.ai/technical-reports/tabpfn-4-preview) is a vendor preview published in HTML. Zotero citation key `2026.PRIORLABS.tabpfn4nextsteppredictiveintelligence`.
 
-**Where it fits.** The preview extends [TabPFN-3.5](#tabpfn-3-5) to much larger contexts. **What it contains.** Prior Labs describes subquadratic computation and reports support for ten million rows. In its BeyondArena comparison, using four estimators, one seed and a group identifier feature, the reported Elo scores are 1,521 for TabPFN-4 and 1,370 for TabPFN-3.5. **Strengths.** The same report includes smaller tasks where the gap to competitors narrows. **Limitations.** The TabArena estimates for TabPFN-4 and LimiX-2 have overlapping uncertainty intervals. Elo depends on the comparison pool, and the ten-million-row claim describes capacity under the provider’s setup. This report is tracked separately from the 90 papers below.
+**Where it fits.** The preview extends [TabPFN-3.5](#tabpfn-3-5) to much larger contexts. **What it contains.** Prior Labs describes subquadratic computation and reports support for ten million rows. In its BeyondArena comparison, using four estimators, one seed and a group identifier feature, the reported Elo scores are 1,521 for TabPFN-4 and 1,370 for TabPFN-3.5. The report also compares models on TabArena. **Strengths.** Including smaller tasks makes it possible to see where the reported advantage narrows. **Limitations.** The TabArena estimates for TabPFN-4 and LimiX-2 have overlapping uncertainty intervals. Elo depends on the comparison pool, and the ten-million-row claim describes capacity under the provider’s setup. This report is tracked separately from the 91 papers below.
 
 ## Overview table
 
 | Date | Authors | Title | One-line contribution | PDF |
 |---------|---------|-------|-----------------------|-----|
 | 2021-12 | Müller et al. | Transformers Can Do Bayesian Inference | Foundational PFN paper: training a transformer on datasets sampled from a prior makes its loss the expected KL to the posterior predictive, so one forward pass approximates Bayesian inference; 1,000–8,000× faster than NUTS, and the BNN-prior PFN ranks first on 20 tiny (30-row) tabular tasks. | [pdf](papers/2021/12_Muller_et_al._Transformers_Can_Do_Bayesian_Inference.pdf) |
-| 2023-05 | Müller et al. | PFNs4BO — In-Context Learning for Bayesian Optimization | PFN as a drop-in BO surrogate with GP, HEBO(+) and BNN priors plus prior-level spurious-feature and user-prior extensions; the HEBO+ prior beats all baselines on HPO-B and HEBO on PD1. | [pdf](papers/2023/05_Muller_et_al._PFNs4BO_In_Context_Learning_for_Bayesian_Optimization.pdf) |
+| 2023-05 | Müller et al. | PFNs4BO — In-Context Learning for Bayesian Optimization | PFN as a drop-in BO surrogate with GP, HEBO(+) and BNN priors plus prior-level spurious-feature and user-prior extensions; the HEBO+ prior beats the tested baselines on HPO-B and improves on the BNN prior on PD1. | [pdf](papers/2023/05_Muller_et_al._PFNs4BO_In_Context_Learning_for_Bayesian_Optimization.pdf) |
 | 2023-07 | Nagler | **Statistical Foundations of Prior-Data Fitted Networks** | The theory of *why* PFN in-context learning works — and its limit: read as a pre-tuned untrained predictor, variance vanishes but bias vanishes only with localisation, which transformers do not guarantee; TabPFN v1's bias plateaus near n ≈ 1,000 unless kNN-localised. | [pdf](papers/2023/07_Nagler_Statistical_Foundations_of_Prior_Data_Fitted_Networks.pdf) |
 | 2023-09 | Hollmann et al. | TabPFN — A Transformer That Solves Small Tabular Classification Problems in a Second | First TabPFN: PFN trained on an SCM+BNN tabular prior; on 18 small numerical OpenML-CC18 tasks it matches one-hour AutoML (ROC-AUC 0.934 vs 0.930 AutoGluon) in 0.62 s on a GPU. | [pdf](papers/2023/09_Hollmann_et_al._TabPFN_A_Transformer_That_Solves_Small_Tabular_Classification_Problems_in_a_Second.pdf) |
 | 2024-03 | Rundel et al. | Interpretable Machine Learning for TabPFN | Adapts IML methods (Kernel SHAP, SAGE, LOCO, PD/ICE/ALE, Data Shapley) to TabPFN, using in-context refits as exact, cheap retraining; lower Shapley error than imputation and +0.57–3.3% ROC-AUC from Data-Shapley context selection. | [pdf](papers/2024/03_Rundel_et_al._Interpretable_Machine_Learning_for_TabPFN.pdf) |
@@ -29,8 +29,8 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 | 2024-12 | Hoo et al. | The Tabular Foundation Model TabPFN Outperforms Specialized Time Series Forecasting Models | TabPFN-TS (workshop): each series becomes a regression table of timestamp features (index + sin/cos calendar, no lags); frozen 11M-param TabPFN gets the best relative MASE on 24 AutoGluon-TS datasets (0.759), ahead of Chronos-Mini and Chronos-Large. | [pdf](papers/2024/12_Hoo_et_al._The_Tabular_Foundation_Model_TabPFN_Outperforms_Specialized_Time_Series_Forecasting_Models_Based_on.pdf) |
 | 2024-12 | Feuer et al. | **TuneTables** — Context Optimization for Scalable Prior-Data Fitted Networks | Prompt tuning for PFNs: distils a large dataset into a small learned context for frozen TabPFN v1 (<5% of parameters tuned); best mean accuracy/rank among 19 tuned algorithms on 98 TabZilla datasets, though not significantly ahead of CatBoost/XGBoost; also tunes for fairness. | [pdf](papers/2024/12_Feuer_et_al._TuneTables_Context_Optimization_for_Scalable_Prior_Data_Fitted_Networks.pdf) |
 | 2024-12 | Thomas et al. | **LoCalPFN** — Retrieval & Fine-Tuning for In-Context Tabular Models | Uses each query's k nearest neighbours as TabPFN's context (TabPFN-kNN) and fine-tunes end-to-end with approximate shared local contexts; mean AUC 0.908 vs 0.892 tuned XGBoost and 0.867 TabPFN on 95 TabZilla datasets. Ancestor of TabDPT's retrieval. | [pdf](papers/2024/12_Thomas_et_al._Retrieval_Fine_Tuning_for_In_Context_Tabular_Models.pdf) |
-| 2025-01 | Hollmann et al. | Accurate predictions on small data with a tabular foundation model | The TabPFN v2 paper (Nature): new SCM prior, per-cell feature-then-sample attention, regression via bar distribution, up to 10K rows × 500 features; default model in 2.8 s beats baselines and AutoGluon tuned for 4 h (normalised ROC AUC 0.939 vs default CatBoost 0.752). | [pdf](papers/2025/01_Hollmann_et_al._Accurate_predictions_on_small_data_with_a_tabular_foundation_model.pdf) |
-| 2025-01 | den Breejen et al. | **TabForestPFN** — Fine-tuned In-Context Learning Transformers are Excellent Tabular Data Classifiers | Mixes TabPFN's prior with an unrealistic *forest* generator of complex decision boundaries and fine-tunes per dataset; fine-tuned TabForestPFN ties tuned GBDTs on TabZilla (0.840 vs CatBoost 0.842) and leads ICL variants on WhyTrees. Early tree-prior precursor cited by Mitra. | [pdf](papers/2025/01_den_Breejen_et_al._Fine_tuned_In_Context_Learning_Transformers_are_Excellent_Tabular_Data_Classifiers.pdf) |
+| 2025-01 | Hollmann et al. | Accurate predictions on small data with a tabular foundation model | The TabPFN v2 paper (Nature): new SCM prior, per-cell feature-then-sample attention, regression via bar distribution, up to 10K rows × 500 features; on classification the default model beats four-hour AutoGluon. The separate default comparison gives normalised ROC AUC of 0.939 for TabPFN and 0.752 for CatBoost. | [pdf](papers/2025/01_Hollmann_et_al._Accurate_predictions_on_small_data_with_a_tabular_foundation_model.pdf) |
+| 2025-01 | den Breejen et al. | **TabForestPFN** — Fine-tuned In-Context Learning Transformers are Excellent Tabular Data Classifiers | Mixes TabPFN's prior with an unrealistic *forest* generator of complex decision boundaries and fine-tunes per dataset; on TabZilla, normalised accuracy is 0.840 for fine-tuned TabForestPFN, 0.843 for fine-tuned retrained TabPFN and 0.842 for CatBoost. Fine-tuned TabForest leads the ICL variants on WhyTrees. Early tree-prior precursor cited by Mitra. | [pdf](papers/2025/01_den_Breejen_et_al._Fine_tuned_In_Context_Learning_Transformers_are_Excellent_Tabular_Data_Classifiers.pdf) |
 | 2025-02 | Liu and Ye | TabPFN Unleashed — A Scalable and Effective Solution to Tabular Classification Problems | BETA: frozen TabPFN v1 behind fine-tuned lightweight Batch-Ensemble encoders, bootstrapped 1,000-row contexts and ECOC, reducing bias and variance; untuned, best critical-difference rank on 186 TALENT datasets vs tuned baselines. | [pdf](papers/2025/02_Liu_and_Ye_TabPFN_Unleashed_A_Scalable_and_Effective_Solution_to_Tabular_Classification_Problems.pdf) |
 | 2025-02 | McCarter | **What exactly has TabPFN learned to do?** | Black-box toy probes of v1 expose duplication oddities, no periodicity detection and reliance on ensembling (then ~1-NN behaviour); the v2 appendix finds bumpier toy surfaces but >99% accuracy on 10-bit parity from 127 rows. | [pdf](papers/2025/02_McCarter_What_exactly_has_TabPFN_learned_to_do.pdf) |
 | 2025-05 | Müller et al. | Position — The Future of Bayesian Prediction Is Prior-Fitted | Position paper (ICML 2025): with real data scarce and compute cheap, prior-fitted networks should become the default route to Bayesian prediction; sets an agenda (extensions, understanding, scaling/speed/architecture fixes) and lists current PFN limitations. | [pdf](papers/2025/05_Muller_et_al._Position_The_Future_of_Bayesian_Prediction_Is_Prior_Fitted.pdf) |
@@ -72,7 +72,7 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 | 2026-07 | Luo et al. | **Memory Efficient Tabular Foundation Models** | Post-training INT4 quantization (GPTQ, AWQ, K-Means) of TabPFN v2.5/2.6 shrinks BZIP2-compressed checkpoints 6.06–7.65× with ≤0.005 accuracy loss on 30 OpenML datasets; inference memory (~4.7 GB) and runtime are unchanged. | [pdf](papers/2026/07_Luo_et_al._Memory_Efficient_Tabular_Foundation_Models.pdf) |
 | 2026-07 | Kothapalli et al. | PluRel: Synthetic Data unlocks Scaling Laws for Relational Foundation Models | Synthetic schemas, keys and values give a relational transformer a useful starting point for training on real databases. | [pdf](papers/2026/07_Kothapalli_et_al._PluRel_Synthetic_Data_unlocks_Scaling_Laws_for_Relational_Foundation_Models.pdf) |
 | 2026-08 | Shaheen et al. | **Understanding the Surprising Generalization Properties of Tabular Foundation Models** | Single-real-table pretraining (88 models, 107 held-out datasets) transfers broadly; feature and task count, not row count, drive transfer (meta-model R² 0.67); column cleaning helps, ≥30-feature filtering hurts; argues for **retrieval-and-aggregation** over prior-fitted Bayesian inference. | [pdf](papers/2026/08_Shaheen_et_al._Understanding_the_Surprising_Generalization_Properties_of_Tabular_Foundation_Models.pdf) |
-| 2026-08 | Eo et al. | **EXAONE Tabular 1.0** — Technical Report | CAST interleaves feature- and item-axis attention via summary tokens, with no row compression; the 20.8M synthetic-only classifier ranks first on TabArena untuned, ties TabFM's 1.64B June checkpoint at ~1.3% of its size, leads BCCO/TALENT regression and ScoringBench; non-commercial weights, no ablations. | [pdf](papers/2026/08_Eo_et_al._EXAONE_Tabular_1.0_Technical_Report.pdf) |
+| 2026-08 | Eo et al. | **EXAONE Tabular 1.0** — Technical Report | CAST interleaves feature- and item-axis attention via summary tokens, with no row compression; the 20.8M classifier and 21.1M regressor train on synthetic tasks. The family leads untuned TabArena and ScoringBench. Its regressor leads BCCO/TALENT regression and is competitive with TabFM’s 1.64B June checkpoint; non-commercial weights, no ablations. | [pdf](papers/2026/08_Eo_et_al._EXAONE_Tabular_1.0_Technical_Report.pdf) |
 | 2026-09 | Qu et al. | TabICLv2 — A better, faster, scalable, and open tabular foundation model | Fully open TabICL successor (ICML 2026): repeated feature grouping, early target embedding, QASSMax attention scaling, a new diverse prior and Muon; untuned it beats tuned+ensembled RealTabPFN-2.5 on TabArena and TALENT, runs ~10× faster than TabPFN-2.5 and handles 1M rows; the prior is the largest ablation effect. | [pdf](papers/2026/09_Qu_et_al._TabICLv2_A_better_faster_scalable_and_open_tabular_foundation_model.pdf) |
 | 2026-09 | Tao et al. | **Mitra-v2** — Technical Report | Unchanged 77M Tab2D backbone with ~10× larger pretraining tasks, an O'Prior-style Hybrid SCM and Muon; the finetuned, bagged system ties TabFM and EXAONE on TabArena (1,775 Elo) and TALENT and is first on >10-class tasks via a hierarchical wrapper; changes not ablated; Apache-2.0. | [pdf](papers/2026/09_Tao_et_al._Mitra_v2_Technical_Report.pdf) |
 | 2026-09 | Xiaomi-TabLDM Team | **Xiaomi-TabLDM** — A Tabular Foundation Model | TabICLv2-style model with dual-stream feature grouping, attention residuals and the collection's first **sparse Mixture-of-Experts** ICL layers (~70M total, ~62M active); 1st on OpenML-CTR23 and 2nd to TabFM on TabArena, TALENT and BCCO regression; no ablations. | [pdf](papers/2026/09_Team_et_al._Xiaomi_TabLDM_A_Tabular_Foundation_Model_Technical_Report.pdf) |
@@ -304,9 +304,7 @@ and class indices.
 **Key results.** On the 18 OpenML-CC18 datasets with ≤1,000 training rows, ≤100 purely numerical
 features, no missing values and ≤10 classes (Table 1, 60-minute budgets for baselines): mean
 ROC-AUC (OVO) 0.934 for TabPFN versus 0.930 AutoGluon, 0.929 Auto-sklearn 2.0, 0.924 CatBoost and
-XGBoost; mean rank 2.94 versus 4.0 AutoGluon. TabPFN takes 0.62 s on a GPU per dataset (1.30 s CPU /
-0.05 s GPU without ensembling); matching the strongest baselines at five minutes amounts to 230×
-(CPU) and 5,700× (GPU) speedups (§5). Averaging TabPFN with AutoGluon is best overall. On small
+XGBoost; mean rank 2.94 versus 4.0 AutoGluon. The ensemble takes 0.62 s per dataset on a GPU. Without ensembling, the times are 1.30 s on a CPU and 0.05 s on a GPU. These single-model times underpin the reported 230× CPU and 5,700× GPU speedups against a five-minute budget (§5). Averaging TabPFN with AutoGluon is best overall. On small
 OpenML-AutoML Benchmark datasets it beats all baselines in mean cross-entropy, accuracy and the
 OpenML metric in 4.4 s per dataset on CPU, and results are validated on 67 further small numerical
 OpenML datasets. It also generalises to training sets of up to 5,000 rows, larger than any seen
@@ -501,8 +499,8 @@ nonlinear and its nodes are correlated, the sampled shifts are smooth, correlate
 extrapolable, and shifting edges covers covariate shift, prior-probability shift, concept shift
 and combinations. Domain indices are encoded with Time2Vec. Training domains precede test domains,
 so the transformer is trained to predict *future* domains from past ones in a single forward pass.
-Pretraining matches the base TabPFN budget (30 epochs on 8 GPUs, 30.72M synthetic datasets);
-preprocessing settings were chosen once by random search over 300 configurations on 12 validation
+Helli et al. report 30 epochs on eight GPUs and 30.72M synthetic datasets. The original TabPFN description gives 18,000 batches of 512 datasets (9.216M), so the reported counts do not establish equal budgets.
+Preprocessing settings were chosen once by random search over 300 configurations on 12 validation
 datasets (§4). At inference, synthetic datasets have known domain indices; for real-world data they
 are approximated by discretising time-encoding features, and large real datasets are subsampled.
 
@@ -510,7 +508,7 @@ are approximated by discretising time-encoding features, and large real datasets
 1,200 s, unmodified TabPFN and Wild-Time methods, OOD accuracy rises from 0.688 to 0.744, OOD ROC
 AUC from 0.786 to 0.832 and OOD ECE falls from 0.119 to 0.091, each vs the strongest baseline
 (TabPFN given the domain index; Table 5). By subset (Table 1): synthetic accuracy 0.665→0.754 and
-ROC 0.749→0.844; real-world accuracy 0.712→0.736 but ROC only 0.82→0.822, ECE 0.083→0.062.
+ROC 0.749→0.844; real-world accuracy 0.712→0.736 but ROC only 0.82→0.822, ECE 0.083→0.062. The strongest comparator varies by subset and metric. Those separate baseline maxima cannot be averaged to reconstruct the single baseline in Table 5.
 Training plus prediction takes 10.9 s on average. A Time2Vec ablation shows at most slight gains:
 the improvement comes from the prior (§4, App. A.4.1).
 
@@ -559,7 +557,7 @@ could not finish within the 4-hour limit), TabPFN-TS has the best geometric-mean
 which the authors report as 7.7% better than Chronos-Mini (20M) and 3.0% better than Chronos-Large
 (710M), with 11M parameters; DeepAR, AutoETS and TFT trail further (§4.1). Splitting by
 Chronos's in-domain/zero-shot partition (Fig. 5), Chronos-Large wins on its 7 in-domain datasets
-(0.677 vs 0.728) and TabPFN-TS wins on the 17 zero-shot ones (0.772 vs 0.841). Ablations: index-only
+(0.677 vs 0.728) and TabPFN-TS wins on the 17 zero-shot ones (0.772 vs 0.841). Figure 2 gives Chronos-Large 0.789, so the plotted scores imply a 3.8% reduction, different from the 3.0% stated in the paper. These comparisons exclude the five timeouts and do not establish a win over the full suite. Ablations: index-only
 features score 1.059, worse than Seasonal Naive (Fig. 3); swapping TabPFN for CatBoost on 16
 datasets gives 1.100–1.119 vs 0.744 (Fig. 4).
 
@@ -659,7 +657,7 @@ its own exact kNN context.
 baselines tuned with 30 rounds; Table 1), mean AUC is 0.908 for LoCalPFN vs 0.892 XGBoost, 0.891
 CatBoost and TabPFN-kNN, and 0.867 TabPFN (IQM AUC 0.958 vs 0.943 for XGBoost and TabPFN-kNN). On the
 47 small datasets (<2,000 rows) LoCalPFN leads (0.882 vs XGBoost 0.861); on the 48 medium/large ones
-it is on par with GBDTs (0.934 vs 0.931 XGBoost and LightGBM), whereas TabPFN reaches 0.884.
+it is on par with GBDTs (0.934 vs 0.931 XGBoost and LightGBM), whereas TabPFN reaches 0.884. Table 1 prints the XGBoost values above, but weighting its two subset means by 47 and 48 gives 0.896. The reported overall 0.892 cannot be recovered from those counts and rounded means.
 Fine-tuning with random contexts and then retrieving does not match joint retrieval+fine-tuning
 (Fig. 5); global-context alternatives (32-member ensembles, 3,000-row contexts) stay below
 TabPFN-kNN (Table 11).
@@ -832,7 +830,7 @@ parameters; average rank 6.76 vs TabR 9.26 and TabPFN 15.63.
 
 **Strengths.** The bias–variance framing is a useful lens for comparing TabPFN adaptations;
 the method is cheap at inference, keeps PFN-style batched prediction, and beats tuned GBDTs and
-tabular deep models with no per-dataset tuning of its own.
+tabular deep models without a separate hyperparameter search on each dataset. BETA still trains its encoders on each task.
 
 **Limitations.** Author-stated (App. C.2): classification only (regression left open); assumes
 i.i.d. train and test data; on very small datasets fine-tuning the encoder can overfit and slightly
@@ -1189,12 +1187,12 @@ trees on 60% subsamples, v2 applied per leaf).
 
 **Key results.** On the 273 datasets v2 beats all tuned baselines in the critical-difference
 analysis and is best on 26.02% of datasets (PAMA), vs ModernNCA 11.79% and TabM 9.78% (Figs. 1–2).
-Without extensions its average rank is 3.36 on high-dimensional (behind logistic regression,
+Among the five methods in Table 1, its average rank without extensions is 3.36 on high-dimensional (behind logistic regression,
 2.27), 3.97 on large-scale (CatBoost 1.89) and 3.33 on > 10-class datasets (Table 1). A logistic
 regression on combined-layer embeddings ranks 1.94 vs in-context v2's 2.69 on 29 classification
 datasets (Table 2). Extensions (Fig. 5): feature bagging gives the best mean accuracy on the
 high-dimensional set (0.8973 vs 0.8525 for plain v2); decimal encoding is second (0.7093) behind
-RealMLP (0.7251) on > 10 classes; on large data -DF (rank 4.35) and -SQ (7.00) improve on plain
+RealMLP (0.7251) on > 10 classes; in the expanded comparison including extensions on large data, -DF (rank 4.35) and -SQ (7.00) improve on plain
 v2 (9.64) but stay behind CatBoost (3.06), RealMLP (3.72) and ModernNCA (3.80).
 
 **Strengths.** Large, leakage-aware benchmark (checkpoint-selection datasets excluded), a reusable
@@ -1203,7 +1201,7 @@ results in the appendix.
 
 **Limitations.** Reviewer reading: the explanations are observational (PCA/attention probes on two
 datasets; the pretraining-mismatch cause of the large-data failure is hypothesised, not tested);
-extensions multiply inference cost yet still trail tuned CatBoost/RealMLP at scale; evaluation is
+extensions multiply inference cost yet still trail default CatBoost and RealMLP at scale; evaluation is
 accuracy/RMSE only, with no calibration or log loss; large-scale baselines use default
 hyperparameters.
 
@@ -1418,8 +1416,7 @@ features, categoricals or missing values (TabPFN v1's main result used 18 filter
 | TabPFN | 4.57 | 0.913 | 4 | 0.86 |
 | XGBoost | 5.37 | 0.914 | 4 | 3,608 |
 
-Ablations (Table 3): the gain comes from adversarial pretraining (APT without mixture block 0.917
-vs TabPFN 0.913); the mixture block alone leaves accuracy unchanged. On OpenML-CTR23 regression
+Ablations (Table 3): accuracy rises from 0.913 for TabPFN to 0.917 with adversarial training alone and 0.921 with the full model. The mixture block adds nothing on its own but improves the adversarially trained model. On OpenML-CTR23 regression
 adversarial pretraining lowers mean MSE 0.412 → 0.344 on 12 small datasets and 0.340 → 0.306 on
 all 35 (Table 4). Agents' data diverge more from ordinary generators (KL 0.813 vs 0.134 between
 two ordinary sets; §3.2). The mixture block reaches AUC 0.80 within 591 steps (Fig. 5); trained
@@ -1530,8 +1527,7 @@ grouping. Pretraining follows TabICL: synthetic SCM plus tree-based SCM priors, 
 curriculum stages (25K steps at 1,024 rows; 2K steps at 1K–40K rows; 50 steps at 40K–60K rows
 training only the ICL transformer; App. A).
 
-**Key results.** Zero-shot mean accuracy rank over the intersection of 154 TALENT, 63
-OpenML-CC18 and 27 TabZilla datasets: Orion-MSP 3.58 overall vs TabPFN 4.61, TabICL 4.96 and
+**Key results.** Zero-shot mean accuracy rank across the common model comparisons within each suite (154 TALENT, 63 OpenML-CC18 and 27 TabZilla datasets): Orion-MSP 3.58 overall vs TabPFN 4.61, TabICL 4.96 and
 TabDPT 5.42 (Table 1); TabPFN has the higher TALENT accuracy (0.8514 vs 0.8461). By width
 (Table 3) it leads on narrow tables (< 10 features, rank 3.76), but on wide tables (> 100
 features) ranks 5.69, behind XGBoost (4.79) and CatBoost (5.50). It ranks first on imbalanced
@@ -1772,7 +1768,7 @@ TabICL, TabDPT, Mitra, ContextTab, OrionMSP and OrionBiX (Table 1).
   (§6.4).
 
 Experiments use 155/181 TALENT, 63/72 OpenML-CC18 and 27/36 TabZilla classification datasets
-(the common subset all models could run; OOM or CUDA failures excluded the rest, §6.1), with
+(the reported comparison sets after memory and CUDA exclusions in §6.1, with smaller subsets for ConTextTab according to the appendix), with
 AutoGluon-run XGBoost, LightGBM, CatBoost and random forest as baselines.
 
 **Key results.** Ranks in Table 3 are mean accuracy ranks *within each strategy group*, not a
@@ -1783,7 +1779,7 @@ single leaderboard. Zero-shot: TabPFN-2.5 has the best aggregate rank (4.13), Or
 stays best calibrated across regimes (ECE 0.027–0.047, Brier 0.12–0.16; §7.3), whereas SFT
 raises TabICL's ECE 3–4×. PEFT is reported to retain ≈95% of SFT accuracy (§7.2).
 
-**Strengths.** One harness, one dataset subset and one metric set across seven models and four
+**Strengths.** One harness and a shared set of metrics across seven models and four
 regimes, which makes architecture × adaptation interactions visible: the same full fine-tuning
 that helps TabPFN destroys TabICL. Calibration and fairness are reported next to accuracy, and
 the code is public (github.com/Lexsi-Labs/TabTune).
@@ -1964,7 +1960,7 @@ invariance. ConTextTab's changes (§3):
   as a NaN flag. All of this is equivariant to row and column permutations.
 * *Backbone.* An essentially unchanged TabPFN v2-style stack alternating cross-column and
   cross-row attention, with weights shared across blocks. The "base" model has 12 blocks of
-  width 768: 172M parameters in total, 16M trainable thanks to sharing.
+  width 768: the authors count 172M parameters without sharing and 16M distinct trainable parameters with shared block weights.
 * *Decoding.* A cross-entropy MLP head for classification (with a target-column encoding that
   breaks full label equivariance) and an L2 head for regression; soft-binning and a
   supervised-clustering head are alternatives.
@@ -2054,8 +2050,7 @@ marginally relative to its cost (Fig. 5).
 from the closed v2 prior, and arbitrary class counts come by construction rather than through
 costly post-processing. Code is released.
 
-**Limitations.** *Author-stated* (§7): attention across target components adds a cost quadratic
-in the number of target dimensions. Some targets are not exchangeable — ordinal labels, 5 of
+**Limitations.** The complexity statements differ. The architecture section describes linear scaling in the number of classes under its attention mask, while §7 reports a quadratic extra cost in target dimensions. A dense implementation can still form a full attention matrix. The paper does not reconcile the two cost statements. Some targets are not exchangeable — ordinal labels, 5 of
 86 surveyed datasets — and would need a non-equivariant prior or positional embeddings.
 *Reviewer reading:* the model is classification-only and trained on the older v1 prior, so it is
 not compared at equal prior quality with current TabPFN checkpoints. The >10-class evidence
@@ -2294,8 +2289,7 @@ cover less: [Balazadeh Meresht 2025, *CausalPFN*](#2025-12--balazadeh-meresht-et
 assumes back-door adjustment (unconfoundedness) throughout, and [Robertson 2025,
 *Do-PFN*](#2025-11--robertson-et-al--do-pfn) trains one PFN on a mixture of causal graphs
 without identifiability constraints (Table 1, Appendix A.1). **CausalFM** is a recipe for
-training a PFN per identified causal setting and is the first in the corpus to cover
-**front-door** and **instrumental-variable (IV)** adjustment as well as back-door. It inherits
+training a PFN per identified causal setting. It covers **front-door**, **instrumental-variable (IV)** and back-door adjustment in one framework. Do-PFN also evaluates front-door settings. It inherits
 the Bayesian reading of PFNs from [Nagler 2023, *Statistical Foundations of Prior-Data Fitted
 Networks*](#nagler-theory).
 
@@ -2535,8 +2529,7 @@ breaks accuracy down by size (<1K, 1K–10K, >10K rows), class balance and width
 * **Zero-shot is hard to beat (Table 1).** OrionMSP has the best aggregate rank (3.76), then
   TabPFN (4.44) and TabICL (4.78); the four tree baselines rank 6.16–7.06. TALENT accuracy:
   TabPFN 0.851, TabICL 0.847, XGBoost 0.840.
-* **Full SFT hurts most models (Table 1).** TabPFN is the exception (TALENT 0.846 vs 0.851
-  zero-shot; best SFT rank 1.97). TabICL falls to 0.767 on TALENT and from 0.873 to 0.567 on
+* **Full SFT hurts most models (Table 1).** TabPFN has the best SFT rank on TALENT (1.97), even though its own score drops from 0.851 zero-shot to 0.846 after SFT. TabICL falls to 0.767 on TALENT and from 0.873 to 0.567 on
   TabZilla; OrionBiX falls to 0.770 and 0.648.
 * **Meta-learning gives small, model-specific gains.** TabPFN reaches 0.884 on OpenML-CC18
   (zero-shot 0.871); TabICL drops to 0.696 on TabZilla.
@@ -2583,9 +2576,7 @@ London) · code and checkpoint at [Lexsi-Labs/Orion-BiX](https://github.com/Lexs
 **Where it fits.** The second Lexsi Labs architecture after [Bouadi 2025,
 *Orion-MSP*](#2025-11--bouadi-et-al--orion-msp). Both modify [Qu 2025, *TabICL*](#tabicl-2025)
 and are evaluated in the same group's adaptation study ([Tanna 2026, *Exploring Fine-Tuning for
-Tabular Foundation Models*](#tanna-finetuning)). Where Orion-MSP changes the row encoder for
-scale, Orion-BiX changes it for multi-scale feature structure and adds episodic training aimed at
-few-shot use.
+Tabular Foundation Models*](#tanna-finetuning)). Orion-MSP already encodes features at multiple scales and uses sparse attention. Orion-BiX uses biaxial attention and pools multiple summary tokens. Its episodic training targets few-shot use.
 
 **What it contains.** TabICL's SetTransformer column embedder and its label-aware in-context
 learner (split attention mask; hierarchical classification for more than C_max classes) are kept
@@ -2684,7 +2675,7 @@ as outperforming supervised and foundation-model approaches by up to 8%.
   TabPFN-2.5 on entity-table features alone scores 61.63. The largest wins are on
   small-training-set databases (rel-f1, avito, event, trial); supervised relational models keep
   an edge on amazon, stack and hm.
-* **Other suites.** RelBenchV2 classification 79.96 (Table 4); 4DBInfer 79.96 against HGT 79.94
+* **Other suites.** Table 4 prints 79.96 AUROC for RelBenchV2 classification. Its five listed task scores average 79.78, the value used by Xu et al. The separate 4DBInfer result is 79.96 against HGT 79.94
   (Table 5); SALT multi-class tasks (up to 589 classes) **0.83 MRR** against KumoRFM-1 0.80,
   DS+CARTE 0.79, DS+AutoGluon 0.77 and DS+TabICLv2 0.71 (Table 6); RelBenchV1 regression
   normalised MAE 0.822 against RelGNN 0.861 (Table 7).
@@ -2710,10 +2701,7 @@ Many baselines are copied from publications rather than re-run, so tuning budget
 states differ across rows. Hayler 2026 notes that the per-task configurations released with
 the benchmark scripts span a 384-combination grid with no account of how they were chosen, and
 that KumoRFM-2's rel-f1 evaluation exposes database state beyond RelBench's fixed test cut-off
-— a valid but non-comparable regime worth over ten AUROC points on that database's two
-classification tasks, where KumoRFM-2 has some of its largest margins. *Reviewer inference, not a re-run:* removing a gain
-of that size from the two rel-f1 tasks would cost the 12-task average about 1.7 AUROC points,
-more than the 1.54-point lead over RelGNN. The fine-tuning gain is shown on SALT only.
+on two tasks. Hayler et al. measure a difference of over ten AUROC points on rel-f1 under different access rules. They do not measure that change for KumoRFM-2. Its 1.54-point lead over RelGNN cannot be adjusted without a matched rerun. The fine-tuning gain is shown on SALT only.
 
 ---
 
@@ -2766,7 +2754,7 @@ uniformly sampled context is mostly non-defaults. The study crosses (§4):
   Lending Club most TFMs never reach XGBoost (0.718); the best at 50K is TabPFN at 0.703.
 * **Recall (§5.4, Tables 1 and 3).** At the 0.5 threshold three of four classical models predict
   no defaults on Home Credit. At 50K Balanced context all five TFMs reach MCC 0.19–0.26 and
-  default-class F1 0.24–0.31; under Uniform sampling the TFMs are also at MCC ≈ 0.
+  default-class F1 0.24–0.31. Under Uniform sampling the TFMs are also at MCC ≈ 0. The nominal 50K balanced context would require about 25,000 defaults, more than the roughly 20,000 available in the Home Credit training split. The paper does not specify whether those rows repeat or the realised class counts differ.
 
 **Strengths.** Isolates a cheap deployment lever that model comparisons ignore, with the
 direction confirmed on two structurally different datasets. The authors state the key caveat
@@ -2886,8 +2874,7 @@ directly to TabICL's staged design.
 
 **What it contains.** In the paper's terminology, **column attention** attends across features
 (sequence length C, contiguous in the usual row-first `(B, R, C, H, D)` layout) and **row
-attention** across samples (sequence length R, needing a transposed view). PyTorch SDPA expects
-`(…, H, L, D)`, so row attention needs a copy for each of queries, keys and values;
+attention** across samples (sequence length R, needing a transposed view). The tested PyTorch SDPA wrapper flattens batch and column indices to form `(B·C, H, R, D)`. Those indices are separated by the row axis in storage, so this implementation makes contiguous copies of queries, keys and values.
 FlashAttention-3 accepts `(…, L, H, D)` strided views and avoids them (§2). The study times
 forward and backward passes of five backends — SDPA efficient, SDPA cuDNN, FlashAttention-2, -3
 and -4 — on one H100 NVL in bfloat16, non-causal, batch size 1, 12 heads of dimension 64. Column
@@ -3162,7 +3149,7 @@ a representation per **cell** and alternates feature- and sample-axis attention.
 *TabICL*](#tabicl-2025), [Qu 2026, *TabICLv2*](#tabiclv2) and [Grinsztajn 2026,
 *TabPFN-3*](#tabpfn-3) compress each row into one embedding *before* a dataset-level ICL stage,
 which buys row-count scaling. EXAONE Tabular argues the compression boundary is the defect and
-removes it. It is the fourth industrial lab in the field after Prior Labs, Amazon ([Zhang 2025,
+removes it. Other industrial contributions include models from Prior Labs, Amazon ([Zhang 2025,
 *Mitra*](#mitra)) and Google ([Kong 2026, *TabFM*](#tabfm), released in June and documented
 in a September paper).
 
@@ -3341,7 +3328,7 @@ four with permissively licensed weights.
 
 **What it contains.**
 
-* **Backbone (§2.1).** The Tab2D model of Mitra-v1, unchanged: 12 layers of cell-wise 2D
+* **Backbone (§2.1).** Mitra-v2 retains the Tab2D backbone. Its comparison table counts 75.7M parameters for v1, while the original report gives 72M. The reports do not explain the difference. The shared design uses 12 layers of cell-wise 2D
   attention (across rows, then across columns), width 512, four heads, no positional encoding.
   75.7M parameters for classification; 76.7M for regression, whose MSE head is replaced by a
   1,000-bin distributional head (the only architectural change).
@@ -3355,8 +3342,7 @@ four with permissively licensed weights.
   nodes and residual-like parent projections.
 * **Optimisation (§2.5).** Muon on 2D weight matrices, AdamW elsewhere, ~14,000 updates at 2,048
   tasks per update (regression finetuned 3,000 more).
-* **Deployment wrappers (§2.6, §3.1).** Tables wider than 50 features are reduced to 256 by
-  train-only SelectKBest (classification) or truncated SVD (regression). More than 10 classes use
+* **Deployment wrappers (§2.6, §3.1).** The pretraining limit is 50 features. For deployment on very wide tables, the authors use a separate budget of 256 features. They fit SelectKBest on training rows for predominantly continuous classification inputs and truncated SVD on training rows for regression. More than 10 classes use
   a balanced hierarchical tree of ≤10-class Mitra nodes, with a different class grouping per
   bagged member. The **evaluated system** is AutoGluon's bagged Mitra: ~50 finetuning steps per
   child, eight-fold bagging, support up to 16,384–32,768 rows at prediction.
@@ -3379,9 +3365,7 @@ four with permissively licensed weights.
   pretraining, real-data-like correlation priors, reweighting the mixture and larger prediction
   contexts did not help.
 
-**Strengths.** Shows that data and optimiser scaling on a fixed 77M backbone reaches the level
-of a model about 21× larger (the 1.6B June TabFM checkpoint; the paper's 1.1.0 checkpoint has
-408.7M parameters). The many-class wrapper reaches first place without any many-class
+**Strengths.** The fine-tuned, bagged system is competitive with a much larger model in the reported comparison. Changes to the data, optimiser and inference procedure prevent attributing the result to one change. The comparison uses TabFM’s 1.6B June release. The later 1.1.0 checkpoint has 408.7M parameters. The many-class wrapper reaches first place without any many-class
 pretraining. The report is unusually careful about comparison conditions: matched context
 policies on TALENT, removal of competitors' development datasets, a disclosed TabFM time-budget
 asymmetry, uncertainty intervals and an appendix of negative results. Fully open under
@@ -3421,10 +3405,9 @@ Mixture-of-Experts** inside the ICL transformer. Its strongest results are on **
 
 **What it contains.** Three stages plus test-time scaling (§2–3, Fig. 4):
 
-* **Column-wise embedding with dual-stream feature grouping.** Each column is embedded together
-  with two others chosen by circular shifts, via a shared linear map ℝ³ → ℝ^d. One stream uses
+* **Column-wise embedding with dual-stream feature grouping.** For output position j the equation selects three columns at shifted indices (j + δ) modulo m and applies a shared linear map ℝ³ → ℝ^d. The unshifted column is not an extra input. One stream uses
   TabICLv2's fixed offsets (1, 2, 4); a second uses width-adaptive offsets (1, ⌊√s⌋, s) with
-  s = min(32, m − 1), so it spans the table's width. The two embeddings are summed, then each
+  s = min(32, m − 1), so the largest offset is capped at 32. The two embeddings are summed, then each
   grouped column is encoded by a Set Transformer with 128 inducing points.
 * **Row-wise aggregation.** Four learnable CLS tokens per row and a stack of self-attention
   layers (with RoPE). The plain residual is replaced by a lightweight **Attention Residual**: at
@@ -3583,7 +3566,7 @@ Fourier encodings of [Jäger 2026, *TabPFN-3.5*](#tabpfn-3-5).
   Proposition 3.1, Appendix A). Adding feature IDs separates columns but does not add
   within-feature value degrees of freedom (Appendix B). Empirically, TabPFN v2's early hidden
   states have low effective rank on OpenML-CC18 (Fig. 1), and truncating every module input to
-  rank 50 of 192 leaves AUC unchanged (0.9177 → 0.9143), with 0.8985 still at rank 20 (Table 1).
+  rank 50 of 192 lowers AUC by 0.0034 (0.9177 → 0.9143), with 0.8985 still at rank 20 (Table 1).
 * **RaBEL, a radial-basis embedding layer (§4.2).** Each standardised scalar is expanded into
   M Gaussian bumps with learnable, quantile-initialised centres and widths, then linearly
   projected (shared across columns) and LayerNorm-ed. An optional **exponent gate** soft-bins
@@ -4017,8 +4000,7 @@ falls out of the objective — and finds it true on average and false locally.
 half/half, so every model stays in its operating regime. **Eleven TFMs** — TabPFN v2, 2.5, 3
 and 3.5; TabICL v1 and v2; TabDPT 1.1 and 1.3; Causilo; LimiX-2; TabFM 1.0.0 — are compared with BART
 and with fixed and tuned RealMLP and XGBoost. All 11 TFMs enter classification; TabICLv1 and
-TabDPT 1.1 are classification-only, leaving **9 regression TFMs**, and LimiX-2 and TabFM give no
-regression predictive distribution, leaving **7 distributional TFMs**. Each dataset–model pair
+TabDPT 1.1 are classification-only, leaving **9 regression TFMs**, and the benchmark does not obtain predictive distributions from LimiX-2 or TabFM, leaving **7 distributional TFMs**. This describes the evaluated interfaces. The LimiX-2 report describes a distributional head. Each dataset–model pair
 gets a profile over five properties (Table 1): point prediction (accuracy, R²), proper score
 (Brier, CRPS), marginal calibration (confidence ECE; PIT–KS and 90% marginal coverage),
 classwise/subgroup calibration (classwise ECE; **worst-slab coverage**, i.e. coverage on the
@@ -4084,16 +4066,14 @@ preprint.
 **Where it fits.** A compression paper with a theoretical edge. On the deployment side it joins
 [Luo et al. 2026, *Memory Efficient Tabular Foundation Models*](#memory-efficient-tfms), which
 shrinks the *bits* per parameter: this paper removes the *parameters*, and the two compose. On
-the conceptual side it supplies the cleanest evidence yet for what three other papers argued
-from different directions —
+the conceptual side, the compression result is compatible with three accounts of locality:
 [Nagler 2023, *Statistical Foundations of Prior-Data Fitted Networks*](#nagler-theory) (bias
 vanishes only under localisation),
 [Zheng et al. 2025, *From Tables to Signals*](#spectral-adaptivity) (attention sharpens into
 local neighbourhoods) and
 [Shaheen et al. 2026, *Understanding the Surprising Generalization Properties of Tabular
 Foundation Models*](#shaheen-retrieval) (the learned procedure is retrieval-and-aggregation).
-A retrieve-and-pool procedure does not need twenty-four layers of nonlinear composition, and
-this paper measures that it does not use them.
+Fitting an affine replacement shows that some blocks can be approximated on the tested inputs. It does not show that the original model ignored those blocks or that retrieval was the mechanism.
 
 **What it contains.** The tool is a **closed-form, label-free affine translator** (§3). For a
 contiguous window of transformer blocks, a ridge regression fitted on hidden states from one
@@ -4223,7 +4203,7 @@ splits.
 * **Runtime.** On the Pareto front for C-index and IBS in all size regimes; reported
   baseline runtime excludes hyperparameter search.
 * **Prior ablation (Fig. 4c; development set, shallower model trained 10K steps).** With the
-  architecture fixed, the PO prior beats Cox (77.6), mixed (84.0), SurvPFN (79.0),
+  architecture fixed, the proportional-odds prior scores 88.5 on the min–max normalised integrated Brier score scale (higher is better), ahead of Cox (77.6), mixed (84.0), SurvPFN (79.0),
   SurvivalPFN (82.7) and Survival-IC (83.7) priors; a censoring-time head hurts (81.0). The
   final model keeps 999 quantiles despite a small ablation edge for 99 (88.5 vs 87.2).
 
@@ -4501,7 +4481,7 @@ generalisation.
   6 of 7 LGD datasets (not PropLGD1), and beats the linear baselines on every dataset. Its
   relative gain over CatBoost shrinks with dataset size; the authors treat this as descriptive,
   and the LGD slope depends on its smallest dataset.
-* **Mean bias (§5.1.1, Figs. 6–7).** TabPFN-3 underpredicts the mean default rate on **all 14 PD
+* **Mean bias (§5.1.1, Figs. 6–7).** Bias is the observed mean minus the predicted mean, in percentage points. Positive values indicate underprediction. TabPFN-3 underpredicts the mean default rate on **all 14 PD
   datasets** (mean +1.42 percentage points) and TabICLv2 on 13 (+0.68), against +0.08 for logistic
   regression and −1.27 for CatBoost. LGD mean biases are small (+0.35 for TabPFN-3).
 * **Sample size (§5.2.1, Figs. 8–9).** At 750 PD rows TabPFN-3/TabICLv2 reach AUC 0.700/0.693
@@ -4716,7 +4696,7 @@ Learning*](#advancing-open-and).
 
 **Key results.**
 
-* **TabArena, 51 datasets (§3.1.1, Fig. 10).** One forward pass of TabPFN-3 beats every other
+* **TabArena, 51 datasets (§3.1.1, Fig. 10).** The default TabPFN-3 ensemble beats every other
   model including tuned-and-ensembled ones, +72 Elo over tuned+ensembled Real-TabPFN-2.5;
   significantly better than Real-TabPFN-2.5 per dataset (Wilcoxon p < 0.0001, Fig. 4b). Plus
   (Thinking) beats every non-TabPFN model by over 200 Elo and AutoGluon 1.5 extreme (4 h) by over
@@ -4727,7 +4707,7 @@ Learning*](#advancing-open-and).
 * **TALENT, 274 datasets (Fig. 13).** First in mean rank overall and per task type.
 * **Large data (§3.2.1, Figs. 15–16).** On an internal benchmark of 13 datasets with
   100k–1M rows and up to 200 features (regression with temporal splits), TabPFN-3 beats default
-  and 8-hour-tuned GBDTs and TabICLv2 in one forward pass and scales smoothly to 1M rows.
+  and 8-hour-tuned GBDTs and TabICLv2 and scales to 1M rows. Each estimator uses a forward pass. The default configuration combines eight estimators.
 * **Many classes (§3.2.2, Fig. 17).** On a synthetic benchmark of up to 100 classes built by
   binning TabArena regression targets: normalised ROC-AUC 1.00 versus 0.89 for TabICLv2 and 0.83
   for TabPFN-2.5 with their wrappers.
@@ -4780,7 +4760,7 @@ TABPFN-3.5 License v1.0; -Plus and -Thinking API/enterprise only ·
 and a response to [Purucker 2026, *Beyond IID: How General Are Tabular Foundation Models,
 Really?*](#beyond-iid) (which has Prior Labs co-authors): that benchmark found TFMs behind tuned
 models on grouped and temporal splits, large or wide tables, and text or high-cardinality
-features. TabPFN-3.5 retunes its prior towards those slices and reports on that benchmark. It
+features. These are unadjusted comparisons. In Beyond IID v2, only grouped splits and training sets larger than 100,000 rows remain significant after adjustment. TabPFN-3.5 retunes its prior towards those slices and reports on that benchmark. It
 borrows Fourier value encodings from [Kong 2026, *TabFM*](#tabfm) and prior ideas from [Qu 2026,
 *TabICLv2*](#tabiclv2), and its relational results come through the harness of [Hayler 2026,
 *RelArena-α, TabPFN-Rel and RPI*](#advancing-open-and).
@@ -4841,8 +4821,7 @@ temporal slice is confounded with dataset size.
 
 **Limitations.** No ablation separates encodings, width, joint training and prior, so the
 BeyondArena gains cannot be attributed (the problem [Bouadi 2026, *O'Prior*](#oprior) names). The
-"first on all seven" headline mixes family members, and four of the seven wins belong to
-API-only variants whose methods are undisclosed. Several comparisons reuse published leaderboard
+"first on all seven" headline mixes family members, and five of the seven wins depend on restricted-access variants. Thinking takes the first four, and TabPFN-Rel uses Plus on RelArena-α. The open model wins TALENT and ScoringBench. Several comparisons reuse published leaderboard
 numbers, so newer models are absent; grouped-data evaluation exposes the group identifier. The
 prior is undisclosed. Weights may not be used for commercial or production purposes, including
 outputs feeding internal commercial decisions (§4). A vendor report, not peer reviewed.
@@ -4861,7 +4840,7 @@ outputs feeding internal commercial decisions (§4). A vendor report, not peer r
 
 **What it contains.** A comparison across six benchmark settings (SALT, RelBench v2 classification/regression, 4DBInfer, and RelBench v1/RelArena-α classification/regression) combines parameter-free relational encoders with frozen single-table TFMs. A construction induces relational schemas from ordinary temporal tables, testing whether extra relations distract the predictor. The theoretical sections study locality under an expanding-database generative process, feature-preserving aggregation, expressivity and integration with agentic systems (§§3–7).
 
-**Key results.** Figure 1's caption places a TFM-based method first among the compared relational foundation models on every benchmark; this is a normalized average-rank comparison, not a common pooled accuracy score. The full tables added in v2 (App. E.4) support it on five of the six settings, e.g. RDBLearn 80.64 average AUROC on RelBench v2 classification (KumoRFM-2 79.78) and 0.88 average MRR on SALT (KumoRFM-2 0.82), and TabPFN-Rel 76.70 on RelBench v1 classification (KumoRFM-2 75.74 as originally reported). On RelBench v1 regression, however, KumoRFM-2's original results have the better geometric-mean MAE (0.986 vs 1.051 TabPFN-Rel, 1.058 TabPFN-Rel-OSS, 1.066 RDBLearn) and rank, also in Figure 1(f). On RDBs induced from single temporal tables (Figure 2, App. F Table 6), RDBLearn with TabPFN-v3 trails single-table TabPFN-v3 on classification (0.805 vs 0.836 average ROC-AUC) and slightly exceeds it on regression (R² 0.556 vs 0.543). Both clearly beat RT-J, and KumoRFM-2 runs out of memory on four tasks. In a single-pass proof of concept (App. H), agent-generated SQL features lift RDBLearn on TabPFN-v3.5 from 0.760 to 0.784 average AUROC on 12 RelBench v1 tasks, on par with the fully supervised RelAgent (GPT-5.2), 0.784. Two leaking features were removed after a trace check. Proposition 5.2 gives a necessary locality condition under the stated distributional and encoder-sufficiency assumptions; the discussion argues why uniform context sampling and parameter-free encoders may align with single-table pretraining. This is not a finite-sample guarantee for an arbitrary deployed TFM.
+**Key results.** Figure 1's caption places a TFM-based method first among the compared relational foundation models on every benchmark; this is a normalized average-rank comparison, not a common pooled accuracy score. The full tables added in v2 (App. E.4) support it on five of the six settings, e.g. RDBLearn 80.64 average AUROC on RelBench v2 classification (KumoRFM-2 79.78) and 0.88 average MRR on SALT (KumoRFM-2 0.82), and TabPFN-Rel 76.70 on the eight RelBench v1 classification tasks in Xu et al.’s Table 6. The original KumoRFM-2 scores average 75.74 on those eight tasks and 79.60 across all twelve. Xu et al. list SALT MRR of 0.82 for KumoRFM-2, compared with 0.83 in the original Table 6. On RelBench v1 regression, however, KumoRFM-2's original results have the better geometric-mean MAE (0.986 vs 1.051 TabPFN-Rel, 1.058 TabPFN-Rel-OSS, 1.066 RDBLearn) and rank, also in Figure 1(f). On RDBs induced from single temporal tables (Figure 2, App. F Table 6), RDBLearn with TabPFN-v3 trails single-table TabPFN-v3 on classification (0.805 vs 0.836 average ROC-AUC) and slightly exceeds it on regression (R² 0.556 vs 0.543). Both clearly beat RT-J, and KumoRFM-2 runs out of memory on four tasks. In a single-pass proof of concept (App. H), agent-generated SQL features lift RDBLearn on TabPFN-v3.5 from 0.760 to 0.784 average AUROC on 12 RelBench v1 tasks, on par with the fully supervised RelAgent (GPT-5.2), 0.784. Two leaking features were removed after a trace check. Proposition 5.2 gives a necessary locality condition under the stated distributional and encoder-sufficiency assumptions; the discussion argues why uniform context sampling and parameter-free encoders may align with single-table pretraining. This is not a finite-sample guarantee for an arbitrary deployed TFM.
 
 The revised sampling analysis compares how many distinct task labels each context actually exposes. Uniform sampling can improve accuracy over random walks even with a smaller label budget. Some comparison values are read from a published plot, so the precise differences are approximate (Appendix C, Table 2).
 
@@ -5029,7 +5008,7 @@ architectures that induce a consistent process, and multivariate heads are only 
 
 **What it contains.** The authors run more than 6,000 training experiments. At each compute budget they identify the best observed configurations, fit curves to those scores and test predictions at larger budgets. Synthetic validation loss and real-world metrics favour different allocations between model size and training data. Across all three metrics studied, the best configurations at higher budgets sample synthetic tables with more rows and more features. The shape of a curve alone gives little indication of how well its preferred configuration will transfer.
 
-**Key result.** On 21 TabArena classification datasets, the authors select configurations on subsets of up to 20 datasets and score them on a held-out one. The selection advantage falls below the curve's own fitting error at eight selection datasets for negative log-likelihood and only reaches that level at twenty for ROC AUC. Both numbers depend on this particular pool, metric and search.
+**Key result.** On 21 TabArena classification datasets, the authors select configurations on subsets of up to 20 datasets and score them on a held-out one. The gap between performance on the selection datasets and on the held-out dataset falls below the curve’s fitting error at eight selection datasets for negative log-likelihood and only reaches that level at twenty for ROC AUC. Both numbers depend on this particular pool, metric and search.
 
 **Strengths.** Holding out compute budgets and holding out real datasets expose two different ways a scaling law can fail. Jointly varying the shape of the training tables and the network makes clear which part of the recipe each curve describes.
 
@@ -5043,7 +5022,7 @@ architectures that induce a consistent process, and multivariate heads are only 
 
 ## 2026-11 — Zhang et al. — LimiX-2: A Contextual Mechanism Network Towards General Structured-Data Intelligence
 
-**Provenance.** LimiX Team, Stable AI and Tsinghua University. Technical report, [arXiv 2609.17488v2](https://arxiv.org/abs/2609.17488v2), 19 November 2026. [Implementation](https://github.com/limix-ldm/LimiX/) · [PDF](papers/2026/11_Zhang_et_al._LimiX_2_A_Contextual_Mechanism_Network_Towards_General_Structured_Data_Intelligence.pdf)
+**Provenance.** LimiX Team, Stable AI and Tsinghua University. Technical report, [arXiv 2609.17488v2](https://arxiv.org/abs/2609.17488v2), 19 November 2026. [Implementation](https://github.com/limix-ldm-ai/LimiX) · [PDF](papers/2026/11_Zhang_et_al._LimiX_2_A_Contextual_Mechanism_Network_Towards_General_Structured_Data_Intelligence.pdf)
 
 **Citation key:** `2026.ZHANG.limix2contextualmechanismnetworkgeneralstructureddataintelligence`.
 
@@ -5087,8 +5066,7 @@ baselines and per-dataset causal results are reported in detail, and the authors
 caution that cross-model gaps cannot be attributed to design alone (§6.2).
 
 **Limitations.** Unreviewed technical report from the model's authors. No CCMM-versus-target-only
-ablation isolates the objective's contribution from architecture and prior changes. The 2B
-extrapolation is a forecast (author-stated). Conditional predictions under many masks do not
+ablation isolates the objective's contribution from architecture and prior changes. The dashed log-linear fit extrapolates to two billion parameters. That endpoint is a forecast, outside the measured training runs. Conditional predictions under many masks do not
 by themselves guarantee a coherent joint distribution or identify interventions. The skeleton
 probe neither orients edges nor estimates effects, and spreading group-level attention
 uniformly over features (author-stated protocol) structurally handicaps row-compressing models
@@ -5188,7 +5166,7 @@ calibration evaluation.
 
 **Zotero citation key:** `2026.XIA.tabularfoundationmodelsweightedregressionclassification`
 
-**Where it fits.** An extension of [TabPFN-3.5](#tabpfn-3-5) addresses a problem that arises even when every recorded outcome is accurate. Some cases are less likely to be observed.
+**Where it fits.** WeightedPFN, an extension of [TabPFN-3.5](#tabpfn-3-5), addresses a problem that arises even when every recorded outcome is accurate. Some cases are less likely to be observed.
 
 **What it contains.** Xia et al. incorporate weights into attention and normalize the training loss. On TALENT, when observation depends on both features and outcome, mean scaled RMSE falls from 0.583 for TabPFN-3.5 to 0.547. Under completely random missingness the respective errors are 0.448 and 0.458.
 
@@ -5234,7 +5212,7 @@ of Freiburg / Prior Labs / ELLIS Tübingen · code:
 
 **Where it fits.** Hoo et al. turn a forecasting horizon into a table of unlabelled rows. Their [earlier study](#tabpfn-ts-2024) motivated this construction. The journal paper asks which parts of it transfer when future covariates are available and which depend on the tabular backbone.
 
-**What it contains.** TabPFN-TS uses the frozen 11M-parameter [TabPFNv2](#tabpfn-v2-nature). Historical rows pair time features with observed values. Future rows supply timestamps and any covariates known at prediction time. A distribution for each future value supplies both point and quantile forecasts. The authors compare univariate forecasts on GIFT-Eval and covariate-informed forecasts on a subset of fev-bench. They also vary the features and backbone.
+**What it contains.** Hoo et al. describe the frozen [TabPFNv2](#tabpfn-v2-nature) forecaster as an 11M-parameter model. Wang et al. report 7.24M for their classification comparison. These study-specific counts should not be used interchangeably. Historical rows pair time features with observed values. Future rows supply timestamps and any covariates known at prediction time. A distribution for each future value supplies both point and quantile forecasts. The authors compare univariate forecasts on GIFT-Eval and covariate-informed forecasts on a subset of fev-bench. They also vary the features and backbone.
 
 **Key results.** TabPFN-TS trails the leading specialist models on the univariate comparison but competes with much larger models. Its strongest results come on the covariate-informed tasks. The distinction matters because a future calendar flag can be known in advance, whereas the realised value of a future sensor reading usually cannot.
 
@@ -5325,9 +5303,9 @@ demonstrate, a jointly conditioned or ICL-only multimodal TFM; none is proposed.
 
 **Zotero citation key:** `2026.LI.robustnesspriorregressioncontextcontaminatedtables`
 
-**Where it fits.** [WeightedPFN](#tabular-foundation-models) changes how much to trust a row given a weight. Li asks what a predictor can learn when nobody identifies the damaged rows.
+**Where it fits.** Xia et al.’s [WeightedPFN](#tabular-foundation-models) changes how much to trust a row given a weight. Li asks what a predictor can learn when nobody identifies the damaged rows.
 
-**What it contains.** Li continues training TabPFN-3.5 with deliberately corrupted context responses while keeping the query targets clean. On 25 confirmation tables with 256 context rows, shifting a fifth of the responses by eight standard deviations gives the adapted model a 54% reduction in error at a 1.4% cost on clean data. A revised TabICLv2 recipe is evaluated on another 12 tables.
+**What it contains.** Li continues training TabPFN-3.5 with deliberately corrupted context responses while keeping the query targets clean. On 25 confirmation tables with 256 context rows, shifting a fifth of the responses by eight standard deviations reduces the continuous ranked probability score by 54%. The geometric mean of the per-table score ratios to the released model is 0.460 under contamination and 1.014 on clean data. A revised TabICLv2 recipe is evaluated on another 12 tables.
 
 **Strengths.** The paper follows a costly first attempt on TabICLv2 with a separate test of the revised recipe and reports both outcomes.
 
@@ -5352,9 +5330,9 @@ demonstrate, a jointly conditioned or ICL-only multimodal TFM; none is proposed.
 
 A fine-tuned model wins on 38 of 55 datasets across the 16 model–method combinations. That count answers a different question from whether tuning improves a given model. For TabPFN v2 the mean normalized score rises from 0.921 with frozen weights to 0.948 with validation selection, then falls to 0.910 if the final checkpoint is used. For TabPFN-3.5 the same three values are 0.983, 0.989 and 0.983. Every model loses on some datasets.
 
-**Strengths.** The paired comparison separates the effect of training from the effect of checkpoint selection. The task tables retain raw metrics, so readers can check whether an average gain matters for a particular dataset. Tables 1 and 6 also show the trade-off in compute. TabPFN v2 used 101 GPU-hours across the suite and TabPFN-3.5 used 37 on mixed hardware.
+**Strengths.** The paired comparison separates the effect of training from the effect of checkpoint selection. The task tables retain raw metrics, so readers can check whether an average gain matters for a particular dataset. Tables 1 and 6 report compute alongside performance.
 
-**Limitations.** The study uses three seeds but only one split for datasets with at least 2,500 rows. Below that threshold it uses three folds. The normalized scores depend on the comparison set. Selecting an epoch within a training run leaves open how well a validation rule could choose between training and staying frozen on a new dataset. The main metrics do not establish calibration after adaptation.
+**Limitations.** The study uses three seeds but only one split for datasets with at least 2,500 rows. Below that threshold it uses three folds. The normalized scores depend on the comparison set and combine ratios of ROC-AUC, log loss and RMSE. Equal changes in those ratios need not have equal practical value. The reported totals of 101 GPU-hours for TabPFN v2 and 37 for TabPFN-3.5 span different hardware, so the ratio does not measure a controlled speedup. Selecting an epoch within a training run leaves open how well a validation rule could choose between training and staying frozen on a new dataset. The main metrics do not establish calibration after adaptation.
 
 **Evidence.** Sections 2–3, Figures 1–2 and Tables 1–6.
 
