@@ -330,7 +330,7 @@ one project's pipeline. Project-specific notes live in that project's own
 | [`CHANGELOG.md`](CHANGELOG.md) | Human-readable log of library updates, newest first, one dated section per day. Read it before moving a project's pin. |
 | [`AGENTS.md`](AGENTS.md) | The contract for AI agents. Which side of the read-only boundary you are on, and the rules for each side. |
 | [`PROJECT_SPECIFIC.template.md`](PROJECT_SPECIFIC.template.md) | Template a consuming project copies to `PROJECT_SPECIFIC.md` for its own notes. Gitignored here under that name. |
-| [`requirements.txt`](requirements.txt) | Dependencies of the maintenance scripts — and nothing else. There is deliberately no `pyproject.toml`: this is a knowledge base, not an installable package. |
+| [`pyproject.toml`](pyproject.toml) and [`uv.lock`](uv.lock) | Locked maintenance tools. Packaging is disabled. [`requirements.txt`](requirements.txt) lists the direct dependencies for legacy callers. |
 
 ## `papers/` — the literature
 
@@ -374,20 +374,28 @@ moves every line by thousands.
 
 ## `scripts/` — the maintenance tools
 
-Run everything from the repository root. Set up once (Windows PowerShell;
-one command per line, no `&&`):
+The maintenance tools use Python 3.14, Git and uv. Packaging is disabled.
+Consumers can read the library without installing any dependencies. Use a
+separate external environment per checkout. Run this in PowerShell from the
+standalone repository root, choosing a distinct work directory for any other clone.
 
-```bash
-python -m venv .venv
+```powershell
+$work = Join-Path $HOME 'Project Work/TFM Library'
+$env:UV_PROJECT_ENVIRONMENT = Join-Path $work '.venv'
+$env:UV_CACHE_DIR = Join-Path $HOME 'Project Work/_Shared/Package Cache/uv'
+$env:UV_LINK_MODE = 'copy'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+$env:TEMP = $env:TMP = Join-Path $work 'temp'
+New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
+uv sync --locked --python 3.14
+if ($LASTEXITCODE) { throw 'Locked sync failed' }
+& "$env:UV_PROJECT_ENVIRONMENT\Scripts\Activate.ps1"
 ```
 
-```bash
-.venv\Scripts\Activate.ps1
-```
-
-```bash
-pip install -r requirements.txt
-```
+Run the Python commands below in that shell. For a single offline check,
+`uv run --locked python -B scripts/maintain.py --check-only --only docs`
+uses the same environment. Keep the lock with its manifest when restoring a
+revision. The legacy direct pins in `requirements.txt` omit transitive dependencies.
 
 ### The two you actually run
 

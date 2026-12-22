@@ -4,6 +4,10 @@ Human-readable log of library updates, **newest first**. Consuming projects
 pin a commit of this repo — read this to decide whether to update your pin.
 One line per change; one dated section per day.
 
+## 2026-12-22
+
+- Locked the maintenance dependencies for Python 3.14 and added support for a checkout-specific external environment in the offline hook.
+
 ## 2026-12-14
 
 - Added 13 papers and one HTML report. The collection now covers 90 papers plus the TabPFN-4 preview.

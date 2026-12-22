@@ -118,7 +118,7 @@ def pdf_text(pdf: Path, pages: int = 2) -> str:
     try:
         from pypdf import PdfReader
     except ImportError:
-        sys.exit("pypdf is required:  pip install -r requirements.txt")
+        sys.exit("pypdf is required. Follow the locked environment setup in README.md.")
     reader = PdfReader(str(pdf))
     return "\n".join((p.extract_text() or "") for p in reader.pages[:pages])
 

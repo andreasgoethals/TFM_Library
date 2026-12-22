@@ -19,7 +19,7 @@ Usage (from the library root)::
 Each extraction records the PDF's SHA-256 in ``papers/text_sources.json``,
 so a replaced PDF is reported (``--check``) or re-extracted (``--all``).
 
-Requires ``pypdf`` (``pip install -r requirements.txt``).
+Requires ``pypdf`` from the locked maintenance environment in README.md.
 """
 
 from __future__ import annotations

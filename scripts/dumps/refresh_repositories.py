@@ -53,7 +53,7 @@ Very large and non-Git sources
     scripts/dumps/refresh_external_sources.py or the normal maintain.py entrypoint.
 
 Dependencies
-    ``pip install -r requirements.txt``  (gitingest, pypdf).
+    Use the locked maintenance environment in README.md (gitingest, pypdf).
 """
 
 from __future__ import annotations
@@ -520,7 +520,7 @@ def refresh_one(
     except ImportError:                                            # pragma: no cover
         return _Result(filename, url, "FAIL",
                        reason="gitingest is not installed. "
-                              "Install with: pip install gitingest")
+                              "Follow the locked environment setup in README.md.")
 
     # Clean up any leftover temp from a previous interrupted run.
     if tmp.exists():
