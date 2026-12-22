@@ -72,6 +72,7 @@ Directory structure:
     │       │       ├── __init__.py
     │       │       ├── attention_backends.py
     │       │       ├── attention_gqa_check.py
+    │       │       ├── attention_readout.py
     │       │       ├── bar_distribution.py
     │       │       ├── chunked_evaluate.py
     │       │       ├── column_embeddings.py
@@ -157,6 +158,7 @@ Directory structure:
     │   ├── conftest.py
     │   ├── quick_test.py
     │   ├── test_additional_model_input.py
+    │   ├── test_attention_readout.py
     │   ├── test_batched_members.py
     │   ├── test_batched_prediction_data_util.py
     │   ├── test_batched_prediction_shape_safety.py
@@ -193,6 +195,7 @@ Directory structure:
     │   ├── test_save_load_fitted_model.py
     │   ├── test_settings.py
     │   ├── test_skill_md.py
+    │   ├── test_sklearn_compat.py
     │   ├── test_utils.py
     │   ├── test_validation.py
     │   ├── test_visualisation.py
@@ -777,6 +780,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [10.5.0] - 2026-12-16
+
+### Added
+
+- Add `get_attention_readout` to `TabPFNClassifier` and `TabPFNRegressor` (TabPFN v3 and v3.5). It returns the attention that test rows put on train rows, from the classifier's attention decoder (`layer="decoder"`) or from the last ICL layer (`layer="last_icl"`, also for regression). A regressor fitted on several targets returns one readout per target. ([#1482](https://github.com/PriorLabs/TabPFN/pull/1482))
+
+### Fixed
+
+- `import tabpfn` works with scikit-learn 1.10, and on it the CPU quantile preprocessing gives the same features as on earlier versions. ([#1487](https://github.com/PriorLabs/TabPFN/pull/1487))
+- Fix `inference_precision=torch.bfloat16`, which raised `TypeError: Got unsupported ScalarType BFloat16` in fit or predict. The GPU preprocessing now reads the rows in float32 and casts them to bfloat16 only for the model. ([#1490](https://github.com/PriorLabs/TabPFN/pull/1490))
+
 
 ## [10.4.0] - 2026-12-14
 
@@ -1882,7 +1897,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tabpfn"
-version = "10.4.0"
+version = "10.5.0"
 dependencies = [
   "torch>=2.5",
   "safetensors>=0.4.0",
@@ -1949,8 +1964,6 @@ dev = [
   # This version must be the same as in [tool.ruff] below and in .pre-commit-config.yaml
   "ruff==0.15.12",
   "mypy==2.4.1", # This version must be the same as in .pre-commit-config.yaml
-  # Test
-  "pytest-xdist>=3.8.0",
   # Changelog
   "towncrier>=24.8.0",
   # Docs
@@ -1973,6 +1986,7 @@ ci = [
   "licensecheck>=2025.1.0,!=2026.0.2,!=2026.0.3",  # 2026.0.2 and 2026.0.3 are borked and crash the CI
   "onnx>=1.19.0",  # We run onnx export in the tests, but not in the production package.
   "pytest-mock>=3.14.1",
+  "pytest-xdist>=3.8.0",
   "pytest>=8.4.2",
 ]
 
@@ -1994,6 +2008,7 @@ addopts = "--durations=10 -vv"
 markers = [
     "slow: slow tests that we run only on merge, rather than in PRs",
     "hopper: tests requiring a Hopper-class GPU (sm90) and the package of the backend under test (flash_attn_interface for FA3, flash-attn-4 for FA4); skipped automatically elsewhere",
+    "cpu_only: tests that only run on CPU, whatever devices are available; skipped when TABPFN_EXCLUDE_DEVICES excludes cpu",
     "blackwell: tests requiring a Blackwell-class GPU (sm100+) and the flash-attn-4 package; FA4 tests carry both hopper and blackwell since FA4 serves either; skipped automatically elsewhere",
 ]
 
@@ -8438,7 +8453,11 @@ from tabpfn.validation import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from tabpfn.architectures.interface import Architecture, ArchitectureConfig
+    from tabpfn.architectures.interface import (
+        Architecture,
+        ArchitectureConfig,
+        AttentionReadout,
+    )
     from tabpfn.architectures.kv_cache import KVCachePrecision
     from tabpfn.classifier import TabPFNClassifier
     from tabpfn.constants import MemorySavingMode, YType
@@ -9959,6 +9978,144 @@ def get_embeddings(
     return np.array(embeddings)
 
 
+def _check_attention_readout_supported(
+    model: TabPFNClassifier | TabPFNRegressor,
+    layer: AttentionReadout,
+    is_regressor: bool,  # noqa: FBT001
+) -> None:
+    """Raise unless the fitted model's engine and every model support `layer`."""
+    if layer == "decoder" and is_regressor:
+        raise TabPFNValidationError(
+            "The regressor has no attention decoder; its output head is a linear "
+            "layer. Use layer='last_icl' to read out the last attention layer."
+        )
+    if layer not in ("decoder", "last_icl"):
+        raise TabPFNValidationError(
+            f"Unknown attention readout layer {layer!r}; expected 'decoder' or "
+            "'last_icl'."
+        )
+    executor = model.executor_
+    if not isinstance(
+        executor,
+        (
+            InferenceEngineOnDemand,
+            InferenceEngineCachePreprocessing,
+            InferenceEngineExplicitKVCache,
+        ),
+    ):
+        raise TabPFNValidationError(
+            "get_attention_readout needs a model fitted with `fit`; models fitted "
+            "with `fit_from_preprocessed` are not supported."
+        )
+    for cache in executor.model_caches:
+        architecture = cache.get_any()
+        if layer not in architecture.supported_attention_readouts:
+            raise TabPFNValidationError(
+                f"The {type(architecture).__name__} architecture does not support "
+                f"the {layer!r} attention readout. It is available for TabPFN v3 "
+                "and v3.5 checkpoints."
+            )
+
+
+def get_attention_readout(
+    model: TabPFNClassifier | TabPFNRegressor,
+    X: XType,
+    layer: AttentionReadout,
+    *,
+    average_over_estimators: bool = True,
+) -> np.ndarray:
+    """Read out the attention each test row pays to the training rows.
+
+    TabPFN predicts a test row by attending to the training rows. This returns
+    those attention weights for one attention layer, averaged over its heads.
+
+    Args:
+        model: A fitted TabPFNClassifier or TabPFNRegressor with a TabPFN v3 or
+            v3.5 checkpoint.
+        X: The test rows.
+        layer: Which attention to read out.
+            - ``"decoder"`` (classification only): the decoder head. The
+              prediction is the average of the training labels weighted by
+              these weights, so summing a test row's weights per training label
+              gives its class vote. With ``softmax_temperature=1.0`` and
+              ``balance_probabilities=False`` the ensemble average of the vote
+              is ``predict_proba``, up to the head's log clamping.
+            - ``"last_icl"``: the last in-context-learning attention layer, for
+              both tasks. Its output still passes through an MLP and the output
+              head, so these weights show which training rows a test row looked
+              at last, not how much each one moves the prediction.
+        average_over_estimators: If True, average the weights over the ensemble
+            members. If False, keep one matrix per member.
+
+    Returns:
+        Shape ``(n_test, n_train)`` when ``average_over_estimators`` is True,
+        else ``(n_estimators, n_test, n_train)``. Column ``j`` is the training
+        row at position ``j`` of the data passed to ``fit``. Each member's
+        weights are non-negative and sum to 1 over the training rows. Rows a
+        member did not see, because of row subsampling, get weight 0 for that
+        member. The array has ``n_estimators * n_test * n_train`` float32 values
+        before averaging, so predict on few test rows when the context is large.
+
+    Raises:
+        TabPFNValidationError: If the model or ``layer`` does not support the
+            readout, the model was fitted with ``fit_from_preprocessed``, or a
+            regressor was fitted on a constant target.
+    """
+    check_is_fitted(model)
+    # Avoid circular imports
+    from tabpfn.regressor import TabPFNRegressor  # noqa: PLC0415
+
+    is_regressor = isinstance(model, TabPFNRegressor)
+    if is_regressor and getattr(model, "is_constant_target_", False):
+        # A constant-target fit skips the model, so there is no attention to read.
+        # Any executor left from an earlier fit belongs to other training data.
+        raise TabPFNValidationError(
+            "get_attention_readout is not available for a regressor fitted on a "
+            "constant target: the model is not run, it predicts the constant."
+        )
+    _check_attention_readout_supported(model, layer, is_regressor)
+    executor = model.executor_
+
+    check_input_shape_matches(X, estimator=model)
+    X, _ = transform_columns(model, X)
+    X = clean_predict_input(model, X)
+
+    n_train = model.n_train_samples_
+    member_rows = model.ensemble_preprocessor_.subsample_row_indices
+    weights: list[np.ndarray] = []
+    # The readout is an argument of this call's forward passes, not a flag on the
+    # shared model, so concurrent calls on the same estimator do not interfere.
+    for member, (output, _) in enumerate(
+        executor.iter_outputs(
+            X,
+            autocast=model.use_autocast_,
+            task_type="regression" if is_regressor else "multiclass",
+            only_return_standard_out=False,
+            attention_readout=layer,
+        )
+    ):
+        output_dict = typing.cast("dict[str, torch.Tensor]", output)
+        member_weights = (
+            output_dict["attention_readout"].squeeze(1).float().cpu().numpy()
+        )
+        rows = None if member_rows is None else member_rows[member]
+        n_member_rows = n_train if rows is None else len(rows)
+        if member_weights.shape[1] != n_member_rows:
+            raise RuntimeError(
+                f"Ensemble member {member} attended to "
+                f"{member_weights.shape[1]} training rows, expected "
+                f"{n_member_rows}; cannot map its weights to the training rows."
+            )
+        if rows is not None:
+            full = np.zeros((member_weights.shape[0], n_train), np.float32)
+            np.add.at(full, (slice(None), rows), member_weights)
+            member_weights = full
+        weights.append(member_weights)
+
+    stacked = np.stack(weights)
+    return stacked.mean(axis=0) if average_over_estimators else stacked
+
+
 
 ================================================
 FILE: src/tabpfn/browser_auth.py
@@ -10916,6 +11073,7 @@ from tabpfn.base import (
     determine_precision,
     estimator_to_device,
     expand_dates_and_text,
+    get_attention_readout,
     get_embeddings,
     initialize_model_variables_helper,
     reject_categoricals_for_differentiable_input,
@@ -11011,6 +11169,7 @@ if TYPE_CHECKING:
     from tabpfn.architectures.interface import (
         Architecture,
         ArchitectureConfig,
+        AttentionReadout,
         PerformanceOptions,
     )
     from tabpfn.architectures.kv_cache import KVCachePrecision
@@ -13257,6 +13416,40 @@ class TabPFNClassifier(ClassifierMixin, BaseEstimator):
         """
         return get_embeddings(self, X, data_source)
 
+    def get_attention_readout(
+        self,
+        X: XType,
+        layer: AttentionReadout = "decoder",
+        *,
+        average_over_estimators: bool = True,
+    ) -> np.ndarray:
+        """Get the attention each test row in ``X`` pays to the training rows.
+
+        Supported for TabPFN v3 and v3.5 checkpoints. See
+        :func:`tabpfn.base.get_attention_readout`.
+
+        Args:
+            X : XType
+                The test rows.
+            layer : {"decoder", "last_icl"}, default="decoder"
+                ``"decoder"`` reads the decoder head, whose weights are the class
+                vote: summing a test row's weights per training label gives the
+                vote that ``predict_proba`` is computed from. ``"last_icl"`` reads
+                the last in-context-learning attention layer, the same layer as
+                :meth:`TabPFNRegressor.get_attention_readout`.
+            average_over_estimators : bool, default=True
+                Average over the ensemble members, or keep one matrix per member.
+
+        Returns:
+            np.ndarray
+                Shape ``(n_test, n_train)``, or ``(n_estimators, n_test, n_train)``
+                when ``average_over_estimators`` is False. Columns follow the rows
+                passed to ``fit``; each member's weights sum to 1 per test row.
+        """
+        return get_attention_readout(
+            self, X, layer, average_over_estimators=average_over_estimators
+        )
+
     def save_fit_state(self, path: Path | str) -> None:
         """Save a fitted classifier, light wrapper around save_fitted_tabpfn_model."""
         save_fitted_tabpfn_model(self, path)
@@ -13846,7 +14039,11 @@ from tabpfn.settings import settings
 from tabpfn.utils import as_tensor_to_read, get_autocast_context
 
 if TYPE_CHECKING:
-    from tabpfn.architectures.interface import Architecture, PerformanceOptions
+    from tabpfn.architectures.interface import (
+        Architecture,
+        AttentionReadout,
+        PerformanceOptions,
+    )
     from tabpfn.architectures.kv_cache import KVCache
     from tabpfn.preprocessing import EnsembleConfig
     from tabpfn.preprocessing.ensemble import (
@@ -13905,8 +14102,13 @@ def _model_forward_kwargs(
     task_type: str,
     estimator_ids: list[int],
     additional_model_input: Any,
+    attention_readout: AttentionReadout | None = None,
 ) -> dict[str, Any]:
-    """Return the metadata arguments accepted by the architecture."""
+    """Return the metadata arguments accepted by the architecture.
+
+    ``attention_readout`` is passed as a forward argument, never set on the shared
+    model, so concurrent calls on one fitted estimator do not see each other's.
+    """
     parameters = _forward_parameters(model)
     kwargs: dict[str, Any] = {}
     if "task_type" in parameters:
@@ -13915,6 +14117,8 @@ def _model_forward_kwargs(
         kwargs["estimator_ids"] = estimator_ids
     if additional_model_input is not None:
         kwargs["additional_input"] = additional_model_input
+    if attention_readout is not None:
+        kwargs["attention_readout"] = attention_readout
     return kwargs
 
 
@@ -13983,7 +14187,7 @@ def _prepare_member_inputs(
     """
     X, y = _prepare_model_inputs(
         device,
-        force_inference_dtype,
+        _preprocessing_dtype(force_inference_dtype),
         member.X_train,
         X_test,
         member.y_train,
@@ -14002,9 +14206,23 @@ def _prepare_member_inputs(
         compute_device=device,
     )
     if force_inference_dtype is not None:
-        # A step may compute and return float32 under a lower precision.
         X = X.type(force_inference_dtype)
+        y = y.type(force_inference_dtype)
     return X, y, feature_schema.indices_for(FeatureModality.CATEGORICAL)
+
+
+def _preprocessing_dtype(force_inference_dtype: torch.dtype | None) -> torch.dtype:
+    """The dtype the GPU preprocessing reads the rows in.
+
+    bfloat16 rows go in as float32: bfloat16 keeps only 8 significant bits, and
+    numpy, which the row-hashing step uses, has no bfloat16. float16 rows stay
+    float16: a feature too large for float16 turns NaN in its preprocessing, which
+    the model imputes, but preprocessed in float32 it reaches the model finite and
+    overflows its float16 forward.
+    """
+    if force_inference_dtype in (None, torch.bfloat16):
+        return torch.float32
+    return force_inference_dtype
 
 
 def _member_rows(
@@ -14515,6 +14733,7 @@ class InferenceEngineOnDemand(MultiDeviceInferenceEngine):
         autocast: bool,
         task_type: str,
         only_return_standard_out: bool = True,
+        attention_readout: AttentionReadout | None = None,
     ) -> Iterator[tuple[torch.Tensor | dict, EnsembleConfig]]:
         devices = self.get_devices()
         save_peak_mem = should_save_peak_mem(
@@ -14572,6 +14791,7 @@ class InferenceEngineOnDemand(MultiDeviceInferenceEngine):
                         X_tests=[em.transform_X_test(X) for em in members],
                         autocast=autocast,
                         only_return_standard_out=only_return_standard_out,
+                        attention_readout=attention_readout,
                         save_peak_mem=save_peak_mem,
                         task_type=task_type,
                     )
@@ -14606,6 +14826,7 @@ class InferenceEngineOnDemand(MultiDeviceInferenceEngine):
         only_return_standard_out: bool,
         save_peak_mem: bool,
         task_type: str,
+        attention_readout: AttentionReadout | None = None,
     ) -> _MemberOutputs:
         """Run the members' forward passes on the given device, batched when possible.
 
@@ -14626,6 +14847,7 @@ class InferenceEngineOnDemand(MultiDeviceInferenceEngine):
             task_type=task_type,
             sample_weight_mode=self.ensemble_preprocessor.sample_weight_mode,
             additional_model_input=self.ensemble_preprocessor.additional_model_input,
+            attention_readout=attention_readout,
         )
 
 
@@ -14850,6 +15072,7 @@ class InferenceEngineCachePreprocessing(MultiDeviceInferenceEngine):
         autocast: bool,
         task_type: str,
         only_return_standard_out: bool = True,
+        attention_readout: AttentionReadout | None = None,
     ) -> Iterator[tuple[torch.Tensor | dict, EnsembleConfig]]:
         devices = self.get_devices()
 
@@ -14893,6 +15116,7 @@ class InferenceEngineCachePreprocessing(MultiDeviceInferenceEngine):
                 X_tests=[_transform_X_test(members[i]) for i in group],
                 autocast=autocast,
                 only_return_standard_out=only_return_standard_out,
+                attention_readout=attention_readout,
                 save_peak_mem=save_peak_mem,
                 task_type=task_type,
             )
@@ -14929,6 +15153,7 @@ class InferenceEngineCachePreprocessing(MultiDeviceInferenceEngine):
         only_return_standard_out: bool,
         save_peak_mem: bool,
         task_type: str,
+        attention_readout: AttentionReadout | None = None,
     ) -> _MemberOutputs:
         """Run the members' forward passes on the given device, batched when possible.
 
@@ -14949,6 +15174,7 @@ class InferenceEngineCachePreprocessing(MultiDeviceInferenceEngine):
             task_type=task_type,
             sample_weight_mode=self.ensemble_preprocessor.sample_weight_mode,
             additional_model_input=self.ensemble_preprocessor.additional_model_input,
+            attention_readout=attention_readout,
         )
 
     @override
@@ -15439,6 +15665,7 @@ class InferenceEngineExplicitKVCache(MultiDeviceInferenceEngine):
         autocast: bool,
         task_type: str,
         only_return_standard_out: bool = True,
+        attention_readout: AttentionReadout | None = None,
     ) -> Iterator[tuple[torch.Tensor | dict, EnsembleConfig]]:
         devices = self.get_devices()
 
@@ -15464,6 +15691,7 @@ class InferenceEngineExplicitKVCache(MultiDeviceInferenceEngine):
                 X_tests=[members[i].transform_X_test(X) for i in group],
                 autocast=autocast,
                 only_return_standard_out=only_return_standard_out,
+                attention_readout=attention_readout,
                 save_peak_mem=save_peak_mem,
                 task_type=task_type,
             )
@@ -15499,6 +15727,7 @@ class InferenceEngineExplicitKVCache(MultiDeviceInferenceEngine):
         only_return_standard_out: bool,
         save_peak_mem: bool,
         task_type: str,
+        attention_readout: AttentionReadout | None = None,
     ) -> _MemberOutputs:
         """Predict the test rows of the members sharing ``kv_caches[cache_index]``.
 
@@ -15513,7 +15742,7 @@ class InferenceEngineExplicitKVCache(MultiDeviceInferenceEngine):
         """
         members = [self.ensemble_members[i] for i in self.cache_groups[cache_index]]
         model = self.model_caches[members[0].config._model_index].get(device)
-        dtype = self.force_inference_dtype or torch.float32
+        dtype = _preprocessing_dtype(self.force_inference_dtype)
 
         xs: list[torch.Tensor] = []
         ys: list[torch.Tensor] = []
@@ -15533,9 +15762,6 @@ class InferenceEngineExplicitKVCache(MultiDeviceInferenceEngine):
                 use_fitted_cache=True,
                 feature_schema=member.feature_schema,
             )
-            # Cast post-preproc tensors back to force_inference_dtype if set —
-            # GPU preprocessing may emit fp32 internally (SVD/quantile for
-            # numerical stability) even under a fp16 run.
             if self.force_inference_dtype is not None:
                 X_test_tensor = X_test_tensor.type(self.force_inference_dtype)
                 y_train = y_train.type(self.force_inference_dtype)
@@ -15563,6 +15789,7 @@ class InferenceEngineExplicitKVCache(MultiDeviceInferenceEngine):
             task_type,
             [member.config.estimator_id for member in members],
             self.ensemble_preprocessor.additional_model_input,
+            attention_readout,
         )
         row_weight_kwargs = _row_weight_kwargs(
             members, self.ensemble_preprocessor.sample_weight_mode, X.device, X.dtype
@@ -15656,7 +15883,7 @@ def _concat_test_chunks(
     """Reassemble the outputs of a forward that was run in test-row chunks."""
     if not isinstance(outputs[0], dict):
         return torch.cat(outputs)  # type: ignore[arg-type]
-    concat_keys = {"standard", "test_embeddings"}
+    concat_keys = {"standard", "test_embeddings", "attention_readout"}
     shared_keys = {"train_embeddings"}
     unexpected = outputs[0].keys() - concat_keys - shared_keys
     if unexpected:
@@ -15686,6 +15913,7 @@ def _call_model_on_members(  # noqa: PLR0913
     task_type: str,
     sample_weight_mode: str | None,
     additional_model_input: Any,
+    attention_readout: AttentionReadout | None = None,
 ) -> _MemberOutputs:
     """Forward the members, which share a model, from their train and test rows.
 
@@ -15734,6 +15962,7 @@ def _call_model_on_members(  # noqa: PLR0913
             task_type,
             [members[i].config.estimator_id for i in positions],
             additional_model_input,
+            attention_readout,
         )
         with (
             get_autocast_context(device, enabled=autocast),
@@ -15830,7 +16059,7 @@ def _model_input_device(
     """
     if "x_host" not in _forward_parameters(model) or device.type == "cpu":
         return device
-    dtype = force_inference_dtype if force_inference_dtype else torch.float32
+    dtype = _preprocessing_dtype(force_inference_dtype)
     num_columns = X_train.shape[1] if len(X_train) else X_test.shape[1]
     nbytes = (len(X_train) + len(X_test)) * num_columns * dtype.itemsize
     if nbytes >= settings.tabpfn.host_model_input_min_bytes:
@@ -19413,6 +19642,7 @@ from tabpfn.base import (
     determine_precision,
     estimator_to_device,
     expand_dates_and_text,
+    get_attention_readout,
     get_embeddings,
     initialize_model_variables_helper,
     reject_categoricals_for_differentiable_input,
@@ -19515,6 +19745,7 @@ if TYPE_CHECKING:
         Architecture,
         ArchitectureConfig,
         PerformanceOptions,
+        RegressorAttentionReadout,
     )
     from tabpfn.architectures.kv_cache import KVCachePrecision
     from tabpfn.constants import MemorySavingMode, XType, YType
@@ -22432,6 +22663,56 @@ class TabPFNRegressor(RegressorMixin, BaseEstimator):
         )
         return get_embeddings(self, X, data_source)
 
+    def get_attention_readout(
+        self,
+        X: XType,
+        layer: RegressorAttentionReadout = "last_icl",
+        *,
+        average_over_estimators: bool = True,
+    ) -> np.ndarray:
+        """Get the attention each test row in ``X`` pays to the training rows.
+
+        Supported for TabPFN v3 and v3.5 checkpoints. See
+        :func:`tabpfn.base.get_attention_readout`.
+
+        Args:
+            X : XType
+                The test rows.
+            layer : {"last_icl"}, default="last_icl"
+                The regressor's output head is a linear layer, not an attention,
+                so the readout comes from the last in-context-learning attention
+                layer. Its output still passes through an MLP and the output head:
+                the weights show which training rows a test row attended to, not
+                how much each one moves the prediction. The type only admits
+                ``"last_icl"``, so a type checker rejects ``"decoder"``, which is
+                for the classifier only.
+            average_over_estimators : bool, default=True
+                Average over the ensemble members, or keep one matrix per member.
+
+        Returns:
+            np.ndarray
+                Shape ``(n_test, n_train)``, or ``(n_estimators, n_test, n_train)``
+                when ``average_over_estimators`` is False. Columns follow the rows
+                passed to ``fit``; each member's weights sum to 1 per test row.
+                After a fit on several targets, one readout per target, stacked on
+                a leading axis: ``(n_targets, n_test, n_train)``, or
+                ``(n_targets, n_estimators, n_test, n_train)``. The targets differ
+                because the training labels are part of the attention's input.
+        """
+        check_is_fitted(self)
+        if self.target_estimators_ is not None:
+            return np.stack(
+                [
+                    est.get_attention_readout(
+                        X, layer, average_over_estimators=average_over_estimators
+                    )
+                    for est in self.target_estimators_
+                ]
+            )
+        return get_attention_readout(
+            self, X, layer, average_over_estimators=average_over_estimators
+        )
+
     def save_fit_state(self, path: Path | str) -> None:
         """Save a fitted regressor, light wrapper around save_fitted_tabpfn_model."""
         self._raise_if_multi_target(
@@ -24204,6 +24485,16 @@ import torch
 from pydantic.dataclasses import dataclass
 from torch import Tensor, nn
 
+AttentionReadout = Literal["decoder", "last_icl"]
+"""An attention layer whose weights over the training rows can be read out.
+
+- `"decoder"`: the classification decoder, whose weights are the class vote.
+- `"last_icl"`: the last in-context-learning attention layer, for both tasks.
+"""
+
+RegressorAttentionReadout = Literal["last_icl"]
+"""The attention readouts of a regressor: it has no attention decoder."""
+
 
 @dataclass
 class ArchitectureConfig:
@@ -24392,6 +24683,18 @@ class Architecture(nn.Module, ABC):
     TabPFNClassifier or TabPFNRegressor to form the complete model.
     """
 
+    supported_attention_readouts: frozenset[AttentionReadout] = frozenset()
+    """The attention readouts `forward` can return, see its `attention_readout`.
+
+    An architecture that lists any here takes an `attention_readout` keyword
+    argument in `forward`. When it is given, `forward` must also get
+    `only_return_standard_out=False`, and its output gains an
+    `"attention_readout"` entry of shape `(test rows, batch size, train rows)`:
+    the attention each test row pays to the training rows, averaged over heads,
+    summing to 1 over the training rows. The readout is an argument of the call,
+    not state of the model, so concurrent calls on one model do not interfere.
+    """
+
     @overload
     @abstractmethod
     def forward(
@@ -24466,6 +24769,9 @@ class Architecture(nn.Module, ABC):
         An architecture may also take an `additional_input` keyword argument: the
         `additional_model_input` given to `fit`, passed unchanged. It is passed
         only when given.
+        An architecture that supports attention readouts also takes an
+        `attention_readout` keyword argument, see `supported_attention_readouts`.
+        It is passed only when a readout is asked for.
 
         Returns:
             If `only_return_standard_out`, then a Tensor of shape
@@ -28915,7 +29221,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import logging as _logging
-import math
 from collections.abc import Callable, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -28932,6 +29237,7 @@ from tabpfn.architectures.interface import (
     DEFAULT_ESTIMATOR_BATCH_BUDGET,
     Architecture,
     ArchitectureConfig,
+    AttentionReadout,
     EstimatorBatchBudget,
     PerformanceOptions,
 )
@@ -28944,6 +29250,11 @@ from tabpfn.architectures.kv_cache import (
 from tabpfn.architectures.shared.attention_backends import (
     kv_grid_dtype,
     recorded_attention_backends,
+)
+from tabpfn.architectures.shared.attention_readout import (
+    dense_cached_keys,
+    head_averaged_attention_weights,
+    icl_block_attention_weights,
 )
 from tabpfn.architectures.shared.chunked_evaluate import chunked_evaluate_maybe_inplace
 from tabpfn.architectures.shared.scaled_dot_product_attention import (
@@ -29530,9 +29841,8 @@ class ManyClassDecoder(nn.Module):
         an O(N*M) tensor.
         """
         q_BMHD, k_BNHD = self._project_q(train_keys_BNHD, test_embeddings)
-        scores_BHMN = torch.einsum("bmhd,bnhd->bhmn", q_BMHD, k_BNHD).float()
-        scores_BHMN /= math.sqrt(self.head_dim)
-        return torch.softmax(scores_BHMN, dim=-1).mean(dim=1)  # over heads -> (B, M, N)
+        # Scores in at least fp32 with autocast off, as fp16 ones can overflow.
+        return head_averaged_attention_weights(q_BMHD, k_BNHD)
 
 
 def _class_attention(
@@ -29992,6 +30302,38 @@ class ICLAttention(nn.Module):
                 else None,
             )
         return result, kv_entry
+
+    def attention_weights(
+        self,
+        x_BRE: torch.Tensor,
+        single_eval_pos: int,
+        *,
+        cached_kv: KVCacheEntry | QuantizedKVCacheEntry | None = None,
+    ) -> torch.Tensor:
+        """Attention of the test rows over the train rows, averaged over heads.
+
+        Takes the input of `forward`. Returns `(B, M, N)` for the M test rows and
+        N train rows: non-negative, summing to 1 over the train rows. `forward`
+        fuses this into attention kernels rather than materializing the O(N*M)
+        tensor.
+        """
+        B = x_BRE.shape[0]
+        if cached_kv is not None:
+            x_test_BME = x_BRE
+            k_BNJD = dense_cached_keys(cached_kv)
+        else:
+            N = single_eval_pos
+            x_test_BME = x_BRE[:, N:]
+            k_BNJD = self.k_projection(x_BRE[:, :N]).view(
+                B, N, self.num_kv_heads, self.head_dim
+            )
+            if self.num_kv_heads_test is not None:
+                k_BNJD = k_BNJD[:, :, : self.num_kv_heads_test]
+        M = x_test_BME.shape[1]
+        q_BMHD = self.q_projection(x_test_BME).view(B, M, self.num_heads, self.head_dim)
+        return head_averaged_attention_weights(
+            q_BMHD, k_BNJD, self.softmax_scaling_layer
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -30570,6 +30912,8 @@ class TabPFNV3(Architecture):
     7. ICL transformer: y_encoder + standard attention (train-keys only) + decoder
     """
 
+    supported_attention_readouts = frozenset({"decoder", "last_icl"})
+
     def __init__(
         self,
         *,
@@ -30731,6 +31075,7 @@ class TabPFNV3(Architecture):
         kv_cache: TabPFNV3Cache | None = None,
         return_kv_cache: bool = False,
         x_is_test_only: bool = False,
+        attention_readout: AttentionReadout | None = None,
     ) -> (
         torch.Tensor
         | dict[str, torch.Tensor]
@@ -30744,6 +31089,10 @@ class TabPFNV3(Architecture):
         train labels — the decoder reads ``y[:num_train]`` for the
         many-class head. Outside the cache path, ``x`` is always the full
         dataset and this flag is ignored.
+
+        ``attention_readout`` adds the attention weights of that layer over the
+        training rows to the output dict, see
+        ``Architecture.supported_attention_readouts``.
         """
         del task_type
         del categorical_inds
@@ -30801,6 +31150,17 @@ class TabPFNV3(Architecture):
         )
 
         # ---- Stage 3: ICL ----
+        readout = attention_readout
+        if readout is not None and only_return_standard_out:
+            raise ValueError(
+                "attention_readout needs only_return_standard_out=False: the "
+                "readout is returned in the output dict."
+            )
+        if readout == "decoder" and self.task_type != "multiclass":
+            raise ValueError(
+                "The decoder attention readout exists only for classification; "
+                "use attention_readout='last_icl' for regression."
+            )
         x_BRiD = x_BRiClE.flatten(-2)
         del x_BRiClE
 
@@ -30808,9 +31168,13 @@ class TabPFNV3(Architecture):
         kv_out: dict[int, KVCacheEntry | QuantizedKVCacheEntry] = {}
         kv_compute_dtype: torch.dtype | None = None
 
+        icl_readout: torch.Tensor | None = None
         if kv_cache is not None and not kv_cache.is_empty():
             # Cache path: no y_icl embedding; use cached K/V pairs
             for layer_idx, block in enumerate(self.icl_blocks):
+                icl_readout = self._last_icl_weights(
+                    readout, layer_idx, x_BRiD, 0, kv_cache.kv[layer_idx]
+                )
                 x_BRiD, _ = block(
                     x_BRiD,
                     0,
@@ -30825,6 +31189,9 @@ class TabPFNV3(Architecture):
 
             if return_kv_cache:
                 for layer_idx, block in enumerate(self.icl_blocks):
+                    icl_readout = self._last_icl_weights(
+                        readout, layer_idx, x_BRiD, num_train
+                    )
                     x_BRiD, kv_entry = block(
                         x_BRiD,
                         num_train,
@@ -30839,7 +31206,10 @@ class TabPFNV3(Architecture):
                     )
                     kv_out[layer_idx] = kv_entry
             else:
-                for block in self.icl_blocks:
+                for layer_idx, block in enumerate(self.icl_blocks):
+                    icl_readout = self._last_icl_weights(
+                        readout, layer_idx, x_BRiD, num_train
+                    )
                     if performance_options.force_recompute_layer:
                         x_BRiD, _ = torch.utils.checkpoint.checkpoint(
                             block,
@@ -30936,9 +31306,37 @@ class TabPFNV3(Architecture):
             }
             if train_emb is not None:
                 output["train_embeddings"] = train_emb.transpose(0, 1)
+            if readout == "decoder":
+                assert train_keys is not None
+                output["attention_readout"] = (
+                    self.many_class_decoder.attention_weights(train_keys, test_emb)
+                ).transpose(0, 1)
+            elif readout == "last_icl":
+                assert icl_readout is not None
+                output["attention_readout"] = icl_readout.transpose(0, 1)
         if return_kv_cache:
             return output, built_cache
         return output
+
+    def _last_icl_weights(
+        self,
+        readout: AttentionReadout | None,
+        layer_idx: int,
+        x_BRiD: torch.Tensor,
+        single_eval_pos: int,
+        cached_kv: KVCacheEntry | QuantizedKVCacheEntry | None = None,
+    ) -> torch.Tensor | None:
+        """The last ICL block's attention weights, from its input, if asked for.
+
+        Returns None for every other block, so assigning it in the block loop leaves
+        the last block's weights. Computed from this forward's own input rather than
+        by a hook on the shared block, which concurrent forwards would also fire.
+        """
+        if readout != "last_icl" or layer_idx != len(self.icl_blocks) - 1:
+            return None
+        return icl_block_attention_weights(
+            self.icl_blocks[layer_idx], x_BRiD, single_eval_pos, cached_kv=cached_kv
+        )
 
     @override
     def get_default_performance_options(self) -> PerformanceOptions:
@@ -31566,6 +31964,7 @@ from tabpfn.architectures.interface import (
     DEFAULT_ESTIMATOR_BATCH_BUDGET,
     Architecture,
     ArchitectureConfig,
+    AttentionReadout,
     EstimatorBatchBudget,
     PerformanceOptions,
 )
@@ -31578,6 +31977,11 @@ from tabpfn.architectures.kv_cache import (
 from tabpfn.architectures.shared.attention_backends import (
     kv_grid_dtype,
     recorded_attention_backends,
+)
+from tabpfn.architectures.shared.attention_readout import (
+    dense_cached_keys,
+    head_averaged_attention_weights,
+    icl_block_attention_weights,
 )
 from tabpfn.architectures.shared.chunked_evaluate import chunked_evaluate_maybe_inplace
 from tabpfn.architectures.shared.compile_utils import compile_when_enabled
@@ -32225,9 +32629,8 @@ class ManyClassDecoder(nn.Module):
         q_BMHD, train_keys_BNHD = self._project_queries(
             train_keys_BNHD, test_embeddings_BME
         )
-        scores_BHMN = torch.einsum("bmhd,bnhd->bhmn", q_BMHD, train_keys_BNHD).float()
-        scores_BHMN /= math.sqrt(self.head_dim)
-        return torch.softmax(scores_BHMN, dim=-1).mean(dim=1)
+        # Scores in at least fp32 with autocast off, as fp16 ones can overflow.
+        return head_averaged_attention_weights(q_BMHD, train_keys_BNHD)
 
 
 def _class_attention(
@@ -32880,6 +33283,42 @@ class ICLAttention(nn.Module):
                 else None,
             )
         return result, kv_entry
+
+    def attention_weights(
+        self,
+        x_BRE: torch.Tensor,
+        single_eval_pos: int,
+        *,
+        cached_kv: KVCacheEntry | QuantizedKVCacheEntry | None = None,
+    ) -> torch.Tensor:
+        """Attention of the test rows over the train rows, averaged over heads.
+
+        Takes the input of `forward`. Returns `(B, M, N)` for the M test rows and
+        N train rows: non-negative, summing to 1 over the train rows. `forward`
+        fuses this into attention kernels rather than materializing the O(N*M)
+        tensor.
+        """
+        B = x_BRE.shape[0]
+        if cached_kv is not None:
+            x_test_BME = x_BRE
+            k_BNJD = dense_cached_keys(cached_kv)
+        else:
+            N = single_eval_pos
+            x_test_BME = x_BRE[:, N:]
+            k_BNJD = self.k_norm(
+                self.k_projection(x_BRE[:, :N]).view(
+                    B, N, self.num_kv_heads, self.head_dim
+                )
+            )
+            if self.num_kv_heads_test is not None:
+                k_BNJD = k_BNJD[:, :, : self.num_kv_heads_test]
+        M = x_test_BME.shape[1]
+        q_BMHD = self.q_norm(
+            self.q_projection(x_test_BME).view(B, M, self.num_heads, self.head_dim)
+        )
+        return head_averaged_attention_weights(
+            q_BMHD, k_BNJD, self.softmax_scaling_layer
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -33560,6 +33999,20 @@ class MultiTaskHeads(nn.Module):
         """
         return self.many_class_decoder.project_keys(self.mlp_classification(train_emb))
 
+    def decoder_attention_weights(
+        self,
+        train_keys_BNHD: torch.Tensor,  # from project_decoder_keys
+        test_emb: torch.Tensor,  # (B, M, D)
+    ) -> torch.Tensor:
+        """The many-class decoder's attention over the train rows: `(B, M, N)`.
+
+        Runs the classification pre-head MLP on the test rows first, as `forward`
+        does. See `ManyClassDecoder.attention_weights`.
+        """
+        return self.many_class_decoder.attention_weights(
+            train_keys_BNHD, self.mlp_classification(test_emb)
+        )
+
     @override
     def forward(
         self,
@@ -33611,6 +34064,8 @@ class TabPFNV3p5(Architecture):
     6. Feature aggregator with feature interaction: transformer with aggregation tokens
     7. ICL transformer: y_encoder + standard attention (train-keys only) + decoder
     """
+
+    supported_attention_readouts = frozenset({"decoder", "last_icl"})
 
     def __init__(
         self,
@@ -33781,6 +34236,7 @@ class TabPFNV3p5(Architecture):
         kv_cache: TabPFNV3p5Cache | None = None,
         return_kv_cache: bool = False,
         x_is_test_only: bool = False,
+        attention_readout: AttentionReadout | None = None,
     ) -> (
         torch.Tensor
         | dict[str, torch.Tensor]
@@ -33797,6 +34253,10 @@ class TabPFNV3p5(Architecture):
         train labels — the decoder reads `y[:num_train]` for the
         many-class head. Outside the cache path, `x` is always the full
         dataset and this flag is ignored.
+
+        `attention_readout` adds the attention weights of that layer over the
+        training rows to the output dict, see
+        `Architecture.supported_attention_readouts`.
         """
         del categorical_inds
         if isinstance(x, dict):
@@ -33853,6 +34313,17 @@ class TabPFNV3p5(Architecture):
         )
 
         # ---- Stage 3: ICL ----
+        readout = attention_readout
+        if readout is not None and only_return_standard_out:
+            raise ValueError(
+                "attention_readout needs only_return_standard_out=False: the "
+                "readout is returned in the output dict."
+            )
+        if readout == "decoder" and task_type != "multiclass":
+            raise ValueError(
+                "The decoder attention readout exists only for classification; "
+                "use attention_readout='last_icl' for regression."
+            )
         x_BRiD = x_BRiClE.flatten(-2)
         del x_BRiClE
         if self._icl_bf16:
@@ -33877,10 +34348,14 @@ class TabPFNV3p5(Architecture):
             if self._icl_bf16
             else contextlib.nullcontext()
         )
+        icl_readout: torch.Tensor | None = None
         with icl_autocast_ctx:
             if kv_cache is not None and not kv_cache.is_empty():
                 # Cache path: no y_icl embedding; use cached K/V pairs
                 for layer_idx, block in enumerate(self.icl_blocks):
+                    icl_readout = self._last_icl_weights(
+                        readout, layer_idx, x_BRiD, 0, kv_cache.kv[layer_idx]
+                    )
                     x_BRiD, _ = block(
                         x_BRiD,
                         0,
@@ -33895,6 +34370,9 @@ class TabPFNV3p5(Architecture):
 
                 if return_kv_cache:
                     for layer_idx, block in enumerate(self.icl_blocks):
+                        icl_readout = self._last_icl_weights(
+                            readout, layer_idx, x_BRiD, num_train
+                        )
                         x_BRiD, kv_entry = block(
                             x_BRiD,
                             num_train,
@@ -33912,7 +34390,10 @@ class TabPFNV3p5(Architecture):
                         )
                         kv_out[layer_idx] = kv_entry
                 else:
-                    for block in self.icl_blocks:
+                    for layer_idx, block in enumerate(self.icl_blocks):
+                        icl_readout = self._last_icl_weights(
+                            readout, layer_idx, x_BRiD, num_train
+                        )
                         if performance_options.force_recompute_layer:
                             x_BRiD, _ = torch.utils.checkpoint.checkpoint(
                                 block,
@@ -34021,10 +34502,38 @@ class TabPFNV3p5(Architecture):
             }
             if train_emb is not None:
                 output["train_embeddings"] = train_emb.transpose(0, 1)
+            if readout == "decoder":
+                assert train_keys is not None
+                output["attention_readout"] = self.heads.decoder_attention_weights(
+                    train_keys, test_emb
+                ).transpose(0, 1)
+            elif readout == "last_icl":
+                assert icl_readout is not None
+                output["attention_readout"] = icl_readout.transpose(0, 1)
 
         if return_kv_cache:
             return output, built_cache
         return output
+
+    def _last_icl_weights(
+        self,
+        readout: AttentionReadout | None,
+        layer_idx: int,
+        x_BRiD: torch.Tensor,
+        single_eval_pos: int,
+        cached_kv: KVCacheEntry | QuantizedKVCacheEntry | None = None,
+    ) -> torch.Tensor | None:
+        """The last ICL block's attention weights, from its input, if asked for.
+
+        Returns None for every other block, so assigning it in the block loop leaves
+        the last block's weights. Computed from this forward's own input rather than
+        by a hook on the shared block, which concurrent forwards would also fire.
+        """
+        if readout != "last_icl" or layer_idx != len(self.icl_blocks) - 1:
+            return None
+        return icl_block_attention_weights(
+            self.icl_blocks[layer_idx], x_BRiD, single_eval_pos, cached_kv=cached_kv
+        )
 
     @override
     def get_default_performance_options(self) -> PerformanceOptions:
@@ -35200,6 +35709,106 @@ def gqa_is_supported(device: torch.device, dtype: torch.dtype) -> bool:
             and torch.cuda.get_device_capability(device)[0] >= 8
         )
     return False
+
+
+
+================================================
+FILE: src/tabpfn/architectures/shared/attention_readout.py
+================================================
+#  Copyright (c) Prior Labs GmbH 2026.
+"""Attention weights of test rows over train rows, for the attention readout.
+
+The model's attention kernels never materialize the `(M, N)` weight matrix. These
+helpers rebuild it from the same queries and keys, for inspection only.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING
+
+import torch
+
+if TYPE_CHECKING:
+    from torch import nn
+
+    from tabpfn.architectures.kv_cache import KVCacheEntry, QuantizedKVCacheEntry
+
+
+def dense_cached_keys(
+    cached_kv: KVCacheEntry | QuantizedKVCacheEntry,
+) -> torch.Tensor:
+    """The keys of a KV cache entry, dequantized if the entry is quantized."""
+    key = cached_kv.key
+    assert key is not None, "cached key is None"
+    key_scale = getattr(cached_kv, "key_scale", None)
+    if key_scale is None:
+        return key
+    return key.float() * key_scale.float()
+
+
+def head_averaged_attention_weights(
+    q_BMHD: torch.Tensor,
+    k_BNJD: torch.Tensor,
+    softmax_scaling_layer: nn.Module | None = None,
+) -> torch.Tensor:
+    """Softmax attention weights of M queries over N keys, averaged over heads.
+
+    Matches the attention the model computes: optional softmax scaling of the
+    queries, then `softmax(q k^T / sqrt(D))`. With fewer key heads `J` than query
+    heads `H` (grouped-query attention), query head `h` reads key head
+    `h // (H // J)`, as `repeat_interleave` does in the attention dispatch.
+
+    Args:
+        q_BMHD: Queries, `(B, M, H, D)`.
+        k_BNJD: Keys, `(B, N, J, D)`, with `H` divisible by `J`.
+        softmax_scaling_layer: The attention's softmax scaling module, if any. It
+            is applied to the queries with `n = N`.
+
+    Returns:
+        `(B, M, N)` float32 weights. Each row is non-negative and sums to 1.
+    """
+    B, M, H, D = q_BMHD.shape
+    N, J = k_BNJD.shape[1], k_BNJD.shape[2]
+    assert H % J == 0, f"{H} query heads cannot share {J} key heads"
+    if softmax_scaling_layer is not None:
+        q_BMHD = softmax_scaling_layer(q_BMHD, N)
+    # Scaled queries can exceed the fp16 range in the scores, so compute in fp32.
+    # Casting the inputs is not enough: under an active autocast, einsum would
+    # still run in fp16 and the scores could overflow to inf before the softmax.
+    dtype = torch.promote_types(q_BMHD.dtype, torch.float32)
+    with torch.autocast(device_type=q_BMHD.device.type, enabled=False):
+        q_BMHD = q_BMHD.to(dtype)
+        k_BNJD = k_BNJD.to(dtype)
+        heads_per_key = H // J
+        weights_BMN = q_BMHD.new_zeros((B, M, N))
+        # One head at a time keeps the peak memory at a few `(B, M, N)` tensors.
+        for h in range(H):
+            scores_BMN = torch.einsum(
+                "bmd,bnd->bmn", q_BMHD[:, :, h], k_BNJD[:, :, h // heads_per_key]
+            )
+            weights_BMN += torch.softmax(scores_BMN / math.sqrt(D), dim=-1)
+    return weights_BMN / H
+
+
+def icl_block_attention_weights(
+    block: nn.Module,
+    x_BRE: torch.Tensor,
+    single_eval_pos: int,
+    *,
+    cached_kv: KVCacheEntry | QuantizedKVCacheEntry | None = None,
+) -> torch.Tensor:
+    """The `(B, M, N)` attention weights an ICL block puts on the train rows.
+
+    Takes the block's own input, before it chunks it to save memory. `block` must
+    have an `icl_attention` with an `attention_weights` method and the
+    pre-attention `layernorm`, as the ICL blocks of TabPFN v3 and v3.5 do. The
+    architecture calls this from its forward, on that forward's own input, rather
+    than through a hook on the shared block, which concurrent forwards would fire.
+    """
+    return block.icl_attention.attention_weights(
+        block.layernorm(x_BRE), single_eval_pos, cached_kv=cached_kv
+    )
 
 
 
@@ -41734,7 +42343,7 @@ This file is intended to be vendored in your project if you do not want to depen
 Be aware that depending on `sklearn-compat` does not add any additional dependencies:
 we are only depending on `scikit-learn`.
 
-Version: 0.1.4
+Version: 0.1.7
 """
 
 from __future__ import annotations
@@ -41750,7 +42359,44 @@ from typing import Callable, Literal
 import sklearn
 from sklearn.utils.fixes import parse_version
 
-sklearn_version = parse_version(parse_version(sklearn.__version__).base_version)
+# `packaging.version.Version`, without adding a `packaging` dependency
+_BaseVersion = type(parse_version("1.0"))
+
+
+class _SklearnVersion(_BaseVersion):
+    """Version of the installed scikit-learn, comparable with plain strings.
+
+    Version strings compare lexicographically: `"1.10.0" < "1.4"` is True, which
+    broke maintained libraries (e.g. mlxtend 0.25.0) as soon as scikit-learn 1.10
+    was installed. Comparing against `sklearn_version` is always semantic, even
+    with the `sklearn_version < "1.4"` spelling.
+    """
+
+    __hash__ = _BaseVersion.__hash__  # defining `__eq__` below would drop it
+
+    def _coerce(self, other):
+        return parse_version(other) if isinstance(other, str) else other
+
+    def __lt__(self, other):
+        return super().__lt__(self._coerce(other))
+
+    def __le__(self, other):
+        return super().__le__(self._coerce(other))
+
+    def __gt__(self, other):
+        return super().__gt__(self._coerce(other))
+
+    def __ge__(self, other):
+        return super().__ge__(self._coerce(other))
+
+    def __eq__(self, other):
+        return super().__eq__(self._coerce(other))
+
+    def __ne__(self, other):
+        return super().__ne__(self._coerce(other))
+
+
+sklearn_version = _SklearnVersion(parse_version(sklearn.__version__).base_version)
 
 
 ########################################################################################
@@ -42670,7 +43316,7 @@ if sklearn_version < parse_version("1.8"):
         _check_targets as _check_targets_without_weights,
     )
 
-    def _check_targets(y_true, y_pred, sample_weight=None):
+    def _check_targets(y_true, y_pred, sample_weight=None, xp=None, device=None):
         """Check that y_true and y_pred belong to the same classification task.
 
         This converts multiclass or binary types to a common shape, and raises a
@@ -42689,11 +43335,21 @@ if sklearn_version < parse_version("1.8"):
 
         sample_weight : array-like, default=None
 
+        xp : module, default=None
+            Ignored: only used by scikit-learn >= 1.10, kept for a stable signature.
+
+        device : device, default=None
+            Ignored: only used by scikit-learn >= 1.10, kept for a stable signature.
+
         Returns
         -------
         type_true : one of {'multilabel-indicator', 'multiclass', 'binary'}
             The type of the true target data, as output by
             ``utils.multiclass.type_of_target``.
+
+        unique_labels : array
+            An ordered array of unique labels occurring either in `y_true`,
+            `y_pred` or both.
 
         y_true : array or indicator matrix
 
@@ -42701,28 +43357,197 @@ if sklearn_version < parse_version("1.8"):
 
         sample_weight : array or None
         """
+        from sklearn.utils.multiclass import unique_labels
         from sklearn.utils.validation import (
-            check_consistent_length,
             _check_sample_weight,
+            check_consistent_length,
         )
 
         y_type, y_true, y_pred = _check_targets_without_weights(y_true, y_pred)
+        labels = unique_labels(y_true, y_pred)
 
         if sample_weight is not None:
             check_consistent_length(y_true, y_pred, sample_weight)
             sample_weight = _check_sample_weight(sample_weight, y_true)
-        return y_type, y_true, y_pred, sample_weight
+        return y_type, labels, y_true, y_pred, sample_weight
 
 else:
     from sklearn.utils._dataframe import (
         is_df_or_series,  # noqa: F401
         is_pandas_df_or_series,  # noqa: F401
-        is_pandas_df,  # noqa: F401
-        is_pyarrow_data,  # noqa: F401
-        is_polars_df_or_series,  # noqa: F401
         is_polars_df,  # noqa: F401
+        is_polars_df_or_series,  # noqa: F401
+        is_pyarrow_data,  # noqa: F401
     )
-    from sklearn.metrics._classification import _check_targets  # noqa: F401
+
+    if sklearn_version < parse_version("1.9"):
+        from sklearn.metrics._classification import (
+            _check_targets as _check_targets_without_labels,
+        )
+
+        def _check_targets(y_true, y_pred, sample_weight=None, xp=None, device=None):
+            """Check that y_true and y_pred belong to the same classification task.
+
+            In scikit-learn 1.9, `_check_targets` started returning an additional
+            `unique_labels` value as its second element. We backport that behavior
+            so that the function always returns 5 values
+            `(y_type, unique_labels, y_true, y_pred, sample_weight)`.
+
+            `xp` and `device` were added in scikit-learn 1.10 and are ignored here.
+            """
+            from sklearn.utils.multiclass import unique_labels
+
+            y_type, y_true, y_pred, sample_weight = _check_targets_without_labels(
+                y_true, y_pred, sample_weight=sample_weight
+            )
+            labels = unique_labels(y_true, y_pred)
+            return y_type, labels, y_true, y_pred, sample_weight
+
+    else:
+        from sklearn.metrics._classification import (
+            _check_targets as _sklearn_check_targets,
+        )
+
+        def _check_targets(y_true, y_pred, sample_weight=None, xp=None, device=None):
+            """Check that y_true and y_pred belong to the same classification task.
+
+            `xp` and `device` were added in scikit-learn 1.10. They are forwarded
+            when supported and ignored otherwise, such that the signature is the same
+            for all the supported scikit-learn versions.
+            """
+            kwargs = {"sample_weight": sample_weight}
+            if sklearn_version >= parse_version("1.10"):
+                kwargs.update(xp=xp, device=device)
+            return _sklearn_check_targets(y_true, y_pred, **kwargs)
+
+    try:
+        # `is_pandas_df` is being removed from `sklearn.utils._dataframe` in favor of
+        # `narwhals.dependencies.is_pandas_dataframe` (scikit-learn PR #34089). At the
+        # time of writing this lands in a release *after* 1.9, so we rely on feature
+        # detection rather than a version check: import it while it is still available
+        # and fall back to a dependency-free backport once it is gone.
+        from sklearn.utils._dataframe import is_pandas_df  # noqa: F401
+    except ImportError:
+
+        def is_pandas_df(X):
+            """Return True if the X is a pandas dataframe."""
+            try:
+                pd = sys.modules["pandas"]
+            except KeyError:
+                return False
+            return isinstance(X, pd.DataFrame)
+
+
+########################################################################################
+# Upgrading for scikit-learn 1.9
+########################################################################################
+
+
+def _convert_container(
+    container,
+    constructor_name,
+    columns_name=None,
+    dtype=None,
+    minversion=None,
+    categorical_feature_names=None,
+    column_names=None,
+):
+    """Convert a container to a specific array-like, with backward compatibility.
+
+    This is a thin wrapper around ``sklearn.utils._testing._convert_container`` that
+    smooths out two breaking changes introduced in scikit-learn 1.9:
+
+    - the ``"dataframe"`` value of ``constructor_name`` was renamed to ``"pandas"``;
+    - the ``columns_name`` parameter was renamed to ``column_names``.
+
+    Both the old and new spellings are accepted here regardless of the installed
+    scikit-learn version. See the original scikit-learn documentation for the full
+    list of supported parameters and ``constructor_name`` values.
+    """
+    from sklearn.utils._testing import _convert_container as _sklearn_convert_container
+
+    # In scikit-learn 1.9, the "dataframe" constructor name was renamed to "pandas".
+    # Older versions only recognize "dataframe" (and silently return `None` for an
+    # unknown name), so we map to the spelling supported by the installed version.
+    if constructor_name in ("dataframe", "pandas"):
+        if sklearn_version < parse_version("1.9"):
+            constructor_name = "dataframe"
+        else:
+            constructor_name = "pandas"
+
+    # In scikit-learn 1.9, the `columns_name` parameter was renamed to `column_names`.
+    if columns_name is not None and column_names is not None:
+        raise TypeError("Provide either `columns_name` or `column_names`, not both.")
+    names = column_names if column_names is not None else columns_name
+
+    params = inspect.signature(_sklearn_convert_container).parameters
+    kwargs = {}
+    if "column_names" in params:
+        kwargs["column_names"] = names
+    elif "columns_name" in params:
+        kwargs["columns_name"] = names
+    for key, value in (
+        ("dtype", dtype),
+        ("minversion", minversion),
+        ("categorical_feature_names", categorical_feature_names),
+    ):
+        if key in params:
+            kwargs[key] = value
+
+    return _sklearn_convert_container(container, constructor_name, **kwargs)
+
+
+########################################################################################
+# Upgrading for scikit-learn 1.10
+########################################################################################
+
+
+if sklearn_version >= parse_version("1.10"):
+    from sklearn.utils._array_api import array_device  # noqa: F401
+    from sklearn.utils.fixes import _is_gil_enabled  # noqa: F401
+    from sklearn.utils.metadata_routing import AutoRequestMixin  # noqa: F401
+
+else:
+    try:
+        from sklearn.utils._array_api import device as _sklearn_device
+    except ImportError:  # scikit-learn 1.2 has no array API helpers yet
+        _sklearn_device = None
+
+    def array_device(*array_list, remove_none=True, remove_types=(str, list, tuple)):
+        """Return the hardware device the arrays reside on.
+
+        `device` was renamed to `array_device` in scikit-learn 1.10, and it only
+        accepted a single array before scikit-learn 1.5.
+        """
+        arrays = [
+            array
+            for array in array_list
+            if not isinstance(array, remove_types)
+            and (array is not None or not remove_none)
+        ]
+        if not arrays:
+            return None
+        if _sklearn_device is None:
+            return getattr(arrays[0], "device", None)
+        devices = [_sklearn_device(array) for array in arrays]
+        if any(other != devices[0] for other in devices[1:]):
+            raise ValueError(f"Input arrays use different devices: {devices}")
+        return devices[0]
+
+    def _is_gil_enabled():
+        """Return whether the GIL is enabled.
+
+        `_is_gil_enabled` was added to `sklearn.utils.fixes` in scikit-learn 1.10.
+        """
+        return getattr(sys, "_is_gil_enabled", lambda: True)()
+
+    class AutoRequestMixin:
+        """Mix in to auto-request metadata, a no-op before scikit-learn 1.10.
+
+        `AutoRequestMixin` was added in scikit-learn 1.10. Inheriting from this
+        no-op version keeps a single class definition across versions; there is
+        nothing to auto-request on older versions.
+        """
 
 
 ########################################################################################
@@ -51340,12 +52165,17 @@ FILE: src/tabpfn/preprocessing/steps/adaptive_quantile_transformer.py
 
 from __future__ import annotations
 
+import warnings
 from typing import Literal
 from typing_extensions import override
 
 import numpy as np
 from sklearn.preprocessing import QuantileTransformer
+from sklearn.utils import resample
+from sklearn.utils.fixes import parse_version
 from sklearn.utils.validation import _num_samples
+
+from tabpfn.misc._sklearn_compat import sklearn_version
 
 _DEFAULT_SUBSAMPLE = 100_000
 
@@ -51488,6 +52318,32 @@ class AdaptiveQuantileTransformer(QuantileTransformer):
         finally:
             self.n_quantiles = user_n_quantiles
             self.random_state = user_random_state
+
+    @override
+    def _dense_fit(
+        self,
+        X: np.ndarray,
+        random_state: np.random.RandomState,
+        sample_weight: np.ndarray | None = None,
+    ) -> None:
+        # scikit-learn 1.10 estimates quantiles with the "averaged_inverted_cdf"
+        # method and subsamples with replacement. Keep the linear estimate and
+        # the subsampling without replacement of earlier versions, which the
+        # GPU path (`torch.nanquantile`) reproduces.
+        if sklearn_version < parse_version("1.10"):
+            super()._dense_fit(X, random_state)
+            return
+        if self.ignore_implicit_zeros:
+            warnings.warn(
+                "'ignore_implicit_zeros' takes effect only with"
+                " sparse matrix. This parameter has no effect.",
+                stacklevel=2,
+            )
+        if self.subsample is not None and self.subsample < X.shape[0]:
+            X = resample(
+                X, replace=False, n_samples=self.subsample, random_state=random_state
+            )
+        self.quantiles_ = np.nanpercentile(X, self.references_ * 100, axis=0)
 
     @override
     def transform(self, X: np.ndarray) -> np.ndarray:
@@ -60227,6 +61083,17 @@ from tabpfn.constants import ModelVersion
 from tabpfn.settings import settings
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Skip `cpu_only` tests in runs that exclude the CPU, such as the GPU job."""
+    excluded = {d.strip() for d in os.getenv("TABPFN_EXCLUDE_DEVICES", "").split(",")}
+    if "cpu" not in excluded:
+        return
+    skip = pytest.mark.skip(reason="CPU-only test in a run that excludes the CPU")
+    for item in items:
+        if item.get_closest_marker("cpu_only"):
+            item.add_marker(skip)
+
+
 @pytest.fixture(autouse=True, scope="session")
 def default_to_fast_model() -> None:
     """Run tests that do not pin a version on the fast TabPFN-3.5 checkpoint.
@@ -60239,20 +61106,6 @@ def default_to_fast_model() -> None:
     """
     if "TABPFN_MODEL_VERSION" not in os.environ:
         settings.tabpfn.model_version = ModelVersion.V3_5_FAST
-
-
-@pytest.fixture(autouse=True, scope="session")
-def freeze_import_time_objects() -> None:
-    """Move everything alive after collection out of the garbage collector's reach.
-
-    ``release_mps_memory`` runs a full ``gc.collect()`` after every test. By the
-    time the first test runs, tabpfn, torch and sklearn have put a few hundred
-    thousand long-lived objects on the collector's lists, and scanning them on
-    every test adds up to minutes on the macOS CI runners. Freezing them once
-    makes each later collection scan only the objects that tests created.
-    """
-    gc.collect()
-    gc.freeze()
 
 
 @pytest.fixture(autouse=True, scope="function")  # noqa: PT003
@@ -60272,11 +61125,26 @@ def release_mps_memory() -> Generator[None]:
     tests until the ~3.3 GiB MPS limit is hit and unrelated tests OOM.
     gc.collect() first so tensors kept alive by reference cycles (e.g.
     unittest.mock call records) are actually freed before emptying the cache.
+    Then freeze what survived, so each collection only scans the objects the
+    last test created.
     """
     yield
     if torch.backends.mps.is_available():
         gc.collect()
+        gc.freeze()
         torch.mps.empty_cache()
+
+
+@pytest.fixture
+def collect_garbage() -> Generator[None]:
+    """Free each test's reference cycles before the next test starts.
+
+    Without this, a fine-tuned model and its optimizer state (1-2 GB) stay in
+    cycles until the collector happens to run, and the backlog grows to ~10 GB,
+    enough for two pytest-xdist workers to exhaust a 16 GB CI runner.
+    """
+    yield
+    gc.collect()
 
 
 
@@ -60362,6 +61230,8 @@ from sklearn.preprocessing import StandardScaler
 
 from tabpfn import TabPFNClassifier, TabPFNRegressor
 from tabpfn.errors import TabPFNValidationError
+
+pytestmark = pytest.mark.cpu_only
 
 _NOT_GIVEN = object()
 
@@ -60482,6 +61352,431 @@ def test__fit__raises_for_additional_model_input_with_tuning_config(
 
 
 ================================================
+FILE: tests/test_attention_readout.py
+================================================
+#  Copyright (c) Prior Labs GmbH 2026.
+
+"""Tests for the attention readout (`get_attention_readout`)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+import numpy as np
+import pytest
+import torch
+
+from tabpfn import ModelSpecs, TabPFNClassifier, TabPFNRegressor
+from tabpfn.architectures import tabpfn_v2_5, tabpfn_v3, tabpfn_v3_5
+from tabpfn.architectures.shared.attention_readout import (
+    head_averaged_attention_weights,
+)
+from tabpfn.constants import ModelVersion
+from tabpfn.errors import TabPFNValidationError
+from tabpfn.inference_config import InferenceConfig
+from tabpfn.settings import settings
+
+Version = Literal["v3", "v3.5"]
+Task = Literal["classifier", "regressor"]
+FitMode = Literal["low_memory", "fit_preprocessors", "fit_with_cache"]
+
+N_TRAIN, N_TEST, N_FEATURES, N_CLASSES = 30, 7, 4, 3
+
+
+def _architecture(
+    version: Version, task: Task, *, icl_num_heads: int | None = None
+) -> tuple[
+    tabpfn_v3.TabPFNV3 | tabpfn_v3_5.TabPFNV3p5,
+    tabpfn_v3.TabPFNV3Config | tabpfn_v3_5.TabPFNV3p5Config,
+]:
+    torch.manual_seed(0)
+    if version == "v3":
+        # v3 checkpoints are single-task: no classes means a regression model.
+        config = tabpfn_v3.TabPFNV3Config(
+            max_num_classes=N_CLASSES if task == "classifier" else 0,
+            num_buckets=10,
+            embed_dim=48,
+            nlayers=2,
+            icl_num_heads=icl_num_heads or 3,
+            dist_embed_num_heads=3,
+            feat_agg_num_heads=3,
+        )
+        return tabpfn_v3.get_architecture(config).eval(), config
+    # Two query heads share one test KV head: exercises grouped-query attention.
+    config_v35 = tabpfn_v3_5.TabPFNV3p5Config(
+        max_num_classes=N_CLASSES,
+        num_buckets=10,
+        embed_dim=16,
+        nlayers=2,
+        icl_num_heads=icl_num_heads or 2,
+        icl_num_kv_heads_test=1,
+        dist_embed_num_heads=2,
+        dist_embed_num_blocks=1,
+        dist_embed_num_inducing_points=4,
+        feat_agg_num_heads=2,
+        feat_agg_num_blocks=1,
+        feat_agg_num_cls_tokens=1,
+    )
+    return tabpfn_v3_5.get_architecture(config_v35).eval(), config_v35
+
+
+def _estimator(
+    version: Version,
+    task: Task,
+    *,
+    fit_mode: FitMode = "fit_preprocessors",
+    n_estimators: int = 2,
+    specs: ModelSpecs | None = None,
+    **kwargs: object,
+) -> TabPFNClassifier | TabPFNRegressor:
+    if specs is None:
+        model, config = _architecture(version, task)
+        task_type = "multiclass" if task == "classifier" else "regression"
+        specs = ModelSpecs(
+            model, config, InferenceConfig.get_default(task_type, ModelVersion.V2_5)
+        )
+    cls = TabPFNClassifier if task == "classifier" else TabPFNRegressor
+    return cls(
+        model_path=specs,
+        device="cpu",
+        n_estimators=n_estimators,
+        random_state=0,
+        fit_mode=fit_mode,
+        inference_precision=torch.float32,
+        **kwargs,
+    )
+
+
+def _data(task: Task) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(N_TRAIN + N_TEST, N_FEATURES))
+    y = (
+        np.arange(N_TRAIN) % N_CLASSES
+        if task == "classifier"
+        else X[:N_TRAIN, 0] + 0.1 * rng.normal(size=N_TRAIN)
+    )
+    return X[:N_TRAIN], y, X[N_TRAIN:]
+
+
+# --- Architecture level ------------------------------------------------------
+
+
+def test__head_averaged_attention_weights__matches_attention_kernel() -> None:
+    """Weights times values equal the dispatcher's output, head by head (GQA)."""
+    torch.manual_seed(0)
+    B, M, N, H, J, D = 2, 5, 9, 4, 2, 8
+    q = torch.randn(B, M, H, D)
+    k = torch.randn(B, N, J, D)
+    v = torch.randn(B, N, J, D)
+    scaling = tabpfn_v3_5.SoftmaxScalingMLP(num_heads=H, head_dim=D, n_hidden=16)
+    torch.nn.init.normal_(scaling.query_mlp[-1].weight)
+
+    out = tabpfn_v3_5._batched_scaled_dot_product_attention(
+        q, k, v, softmax_scaling_layer=scaling
+    )
+    q_scaled = scaling(q, N)
+    per_head = []
+    for h in range(H):
+        kv = h // (H // J)
+        w_h = head_averaged_attention_weights(
+            q_scaled[:, :, h : h + 1], k[:, :, kv : kv + 1]
+        )
+        torch.testing.assert_close(
+            torch.einsum("bmn,bnd->bmd", w_h, v[:, :, kv]), out[:, :, h]
+        )
+        per_head.append(w_h)
+    weights = head_averaged_attention_weights(q, k, scaling)
+    torch.testing.assert_close(weights, torch.stack(per_head).mean(0))
+    torch.testing.assert_close(weights.sum(-1), torch.ones(B, M))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA autocast")
+def test__head_averaged_attention_weights__fp32_under_cuda_autocast() -> None:
+    """Large scores stay finite under autocast, which would compute them in fp16.
+
+    q . k = 8 * 100 * 100 = 80000 overflows fp16 (max 65504), so fp16 scores give
+    `inf - inf = NaN` in the softmax. The attention kernel itself stays finite.
+    """
+    q = torch.full((1, 1, 1, 8), 100.0, device="cuda")
+    k = torch.cat([q, -q], dim=1)
+    with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
+        weights = head_averaged_attention_weights(q, k)
+    assert weights.dtype == torch.float32
+    torch.testing.assert_close(weights.cpu(), torch.tensor([[[1.0, 0.0]]]))
+
+
+@pytest.mark.parametrize("version", ["v3", "v3.5"])
+def test__icl_attention_weights__reproduce_test_row_output(version: Version) -> None:
+    """With one head, the test rows' attention output is weights @ values."""
+    model, _ = _architecture(version, "classifier", icl_num_heads=1)
+    attention = model.icl_blocks[-1].icl_attention
+    torch.nn.init.normal_(attention.out_projection.weight)
+    torch.manual_seed(1)
+    n_train, emsize = 6, attention.head_dim
+    x = torch.randn(2, n_train + 4, emsize)
+
+    with torch.no_grad():
+        out, _ = attention(x, n_train)
+        weights = attention.attention_weights(x, n_train)
+        values = attention.v_projection(x[:, :n_train])
+        expected = attention.out_projection(weights @ values)
+    assert weights.shape == (2, 4, n_train)
+    torch.testing.assert_close(out[:, n_train:], expected)
+
+
+@pytest.mark.parametrize("version", ["v3", "v3.5"])
+@pytest.mark.parametrize("storage", [None, torch.int8])
+def test__icl_attention_weights__cached_path(
+    version: Version, storage: torch.dtype | None
+) -> None:
+    """From a KV cache entry, the weights match the uncached ones and the output."""
+    model, _ = _architecture(version, "classifier", icl_num_heads=1)
+    attention = model.icl_blocks[-1].icl_attention
+    torch.nn.init.normal_(attention.out_projection.weight)
+    torch.manual_seed(1)
+    n_train = 6
+    x = torch.randn(2, n_train + 4, attention.head_dim)
+
+    with torch.no_grad():
+        _, entry = attention(x, n_train, return_kv=True)
+        entry = entry.at_storage_dtype(storage)
+        x_test = x[:, n_train:]
+        out, _ = attention(x_test, 0, cached_kv=entry)
+        weights = attention.attention_weights(x_test, 0, cached_kv=entry)
+        values = entry.value.float()
+        if storage is not None:
+            values = values * entry.value_scale.float()
+        values = values[:, :, 0]  # the one KV head
+        expected = attention.out_projection(weights @ values)
+        uncached = attention.attention_weights(x, n_train)
+    torch.testing.assert_close(out, expected, atol=1e-4, rtol=1e-4)
+    # int8 keys move the weights slightly away from the full-precision ones.
+    tol = 1e-6 if storage is None else 2e-2
+    torch.testing.assert_close(weights, uncached, atol=tol, rtol=tol)
+
+
+# --- Estimator level ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("version", ["v3", "v3.5"])
+@pytest.mark.parametrize(
+    ("task", "layer"),
+    [("classifier", "decoder"), ("classifier", "last_icl"), ("regressor", "last_icl")],
+)
+def test__get_attention_readout__shape_and_normalisation(
+    version: Version, task: Task, layer: str
+) -> None:
+    X_train, y_train, X_test = _data(task)
+    est = _estimator(version, task, n_estimators=3).fit(X_train, y_train)
+
+    weights = est.get_attention_readout(X_test, layer)
+    per_member = est.get_attention_readout(X_test, layer, average_over_estimators=False)
+
+    assert weights.shape == (N_TEST, N_TRAIN)
+    assert per_member.shape == (3, N_TEST, N_TRAIN)
+    assert (per_member >= 0).all()
+    np.testing.assert_allclose(per_member.sum(-1), 1.0, atol=1e-5)
+    np.testing.assert_allclose(weights, per_member.mean(0), atol=1e-6)
+
+
+def test__get_attention_readout__defaults() -> None:
+    X_train, y_train, X_test = _data("classifier")
+    clf = _estimator("v3.5", "classifier").fit(X_train, y_train)
+    np.testing.assert_array_equal(
+        clf.get_attention_readout(X_test), clf.get_attention_readout(X_test, "decoder")
+    )
+    X_train, y_train, X_test = _data("regressor")
+    reg = _estimator("v3.5", "regressor").fit(X_train, y_train)
+    np.testing.assert_array_equal(
+        reg.get_attention_readout(X_test), reg.get_attention_readout(X_test, "last_icl")
+    )
+
+
+@pytest.mark.parametrize("version", ["v3", "v3.5"])
+def test__decoder_readout__class_vote_is_predict_proba(version: Version) -> None:
+    """Summing the decoder weights per training label gives the class vote."""
+    X_train, y_train, X_test = _data("classifier")
+    clf = _estimator(
+        version,
+        "classifier",
+        softmax_temperature=1.0,
+        balance_probabilities=False,
+    ).fit(X_train, y_train)
+
+    per_member = clf.get_attention_readout(X_test, average_over_estimators=False)
+    votes = np.stack(
+        [per_member[..., y_train == c].sum(-1) for c in range(N_CLASSES)], axis=-1
+    ).mean(0)
+
+    np.testing.assert_allclose(votes, clf.predict_proba(X_test), atol=1e-3)
+
+
+@pytest.mark.cpu_only
+@pytest.mark.parametrize("version", ["v3", "v3.5"])
+@pytest.mark.parametrize(
+    ("task", "layer"),
+    [("classifier", "decoder"), ("classifier", "last_icl"), ("regressor", "last_icl")],
+)
+@pytest.mark.parametrize("fit_mode", ["low_memory", "fit_with_cache"])
+def test__get_attention_readout__same_for_every_fit_mode(
+    version: Version, task: Task, layer: str, fit_mode: FitMode
+) -> None:
+    X_train, y_train, X_test = _data(task)
+    reference = (
+        _estimator(version, task)
+        .fit(X_train, y_train)
+        .get_attention_readout(X_test, layer, average_over_estimators=False)
+    )
+    est = _estimator(version, task, fit_mode=fit_mode).fit(X_train, y_train)
+    # The cached forward computes the train rows' keys in a separate pass, which
+    # moves the model's own outputs by up to ~1e-3; the readout moves with them.
+    # `test__icl_attention_weights__cached_path` checks the cached path exactly.
+    atol = 1e-3 if fit_mode == "fit_with_cache" and layer == "last_icl" else 1e-5
+    np.testing.assert_allclose(
+        est.get_attention_readout(X_test, layer, average_over_estimators=False),
+        reference,
+        atol=atol,
+    )
+
+
+@pytest.mark.parametrize("version", ["v3", "v3.5"])
+def test__get_attention_readout__test_row_chunks(
+    version: Version, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The KV-cache engine may predict in test-row chunks; the readout is the same."""
+    X_train, y_train, X_test = _data("regressor")
+    est = _estimator(version, "regressor", fit_mode="fit_with_cache").fit(
+        X_train, y_train
+    )
+    full = est.get_attention_readout(X_test)
+    monkeypatch.setattr(settings.tabpfn, "max_batched_test_rows", 2)
+    np.testing.assert_allclose(est.get_attention_readout(X_test), full, atol=1e-6)
+
+
+@pytest.mark.parametrize("task", ["classifier", "regressor"])
+def test__get_attention_readout__row_subsampling(task: Task) -> None:
+    """Each member's weights land on the rows it was given; the rest stay 0."""
+    X_train, y_train, X_test = _data(task)
+    est = _estimator("v3.5", task, inference_config={"SUBSAMPLE_SAMPLES": 12}).fit(
+        X_train, y_train
+    )
+
+    per_member = est.get_attention_readout(
+        X_test, "last_icl", average_over_estimators=False
+    )
+
+    rows = est.ensemble_preprocessor_.subsample_row_indices
+    assert rows is not None
+    assert per_member.shape == (2, N_TEST, N_TRAIN)
+    for member, member_rows in enumerate(rows):
+        unseen = np.setdiff1d(np.arange(N_TRAIN), member_rows)
+        assert (per_member[member][:, unseen] == 0).all()
+        np.testing.assert_allclose(per_member[member].sum(-1), 1.0, atol=1e-5)
+
+
+def test__get_attention_readout__regressor_has_no_decoder() -> None:
+    X_train, y_train, X_test = _data("regressor")
+    reg = _estimator("v3.5", "regressor").fit(X_train, y_train)
+    with pytest.raises(TabPFNValidationError, match="no attention decoder"):
+        reg.get_attention_readout(X_test, "decoder")  # type: ignore[arg-type]
+
+
+def test__get_attention_readout__unsupported_architecture() -> None:
+    config = tabpfn_v2_5.TabPFNV2p5Config(
+        emsize=8, features_per_group=1, max_num_classes=3, nhead=2, nlayers=1
+    )
+    specs = ModelSpecs(
+        tabpfn_v2_5.get_architecture(config).eval(),
+        config,
+        InferenceConfig.get_default("multiclass", ModelVersion.V2_5),
+    )
+    X_train, y_train, X_test = _data("classifier")
+    clf = TabPFNClassifier(model_path=specs, device="cpu", n_estimators=1).fit(
+        X_train, y_train
+    )
+    with pytest.raises(TabPFNValidationError, match=r"v3 and v3\.5"):
+        clf.get_attention_readout(X_test)
+
+
+def test__get_attention_readout__constant_target_regressor() -> None:
+    X_train, y_train, X_test = _data("regressor")
+    reg = _estimator("v3.5", "regressor").fit(X_train, np.ones_like(y_train))
+    with pytest.raises(TabPFNValidationError, match="constant target"):
+        reg.get_attention_readout(X_test)
+
+
+def test__get_attention_readout__constant_target_refit_does_not_reuse_old_fit() -> None:
+    """A constant-target refit keeps no model, so an older executor must not leak."""
+    X_train, y_train, X_test = _data("regressor")
+    reg = _estimator("v3.5", "regressor").fit(X_train, y_train)
+    reg.get_attention_readout(X_test)
+    reg.fit(X_train + 20, np.ones_like(y_train))
+    with pytest.raises(TabPFNValidationError, match="constant target"):
+        reg.get_attention_readout(X_test)
+
+
+@pytest.mark.parametrize("layer", ["decoder", "last_icl"])
+def test__get_attention_readout__concurrent_calls_do_not_interfere(layer: str) -> None:
+    """The readout is computed from each forward's own input, on no shared state.
+
+    Two estimators share one model object, as threads serving one fitted model do.
+    A readout call of the second, nested in the first one's ICL stage as a stand-in
+    for another thread, has other training labels, so other weights over as many
+    training rows. Neither call may break, or return the other one's weights.
+    """
+    X_train, y_train, X_test = _data("classifier")
+    clf = _estimator("v3.5", "classifier").fit(X_train, y_train)
+    specs = clf.model_path
+    assert isinstance(specs, ModelSpecs)
+    other = _estimator("v3.5", "classifier", specs=specs).fit(
+        X_train, (y_train + 1) % N_CLASSES
+    )
+    first_icl_block = clf.executor_.model_caches[0].get_any().icl_blocks[0]
+    assert other.executor_.model_caches[0].get_any().icl_blocks[0] is first_icl_block
+
+    outer_alone = clf.get_attention_readout(X_test, layer=layer)
+    nested_alone = other.get_attention_readout(X_test, layer="last_icl")
+    assert not np.allclose(clf.get_attention_readout(X_test, "last_icl"), nested_alone)
+
+    nested: list[np.ndarray] = []
+    started: list[bool] = []
+
+    def other_caller(*_: object, **__: object) -> None:
+        # The nested call's own forward fires this hook too: run it only once.
+        if not started:
+            started.append(True)
+            nested.append(other.get_attention_readout(X_test, layer="last_icl"))
+
+    handle = first_icl_block.register_forward_pre_hook(other_caller)
+    try:
+        outer = clf.get_attention_readout(X_test, layer=layer)
+    finally:
+        handle.remove()
+
+    np.testing.assert_array_equal(outer, outer_alone)
+    np.testing.assert_array_equal(nested[0], nested_alone)
+
+
+def test__get_attention_readout__several_targets() -> None:
+    """A fit on several targets returns one readout per target, as fitted alone."""
+    X_train, y_train, X_test = _data("regressor")
+    Y = np.stack([y_train, -2.0 * y_train + X_train[:, 1]], axis=1)
+    reg = _estimator("v3.5", "regressor").fit(X_train, Y)
+
+    weights = reg.get_attention_readout(X_test)
+    per_member = reg.get_attention_readout(X_test, average_over_estimators=False)
+
+    assert weights.shape == (2, N_TEST, N_TRAIN)
+    assert per_member.shape == (2, 2, N_TEST, N_TRAIN)
+    for k in range(2):
+        alone = _estimator("v3.5", "regressor").fit(X_train, Y[:, k])
+        np.testing.assert_allclose(
+            weights[k], alone.get_attention_readout(X_test), atol=1e-6
+        )
+
+
+
+================================================
 FILE: tests/test_batched_members.py
 ================================================
 #  Copyright (c) Prior Labs GmbH 2026.
@@ -60535,6 +61830,8 @@ from tabpfn.preprocessing.torch import FeatureSchema
 from tabpfn.settings import settings
 
 from .test_inference import _TestModelWithKVCache
+
+pytestmark = pytest.mark.cpu_only
 
 N_TRAIN, N_TEST, N_FEATURES, N_CLASSES, N_MEMBERS = 40, 7, 4, 3, 5
 # The features plus the fingerprint feature the test preprocessor appends.
@@ -61123,10 +62420,13 @@ from __future__ import annotations
 from unittest import mock
 
 import numpy as np
+import pytest
 import torch
 
 from tabpfn import TabPFNClassifier, TabPFNRegressor
 from tabpfn.finetuning.data_util import _group_batches_by_shape
+
+pytestmark = pytest.mark.cpu_only
 
 
 def _features() -> list[np.ndarray]:
@@ -63038,6 +64338,7 @@ class ModelWrapper(nn.Module):
         )
 
 
+@pytest.mark.cpu_only
 @pytest.mark.filterwarnings("ignore::torch.jit.TracerWarning")
 def test_onnx_exportable_cpu(X_y: tuple[np.ndarray, np.ndarray]) -> None:
     if os.name == "nt":
@@ -63331,6 +64632,7 @@ def test__TabPFNClassifier__few_features__works(n_features: int) -> None:
     assert accuracy > 0.3, f"Accuracy too low with {n_features} features: {accuracy}"
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize(
     (
         "eval_metric",
@@ -63978,6 +65280,7 @@ def test__predict_proba_batched__rejects_float64_precision() -> None:
         clf.predict_proba_batched([X, X], [y, y], [X[:3], X[:3]])
 
 
+@pytest.mark.cpu_only
 def test__predict_proba_batched__does_not_mutate_estimator() -> None:
     """predict_proba_batched runs on an internal clone, leaving self untouched."""
 
@@ -64052,6 +65355,8 @@ from tabpfn.preprocessing.clean import (
 from tabpfn.preprocessing.datamodel import FeatureModality
 from tabpfn.preprocessing.pipeline_interface import SharedColumnsTable
 from tabpfn.validation import ensure_compatible_predict_input_sklearn
+
+pytestmark = pytest.mark.cpu_only
 
 N_ROWS = 240
 N_TEST = 60
@@ -65462,6 +66767,8 @@ from tabpfn.preprocessing.ensemble import TabPFNEnsemblePreprocessor
 from tabpfn.preprocessing.torch import FeatureSchema
 from tabpfn.utils import balance_probas_by_class_counts
 
+pytestmark = pytest.mark.cpu_only
+
 # --------------------------------------------------------------------------- #
 # Weight math
 # --------------------------------------------------------------------------- #
@@ -66752,6 +68059,8 @@ from .utils import (
     mark_mps_configs_as_slow,
 )
 
+pytestmark = pytest.mark.usefixtures("collect_garbage")
+
 rng = np.random.default_rng(42)
 
 
@@ -67304,6 +68613,7 @@ def test__finetuned_tabpfn_classifier__fit_and_predict(
     assert all(pred in np.unique(y_train) for pred in predictions)
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize("validation_split_ratio", [None, 0])
 def test__finetuned_tabpfn_classifier__fit_without_validation(
     validation_split_ratio: float | None,
@@ -67396,6 +68706,7 @@ def test__finetuned_tabpfn_classifier__fit_without_validation(
     assert np.allclose(probabilities.sum(axis=1), 1.0, atol=1e-5)
 
 
+@pytest.mark.cpu_only
 def test__finetuned_tabpfn_classifier__no_improvement_restores_base_model(
     synthetic_data: tuple[np.ndarray, np.ndarray],
 ) -> None:
@@ -67496,6 +68807,7 @@ def test__finetuned_tabpfn_classifier__validation_frequency_must_be_positive(
         clf.fit(np.asarray(X), np.asarray(y), output_dir=tmp_path)
 
 
+@pytest.mark.cpu_only
 def test__finetuned_tabpfn_classifier__validation_frequency_schedules_evaluation(
     synthetic_data: tuple[np.ndarray, np.ndarray],
     tmp_path: Path,
@@ -68488,6 +69800,7 @@ def test__tabpfn_classifier__preprocessing_consistency_fit_vs_fit_from_prep() ->
     assert torch.allclose(tensor_p1_full, tensor_p2_full, atol=atol, rtol=rtol)
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize("use_fixed_preprocessing_seed", [True, False])
 def test__finetuned_tabpfn_classifier__use_fixed_preprocessing_seed(
     use_fixed_preprocessing_seed: bool,
@@ -68684,6 +69997,7 @@ def test__finetuned_tabpfn_classifier__validation_set_of_another_width__raises(
         finetuned_clf.fit(X, y, X_val=X[:, :-1], y_val=y)
 
 
+@pytest.mark.cpu_only
 def test__finetuned_classifier__text_column__final_estimator_keeps_it_unexpanded() -> (
     None
 ):
@@ -68933,6 +70247,8 @@ from .utils import (
     get_pytest_devices_with_mps_marked_slow,
     mark_mps_configs_as_slow,
 )
+
+pytestmark = pytest.mark.usefixtures("collect_garbage")
 
 rng = np.random.default_rng(42)
 
@@ -69542,6 +70858,7 @@ def test__forward_with_loss__target_sign_flip__own_buckets_and_negated_target() 
     )
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize("explicit_validation", [False, True])
 def test__finetuned_tabpfn_regressor__2d_target__one_task_per_target(
     synthetic_regression_data: tuple[np.ndarray, np.ndarray],
@@ -69601,6 +70918,7 @@ def test__finetuned_tabpfn_regressor__2d_target__one_task_per_target(
     assert finetuned_reg.predict(X_test).shape == (X_test.shape[0], 3)
 
 
+@pytest.mark.cpu_only
 def test__finetuned_tabpfn_regressor__2d_target__constant_column_is_not_trained_on(
     synthetic_regression_data: tuple[np.ndarray, np.ndarray],
 ) -> None:
@@ -69760,6 +71078,8 @@ from tabpfn.finetuning.data_util import (
     meta_dataset_collator,
 )
 
+pytestmark = pytest.mark.cpu_only
+
 ModelType = Literal["classifier", "regressor"]
 History = Literal["fit", "fit_from_preprocessed"]
 
@@ -69890,6 +71210,8 @@ import tabpfn.classifier
 from tabpfn import TabPFNClassifier
 from tabpfn.errors import TabPFNValidationError
 from tabpfn.preprocessing.configs import PreprocessorConfig
+
+pytestmark = pytest.mark.cpu_only
 
 N_ROWS = 600
 N_TEST = 200
@@ -70878,6 +72200,99 @@ def test__prepare_member_inputs__forced_dtype__holds_after_gpu_preprocessing() -
     assert y.dtype == torch.float16
 
 
+@pytest.mark.parametrize(
+    ("force_inference_dtype", "preprocessing_dtype"),
+    [
+        (None, torch.float32),
+        (torch.bfloat16, torch.float32),
+        (torch.float16, torch.float16),
+        (torch.float64, torch.float64),
+    ],
+)
+def test__prepare_member_inputs__forced_dtype__gpu_preprocessing_dtype(
+    force_inference_dtype: torch.dtype | None, preprocessing_dtype: torch.dtype
+) -> None:
+    received: list[Tensor] = []
+
+    def recording_pipeline(X: Tensor, feature_schema: FeatureSchema, **_: Any) -> Any:
+        received.append(X.clone())
+        return types.SimpleNamespace(x=X, feature_schema=feature_schema)
+
+    # Distinct in float32, equal once rounded to bfloat16.
+    X_train = np.array([[1000.0], [1001.0], [1002.0]], dtype=np.float32)
+    member = types.SimpleNamespace(
+        X_train=X_train,
+        y_train=np.zeros(3),
+        gpu_preprocessor=recording_pipeline,
+        feature_schema=FeatureSchema.from_only_categorical_indices([], 1),
+    )
+
+    X, y, _ = _prepare_member_inputs(
+        member,  # type: ignore[arg-type]
+        np.empty((0, 1), np.float32),
+        torch.device("cpu"),
+        force_inference_dtype,
+        _DeviceInputModel(),
+    )
+
+    assert received[0].dtype == preprocessing_dtype
+    torch.testing.assert_close(
+        received[0][:, 0], torch.as_tensor(X_train).to(preprocessing_dtype)
+    )
+    assert X.dtype == y.dtype == (force_inference_dtype or torch.float32)
+
+
+@pytest.mark.parametrize(
+    "engine_cls",
+    [
+        InferenceEngineOnDemand,
+        InferenceEngineCachePreprocessing,
+        InferenceEngineExplicitKVCache,
+    ],
+)
+def test__engines__bfloat16__run_the_gpu_preprocessing_with_fingerprints(
+    engine_cls: type[MultiDeviceInferenceEngine],
+) -> None:
+    rng = default_rng(seed=0)
+    n_train, n_features = 30, 4
+    X_train = rng.standard_normal(size=(n_train, n_features))
+    y_train = rng.integers(low=0, high=2, size=(n_train, 1))
+    X_test = rng.standard_normal(size=(5, n_features))
+    ensemble_preprocessor = TabPFNEnsemblePreprocessor(
+        configs=_create_test_ensemble_configs(n_configs=2, n_classes=2, num_models=1),
+        n_samples=n_train,
+        feature_schema=FeatureSchema.from_only_categorical_indices([], n_features),
+        random_state=rng,
+        n_preprocessing_jobs=1,
+        enable_gpu_preprocessing=True,
+        keep_fitted_cache=engine_cls is InferenceEngineExplicitKVCache,
+    )
+    kwargs_by_engine: dict[type, dict[str, Any]] = {
+        InferenceEngineOnDemand: {},
+        InferenceEngineCachePreprocessing: {"inference_mode": True},
+        InferenceEngineExplicitKVCache: {"autocast": False, "task_type": "multiclass"},
+    }
+    engine = engine_cls(
+        X_train,
+        y_train,
+        ensemble_preprocessor=ensemble_preprocessor,
+        models=[_TestModelWithKVCache()],
+        devices=[torch.device("cpu")],
+        dtype_byte_size=2,
+        force_inference_dtype=torch.bfloat16,
+        save_peak_mem=True,
+        **kwargs_by_engine[engine_cls],
+    )
+
+    outputs = list(engine.iter_outputs(X_test, autocast=False, task_type="multiclass"))
+
+    assert len(outputs) == 2
+    for output, _ in outputs:
+        assert isinstance(output, Tensor)
+        assert output.dtype == torch.bfloat16
+        assert torch.isfinite(output).all()
+
+
 def test__explicit_kv_cache__outlier_removal__fits_a_block_of_columns_at_a_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -71619,6 +73034,7 @@ def test__prepare_model_inputs__row_blocks__match_one_concatenation(
     torch.testing.assert_close(y, torch.as_tensor(y_train, dtype=torch.float32))
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize(
     "estimator_cls", [TabPFNClassifier, TabPFNRegressor], ids=lambda c: c.__name__
 )
@@ -71721,6 +73137,26 @@ def test__model_input_device__large_input_of_a_host_input_model__stays_on_the_ho
     X_train, X_test = np.zeros((30, 4)), np.zeros((5, 4))
 
     actual = _model_input_device(model, torch.device(device), X_train, X_test, None)
+
+    assert actual == torch.device(expected)
+
+
+@pytest.mark.parametrize(
+    ("force_inference_dtype", "expected"),
+    [(None, "cpu"), (torch.bfloat16, "cpu"), (torch.float16, "cuda")],
+)
+def test__model_input_device__forced_dtype__sizes_the_table_it_builds(
+    force_inference_dtype: torch.dtype | None,
+    expected: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bfloat16 run builds its table in float32, so it is sized at 4 bytes."""
+    X_train, X_test = np.zeros((30, 4)), np.zeros((5, 4))
+    monkeypatch.setattr(settings.tabpfn, "host_model_input_min_bytes", 35 * 4 * 4)
+
+    actual = _model_input_device(
+        _HostInputModel(), torch.device("cuda"), X_train, X_test, force_inference_dtype
+    )
 
     assert actual == torch.device(expected)
 
@@ -71949,6 +73385,8 @@ from tabpfn.inference_config import (
 )
 from tabpfn.preprocessing import PreprocessorConfig
 from tabpfn.preprocessing.ensemble import DEFAULT_N_ESTIMATORS
+
+pytestmark = pytest.mark.cpu_only
 
 
 def test__save_and_load__loaded_value_equal_to_saved() -> None:
@@ -73055,6 +74493,8 @@ from tabpfn.inference_tuning import (
 from tabpfn.regression_metrics import (
     ranked_probability_score_loss_from_bar_logits,
 )
+
+pytestmark = pytest.mark.cpu_only
 
 
 @pytest.mark.parametrize(
@@ -74342,6 +75782,8 @@ from tabpfn import TabPFNClassifier, TabPFNRegressor
 from tabpfn.preprocessing import pipeline_interface
 from tabpfn.preprocessing.clean import overwrite_fit_input
 
+pytestmark = pytest.mark.cpu_only
+
 N_ROWS = 12
 N_TEST = 6
 N_FEATURES = 5
@@ -74877,6 +76319,8 @@ from tabpfn.checkpoint import save_as_safetensors
 from tabpfn.constants import ModelVersion
 from tabpfn.inference_config import DEFAULT_SOFTMAX_TEMPERATURE, InferenceConfig
 from tabpfn.preprocessing import PreprocessorConfig
+
+pytestmark = pytest.mark.cpu_only
 
 
 def _get_minimal_v2_config() -> tabpfn_v2.TabPFNV2Config:
@@ -76064,9 +77508,11 @@ the notebook installs it) resolve to the version currently published as
 latest on PyPI. Catches the case where a stale upper pin or transitive
 constraint silently downgrades a package below its latest release.
 
-Skipped by default. Set `RUN_NOTEBOOK_INSTALL_CHECK=1` to enable.
-Intended to run from `.github/workflows/nightly-notebook-check.yml`, not
-from the regular PR test matrix.
+Skipped by default. Requires both `RUN_NOTEBOOK_INSTALL_CHECK=1` and
+`GITHUB_ACTIONS=true` so that it only runs on the CI. This is because it bypasses
+uv's `exclude-newer`, so we only want to run it in the isolated CI job.
+To run it manually, trigger `.github/workflows/nightly-notebook-check.yml` via
+`workflow_dispatch` instead of running locally.
 """
 
 from __future__ import annotations
@@ -76084,9 +77530,13 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-if not os.environ.get("RUN_NOTEBOOK_INSTALL_CHECK"):
+if (
+    os.environ.get("RUN_NOTEBOOK_INSTALL_CHECK") != "1"
+    or os.environ.get("GITHUB_ACTIONS") != "true"
+):
     pytest.skip(
-        "set RUN_NOTEBOOK_INSTALL_CHECK=1 to enable (intended for nightly CI)",
+        "runs only in GitHub Actions, trigger nightly-notebook-check.yml via "
+        "workflow_dispatch instead of running locally",
         allow_module_level=True,
     )
 
@@ -76384,6 +77834,8 @@ from tabpfn.constants import ModelVersion
 from tabpfn.inference_config import InferenceConfig
 from tests import test_model_specs
 from tests.test_architectures import test_aggregation_compile
+
+pytestmark = pytest.mark.cpu_only
 
 multitask_specs = test_model_specs.multitask_specs
 legacy_specs = test_model_specs.legacy_specs
@@ -77152,7 +78604,12 @@ def test_multiple_models_predict_different_results(
     assert not np.all(single_model_pred == single_model_pred[0:1]), (
         "Predictions are identical for all samples, indicating trivial output"
     )
-    assert np.all(single_model_pred == two_identical_models_pred)
+    # Not exact: on the macOS 26 CI runner's virtual GPU, MPS results can differ
+    # in the last float32 bit depending on what ran earlier in the process. That
+    # error scales with the target's spread, not with each prediction.
+    np.testing.assert_allclose(
+        two_identical_models_pred, single_model_pred, rtol=0, atol=1e-6 * np.std(y)
+    )
     assert not np.all(single_model_pred == two_different_models_pred)
 
 
@@ -77311,6 +78768,7 @@ class ModelWrapper(nn.Module):
 
 
 # WARNING: unstable for scipy<1.11.0
+@pytest.mark.cpu_only
 @pytest.mark.filterwarnings("ignore::torch.jit.TracerWarning")
 def test_onnx_exportable_cpu(X_y: tuple[np.ndarray, np.ndarray]) -> None:
     if os.name == "nt":
@@ -78105,6 +79563,7 @@ def test__predict_batched__matches_per_dataset(device: str) -> None:
             np.testing.assert_allclose(bq, rq, atol=atol)
 
 
+@pytest.mark.cpu_only
 def test__predict_batched__full_output_uses_per_dataset_criterion() -> None:
     """output_type="full" returns each dataset's own raw-space bar distribution.
 
@@ -78147,6 +79606,7 @@ def test__predict_batched__full_output_uses_per_dataset_criterion() -> None:
         )
 
 
+@pytest.mark.cpu_only
 def test__predict_batched__uses_fitted_target_transforms() -> None:
     """The border mapping must read the members' configs, not ensemble_configs_.
 
@@ -78181,6 +79641,7 @@ def test__predict_batched__uses_fitted_target_transforms() -> None:
         np.testing.assert_allclose(batched[i], ref.predict(X_tests[i]), atol=1e-4)
 
 
+@pytest.mark.cpu_only
 def test__predict_batched__datasets_with_different_target_scales() -> None:
     """Each dataset's borders must be mapped back in its own target frame.
 
@@ -78371,6 +79832,7 @@ def test__fit__none_preset_is_resolved_to_no_transform() -> None:
     )
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize("transform", ["1_plus_log", "log", "safepower"])
 def test__predict__target_transform__predictions_are_finite_and_accurate(
     transform: str,
@@ -78435,6 +79897,7 @@ def test__fit__zero_inflated_transform__sees_the_raw_target(transform: str) -> N
     assert (member_y == zero_code).mean() == (y == 0).mean()
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize(
     "transform", ["log_quantile_gap", "log_fixed_atom", "log1p_target"]
 )
@@ -78464,6 +79927,7 @@ def test__predict__zero_inflated_transform__members_decode_low_borders_to_zero(
         assert borders[0] < zero
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize(
     "transform", ["log_quantile_gap", "log_fixed_atom", "log1p_target"]
 )
@@ -78593,6 +80057,7 @@ def test__logits_to_output__truncated__quantile_one_is_the_last_kept_border(
     np.testing.assert_array_equal(top, [expected])
 
 
+@pytest.mark.cpu_only
 def test__predict__nonnegative_and_capped__reads_every_output_truncated() -> None:
     X, y = _zero_inflated_regression_data()
     config = {"REGRESSION_Y_PREPROCESS_TRANSFORMS": (None,)}
@@ -78751,6 +80216,7 @@ def test__predict_batched__matches_per_dataset_dataframe(device: str) -> None:
         np.testing.assert_allclose(batched[i], ref.predict(X_tests[i]), atol=atol)
 
 
+@pytest.mark.cpu_only
 def test__predict_batched__handles_constant_target_dataset() -> None:
     """A constant-target dataset is answered analytically and stitched back.
 
@@ -78897,6 +80363,7 @@ def test__predict_batched__shares_its_logit_reduction_with_predict() -> None:
     assert calls == [2, 2]
 
 
+@pytest.mark.cpu_only
 def test__predict_batched__float64_inputs_match_per_dataset() -> None:
     """float64 *arrays* stay supported; only float64 precision is rejected.
 
@@ -78963,6 +80430,7 @@ def test__predict_batched__rejects_bad_arguments() -> None:
         reg.predict_batched([X], [y], [X[:3]], output_type="quantiles", quantiles=[1.5])
 
 
+@pytest.mark.cpu_only
 def test__predict_batched__folds_estimators_one_at_a_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -79019,6 +80487,7 @@ def test__predict_batched__folds_estimators_one_at_a_time(
     assert n_folded == 3 * len(X_list)
 
 
+@pytest.mark.cpu_only
 def test__predict_batched__does_not_mutate_estimator() -> None:
     """predict_batched runs on an internal clone, leaving self untouched."""
     data = [_mk_reg_dataset(s) for s in range(3)]
@@ -79186,6 +80655,7 @@ def _make_non_negative_tuning_sized_regression_data() -> tuple[np.ndarray, np.nd
     return X, np.abs(y)
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize(
     "inference_config",
     [None, {"REGRESSION_Y_PREPROCESS_TRANSFORMS": ("log_quantile_gap",)}],
@@ -80038,6 +81508,7 @@ def multi_target_data() -> tuple[np.ndarray, np.ndarray]:
     return X, Y
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize(
     "fit_mode", ["fit_preprocessors", "low_memory", "fit_with_cache"]
 )
@@ -80364,6 +81835,8 @@ from .test_inference import (
     _TestModel,
     _TestModelWithKVCache,
 )
+
+pytestmark = pytest.mark.cpu_only
 
 
 class _RowWeightModel(_TestModelWithKVCache):
@@ -81210,6 +82683,7 @@ def test_saving_and_loading_model_with_weights(tmp_path: Path) -> None:
     assert loaded_regressor.configs_[0] == config_before_saving
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize(
     ("estimator_class"),
     [TabPFNRegressor, TabPFNClassifier],
@@ -81261,6 +82735,7 @@ def test_saving_and_loading_multiple_models_with_weights(
     assert (tmp_path / "1.ckpt").exists()
 
 
+@pytest.mark.cpu_only
 def test_saving_and_loading_with_tuning_config(
     tmp_path: Path,
 ) -> None:
@@ -81289,6 +82764,7 @@ def test_saving_and_loading_with_tuning_config(
     assert loaded_estimator.eval_metric_ is ClassifierEvalMetrics.F1
 
 
+@pytest.mark.cpu_only
 def test_saving_and_loading_regressor_with_tuning_config(
     tmp_path: Path,
 ) -> None:
@@ -81462,6 +82938,7 @@ def test__load_from_fit_state__without_device__resolves_like_auto(
     assert len(loaded.predict(X)) == len(X)
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize(
     "device",
     ["cpu", torch.device("cpu"), ["cpu"], [torch.device("cpu")]],
@@ -81510,6 +82987,7 @@ def test__save_fitted_tabpfn_model__torch_device_init_param__serializes(
     assert len(reloaded.predict(X)) == len(X)
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize("as_list", [False, True], ids=["path", "list_of_path"])
 def test__save_fitted_tabpfn_model__path_model_path__round_trips(
     as_list: bool,
@@ -81532,6 +83010,7 @@ def test__save_fitted_tabpfn_model__path_model_path__round_trips(
     _assert_roundtrip_predictions(model, loaded, X, cross_device=False)
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize("estimator_class", [TabPFNClassifier, TabPFNRegressor])
 def test__save_fit_state__serializes_inference_config_dataclass(
     estimator_class: type[TabPFNClassifier] | type[TabPFNRegressor],
@@ -81740,6 +83219,28 @@ def test__skill__regressor_presets_exist() -> None:
 
     named = set(re.findall(r'presets="([a-z_]+)"', SKILL))
     assert named <= set(REGRESSION_PRESETS), named - set(REGRESSION_PRESETS)
+
+
+
+================================================
+FILE: tests/test_sklearn_compat.py
+================================================
+#  Copyright (c) Prior Labs GmbH 2026.
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from tabpfn.misc._sklearn_compat import is_pandas_df
+
+
+def test__is_pandas_df__true_only_for_dataframes() -> None:
+    frame = pd.DataFrame({"a": [1, 2]})
+
+    assert is_pandas_df(frame)
+    assert not is_pandas_df(frame["a"])
+    assert not is_pandas_df(np.array([[1], [2]]))
 
 
 
@@ -83130,9 +84631,12 @@ from tabpfn.architectures.interface import PerformanceOptions
 from tabpfn.architectures.shared.compile_utils import compile_when_enabled
 from tests.test_architectures.test_tabpfn_v3_5 import _get_model, _inputs
 
-pytestmark = pytest.mark.skipif(
-    not torch._dynamo.is_dynamo_supported(), reason="Dynamo is not supported"
-)
+pytestmark = [
+    pytest.mark.skipif(
+        not torch._dynamo.is_dynamo_supported(), reason="Dynamo is not supported"
+    ),
+    pytest.mark.cpu_only,
+]
 
 _REGIONS = [
     (v35.CrossAttentionBlock, "forward"),
@@ -84161,6 +85665,7 @@ from tabpfn.architectures.interface import (
 _MIN_TORCH = "2.12"
 
 pytestmark = [
+    pytest.mark.cpu_only,
     pytest.mark.skipif(
         not torch._dynamo.is_dynamo_supported(),
         reason="torch.compile (Dynamo) is not supported on this platform/Python",
@@ -90652,6 +92157,7 @@ def test__classifier_fit_predict__all_missing_declared_categorical_then_strings(
     assert np.isfinite(proba).all()
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize("estimator_cls", [TabPFNClassifier, TabPFNRegressor])
 @pytest.mark.parametrize(
     ("fit_value", "predict_value"),
@@ -91517,6 +93023,7 @@ def test__fix_dtypes__bytes_array__is_refused() -> None:
         fix_dtypes(np.array([[b"a"], [b"b"]]), cat_indices=None)
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize("estimator_cls", [TabPFNClassifier, TabPFNRegressor])
 def test__fit_predict__unicode_array__is_accepted_like_an_object_array(
     estimator_cls: type[TabPFNClassifier] | type[TabPFNRegressor],
@@ -91543,6 +93050,7 @@ def test__fit_predict__unicode_array__is_accepted_like_an_object_array(
     )
 
 
+@pytest.mark.cpu_only
 @pytest.mark.skipif(
     not NUMPY_ISDTYPE_ACCEPTS_STRINGDTYPE,
     reason="scikit-learn's input validation refuses StringDType before numpy 2.5",
@@ -91802,6 +93310,7 @@ def test__overwrite_fit_input__preprocessing_on_threads__keeps_the_array(
     assert all(np.shares_memory(member.X_train, X) for member in members)
 
 
+@pytest.mark.cpu_only
 def test__overwrite_fit_input__preprocessing_in_processes__fits() -> None:
     """Preprocessing tasks sent to worker processes must pickle."""
     rng = np.random.default_rng(0)
@@ -91868,6 +93377,7 @@ def _encoding_only_members(
     )
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize("estimator_cls", [TabPFNClassifier, TabPFNRegressor])
 @pytest.mark.parametrize("fit_mode", ["fit_preprocessors", "fit_with_cache"])
 def test__overwrite_fit_input__categoricals__members_share_the_array(
@@ -91895,6 +93405,7 @@ def test__overwrite_fit_input__categoricals__members_share_the_array(
         np.testing.assert_array_equal(model.predict(X_test), expected.predict(X_test))
 
 
+@pytest.mark.cpu_only
 @pytest.mark.parametrize("estimator_cls", [TabPFNClassifier, TabPFNRegressor])
 @pytest.mark.parametrize("fit_mode", ["fit_preprocessors", "fit_with_cache"])
 @pytest.mark.parametrize("max_features", [500, 5])
@@ -92312,6 +93823,8 @@ from tabpfn.errors import TabPFNValidationError
 from tabpfn.inference_tuning import ClassifierTuningConfig, RegressorTuningConfig
 from tabpfn.preprocessing.datamodel import FeatureModality
 from tabpfn.preprocessing.datetimes import DateTransformer
+
+pytestmark = pytest.mark.cpu_only
 
 
 def _frame(dates: pd.Series | pd.DatetimeIndex | pd.PeriodIndex | list) -> pd.DataFrame:
@@ -93081,7 +94594,9 @@ import numpy as np
 import pytest
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder
+from sklearn.utils.fixes import parse_version
 
+from tabpfn.misc._sklearn_compat import sklearn_version
 from tabpfn.preprocessing import pipeline_interface
 from tabpfn.preprocessing.datamodel import (
     Feature,
@@ -93750,7 +95265,11 @@ def test__encode_categorical__ordinal__step_output_matches_column_transformer() 
     reference = _plain_column_transformer(X, cat_indices).fit_transform(X)
 
     np.testing.assert_array_equal(result.X, reference)
-    assert np.isfortran(result.X) == np.isfortran(reference)
+    # scikit-learn 1.10's ColumnTransformer returns Fortran order where earlier
+    # versions return C order. The SVD step pins its own input layout, so only the
+    # values must match there.
+    if sklearn_version < parse_version("1.10"):
+        assert np.isfortran(result.X) == np.isfortran(reference)
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
@@ -98343,6 +99862,8 @@ from tabpfn.preprocessing.modality_detection import (
 )
 from tabpfn.preprocessing.type_detection import infer_categorical_features
 
+pytestmark = pytest.mark.cpu_only
+
 
 def test__detect_feature_modalities_basic():
     df = pd.DataFrame(
@@ -100743,6 +102264,8 @@ from tabpfn.preprocessing.steps.safe_power_transformer import (
     _yeojohnson_transform,
 )
 
+pytestmark = pytest.mark.cpu_only
+
 FAR_FROM_ZERO_COLUMNS = {
     "years": lambda rng, n: rng.integers(1990, 2021, n).astype(np.float64),
     "offset_1e3_spread_1": lambda rng, n: 1000 + rng.standard_normal(n),
@@ -102920,6 +104443,8 @@ from tests.test_preprocessing.test_power_transformer import (
     make_far_from_zero_columns,
 )
 
+pytestmark = pytest.mark.cpu_only
+
 
 def _get_schema(num_columns: int) -> FeatureSchema:
     """Create a schema with all numerical features."""
@@ -103754,6 +105279,8 @@ from tabpfn.preprocessing.steps import (
 )
 from tabpfn.preprocessing.steps.kdi_transformer import KDITransformerWithNaN
 
+pytestmark = pytest.mark.cpu_only
+
 # Input-validation gaps inherited from the upstream `kditransform` package.
 _KNOWN_DEVIATIONS = {
     ("KDITransformerWithNaN", "check_n_features_in_after_fitting"),
@@ -104268,6 +105795,8 @@ from tabpfn.inference_config import InferenceConfig
 from tabpfn.inference_tuning import ClassifierTuningConfig, RegressorTuningConfig
 from tabpfn.preprocessing.datamodel import INPUT_FEATURE_PREFIX, FeatureModality
 from tabpfn.preprocessing.text import TextTransformer
+
+pytestmark = pytest.mark.cpu_only
 
 #: The default width a text column is expanded to.
 N_COMPONENTS = InferenceConfig.TEXT_N_COMPONENTS
@@ -126321,6 +127850,7 @@ def test__read__of_no_columns__is_empty() -> None:
     assert tuple(cells.shape) == (10, 0)
 
 
+@pytest.mark.cpu_only
 def test__read__from_many_threads__equals_the_host_staged_model_input() -> None:
     """A model can read one member from several threads, each its own columns."""
     device = torch.device("cpu")
@@ -127693,7 +129223,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import torch
-from sklearn.preprocessing import QuantileTransformer
 
 from tabpfn.preprocessing.datamodel import Feature, FeatureModality, FeatureSchema
 from tabpfn.preprocessing.steps.adaptive_quantile_transformer import (
@@ -127708,7 +129237,7 @@ from tabpfn.preprocessing.torch import (
 
 
 class TestTorchQuantileTransformerSklearnEquivalence:
-    """Tests for sklearn equivalence of TorchQuantileTransformer."""
+    """TorchQuantileTransformer matches the CPU AdaptiveQuantileTransformer."""
 
     @pytest.mark.parametrize(
         ("n_samples", "n_features", "n_quantiles"),
@@ -127733,7 +129262,7 @@ class TestTorchQuantileTransformerSklearnEquivalence:
         x_torch = torch.from_numpy(x_np)
 
         # Sklearn transformer
-        sklearn_qt = QuantileTransformer(
+        sklearn_qt = AdaptiveQuantileTransformer(
             n_quantiles=n_quantiles, output_distribution="uniform", random_state=42
         )
         sklearn_result = sklearn_qt.fit_transform(x_np)
@@ -127787,7 +129316,7 @@ class TestTorchQuantileTransformerSklearnEquivalence:
         x_torch = torch.from_numpy(x_np)
 
         # Sklearn transformer
-        sklearn_qt = QuantileTransformer(
+        sklearn_qt = AdaptiveQuantileTransformer(
             n_quantiles=n_quantiles, output_distribution="uniform", random_state=42
         )
         sklearn_result = sklearn_qt.fit_transform(x_np)
@@ -130927,10 +132456,7 @@ jobs:
           - os: windows-latest
             python-version: "3.10"
             dependency-set: lowest-direct
-          # macos-latest (macOS 26) runs on a virtual GPU that cannot compile the
-          # fp16/bf16 attention kernel torch >= 2.14 uses there, so the MPS tests
-          # fail. Physical Macs are fine. TODO: retry macos-latest around 2026-11.
-          - os: macos-15
+          - os: macos-latest
             python-version: "3.14"
             dependency-set: highest
           - os: windows-latest
@@ -130940,6 +132466,9 @@ jobs:
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       TABPFN_TOKEN: ${{ secrets.TABPFN_TOKEN }}
+      # Parallel workers on the CPU-only legs. macOS stays serial: parallel workers
+      # sharing MPS were unreliable.
+      PYTEST_ADDOPTS: ${{ !startsWith(matrix.os, 'macos') && '-n 2 --dist worksteal' || '' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.3.1
@@ -131119,6 +132648,7 @@ jobs:
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       TABPFN_TOKEN: ${{ secrets.TABPFN_TOKEN }}
+      PYTEST_ADDOPTS: -n 2 --dist worksteal
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.3.1
@@ -131481,21 +133011,29 @@ name: Nightly notebook install check
 # Runs daily on a cron and on manual dispatch. Failures open or comment
 # on a tracking issue rather than emailing — scheduled-run failures
 # don't notify by default.
+#
+# SECURITY: Do not add secrets, grant write permissions, or enable `setup-uv` caching
+# for the `check` job in this workflow. This is because
+# `tests/test_notebook_installs.py` deliberately bypasses
+# `[tool.uv] exclude-newer = "7 days"` by setting `UV_NO_CONFIG=1` in order to check
+# that the notebook as run by a user will work. This reduces our protection to
+# supply-chain attacks, hence the extra precautions.
 
 on:
   schedule:
     - cron: 17 7 * * *   # 07:17 UTC daily; off-peak for PyPI
   workflow_dispatch:
 
-permissions:
-  contents: read
-  issues: write
+permissions: {}
 
 jobs:
   check:
     name: Verify notebooks resolve latest tabpfn (Py ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      # Do not assign write (or other permissions) to this job. See note at top of file.
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -131503,6 +133041,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.3.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -131512,8 +133052,9 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@eac588ad8def6316056a12d4907a9d4d84ff7a3b # v7.3.0
         with:
-          enable-cache: true
-          cache-dependency-glob: examples/notebooks/*.ipynb
+          # Keep cache disabled to avoid this less-secure job potentially poisoning the
+          # cache of other jobs (see top of file).
+          enable-cache: false
 
       - name: Install pytest
         run: uv pip install --system pytest
@@ -131531,31 +133072,85 @@ jobs:
         run: |
           set -o pipefail
           pytest --noconftest tests/test_notebook_installs.py -v 2>&1 \
-            | tee pytest_output.txt
+            | tee "pytest-output-${{ matrix.python-version }}.txt"
 
-      - name: Open or update tracking issue on failure
+      - name: Ensure failure log exists
         if: failure()
+        run: |
+          if [ ! -f "pytest-output-${{ matrix.python-version }}.txt" ]; then
+            echo "(check job failed before pytest ran; see logs)" \
+              > "pytest-output-${{ matrix.python-version }}.txt"
+          fi
+
+      - name: Upload pytest output on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pytest-output-${{ github.run_attempt }}-${{ matrix.python-version }}
+          path: pytest-output-${{ matrix.python-version }}.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+  report-failure:
+    name: Open or update tracking issue on failure
+    needs: check
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+
+    steps:
+      - name: Download failure logs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pytest-output-${{ github.run_attempt }}-*
+          path: failure-logs
+          merge-multiple: true
+
+      - name: Open or update tracking issue
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          PYTHON_VERSION: ${{ matrix.python-version }}
         with:
           script: |
-            // Multiple matrix cells may file/comment concurrently. The
-            // worst case is a couple of duplicate issues filed on the
-            // same nightly when both happen to win the race against an
-            // empty issue list — acceptable, the maintainer closes one.
             const fs = require("fs");
-            let failedLines = "(no FAILED lines parsed; see logs)";
-            try {
-              const text = fs.readFileSync("pytest_output.txt", "utf-8");
-              const lines = text.split("\n").filter(l => l.startsWith("FAILED "));
-              if (lines.length > 0) failedLines = lines.join("\n");
-            } catch (e) { /* output file missing — fall through to default */ }
+            const path = require("path");
 
-            // Per-version title so each Python version owns its own
-            // tracking issue and can be closed independently when fixed.
-            const title =
-              `Nightly: notebook install check failed (Python ${process.env.PYTHON_VERSION})`;
+            const ALLOWED_VERSIONS = new Set(["3.11", "3.12", "3.13"]);
+            const MAX_FAILED_CHARS = 8000;
+            const logsDir = "failure-logs";
+            const files = fs.existsSync(logsDir)
+              ? fs.readdirSync(logsDir).sort()
+              : [];
+
+            const targets = [];
+            for (const file of files) {
+              const match = /^pytest-output-(.+)\.txt$/.exec(file);
+              if (!match || !ALLOWED_VERSIONS.has(match[1])) continue;
+              const pyVersion = match[1];
+              let failedLines = "(no FAILED lines parsed; see logs)";
+              try {
+                const raw = fs.readFileSync(path.join(logsDir, file), "utf-8");
+                const normalized = raw.replace(/\r\n?/g, "\n");
+                const lines = normalized
+                  .split("\n")
+                  .filter(l => l.startsWith("FAILED ") || l.startsWith("(check job failed"));
+                if (lines.length > 0) {
+                  failedLines = lines
+                    .join("\n")
+                    .replace(/```/g, "` ` `")
+                    .slice(0, MAX_FAILED_CHARS);
+                }
+              } catch (e) { /* output file unreadable — fall through to default */ }
+              targets.push({ pyVersion, failedLines });
+            }
+
+            if (targets.length === 0) {
+              targets.push({
+                pyVersion: "unknown",
+                failedLines: "(check job failed before uploading logs; see logs)",
+              });
+            }
+
             const { data: issues } = await github.rest.issues.listForRepo({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -131565,27 +133160,34 @@ jobs:
             const runUrl =
               `${context.serverUrl}/${context.repo.owner}/` +
               `${context.repo.repo}/actions/runs/${context.runId}`;
-            const body =
-              `Run: ${runUrl}\n` +
-              `Python: ${process.env.PYTHON_VERSION}\n\n` +
-              `\`\`\`\n${failedLines}\n\`\`\`\n\n` +
-              `See logs for full output.`;
-            const existing = issues.find(i => i.title === title);
-            if (existing) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: existing.number,
-                body,
-              });
-            } else {
-              await github.rest.issues.create({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                title,
-                body,
-                labels: ["nightly-failure"],
-              });
+
+            // Per-version title so each Python version owns its own
+            // tracking issue and can be closed independently when fixed.
+            for (const { pyVersion, failedLines } of targets) {
+              const title =
+                `Nightly: notebook install check failed (Python ${pyVersion})`;
+              const body =
+                `Run: ${runUrl}\n` +
+                `Python: ${pyVersion}\n\n` +
+                `\`\`\`\n${failedLines}\n\`\`\`\n\n` +
+                `See logs for full output.`;
+              const existing = issues.find(i => i.title === title);
+              if (existing) {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: existing.number,
+                  body,
+                });
+              } else {
+                await github.rest.issues.create({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  title,
+                  body,
+                  labels: ["nightly-failure"],
+                });
+              }
             }
 
 

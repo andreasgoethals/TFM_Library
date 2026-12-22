@@ -6,6 +6,8 @@ One line per change; one dated section per day.
 
 ## 2026-12-22
 
+- Added Hulha and Möllers’ fine-tuning study, its implementation and a comparison of validation-selected and final checkpoints across eight models.
+- Refreshed Kumo Tabular, TabICL, TabPFN, the TabPFN client, the official docs and TabTune. Recounted the model directories in the TabTune snapshot.
 - Locked the maintenance dependencies for Python 3.14 and added support for a checkout-specific external environment in the offline hook.
 
 ## 2026-12-14

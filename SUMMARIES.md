@@ -1,6 +1,6 @@
 # Literature on Tabular Foundation Models
 
-The 90 papers here ask how much of the work of fitting a predictor can be done before seeing its target table. The shortest route through them starts with four papers. Müller et al. give the [PFN objective](#pfns-2021). Hollmann et al. turn it into [TabPFN for small classification tasks](#tabpfn-v1), then make [classification and regression competitive across small tables](#tabpfn-v2-nature). Qu et al.’s [TabICL](#tabicl-2025) shows why compressing each row changes the size of problem a model can tackle. These four also lead the available Google Scholar counts in this collection’s Zotero records, captured between 28 October and 3 November 2026: 2,284 for the Nature paper, 1,574 for the original TabPFN, 681 for the PFN paper and 472 for TabICL. Their influence is visible in the experiments below: later authors reuse their checkpoints, compare against them or rebuild parts of their architectures.
+The 91 papers here ask how much of the work of fitting a predictor can be done before seeing its target table. The shortest route through them starts with four papers. Müller et al. give the [PFN objective](#pfns-2021). Hollmann et al. turn it into [TabPFN for small classification tasks](#tabpfn-v1), then make [classification and regression competitive across small tables](#tabpfn-v2-nature). Qu et al.’s [TabICL](#tabicl-2025) shows why compressing each row changes the size of problem a model can tackle. These four also lead the available Google Scholar counts in this collection’s Zotero records, captured between 28 October and 3 November 2026: 2,284 for the Nature paper, 1,574 for the original TabPFN, 681 for the PFN paper and 472 for TabICL. Their influence is visible in the experiments below: later authors reuse their checkpoints, compare against them or rebuild parts of their architectures.
 
 Three follow-up readings expose what those successes leave open. [*Beyond IID*](#beyond-iid) changes the train–test split, [*TabReliBench*](#tabrelibench) measures who receives reliable intervals, and [*Do Tabular Foundation Models Agree with Themselves?*](#do-tabular-foundation) asks whether predictions for related targets can describe a common distribution. None of these questions can be answered from a single accuracy ranking.
 
@@ -108,6 +108,7 @@ The overview and full entries follow filed-version chronology. Each entry gives 
 | 2026-11 | Hoo et al. | From Tables to Time — Extending TabPFN-v2 to Time Series Forecasting | Recasts forecasting as tabular regression on timestamp-derived features (index, calendar, seasonal) fed to frozen TabPFN-v2; strongest overall on 28 fev-bench covariate tasks and close behind TiRex, Toto and Moirai-2 on GIFT-Eval, at ~30× Chronos-Bolt's inference time. | [pdf](papers/2026/11_Hoo_et_al._From_Tables_to_Time_Extending_TabPFN_v2_to_Time_Series_Forecasting.pdf) |
 | 2026-11 | Arazi et al. | **MulTaBench**: Benchmarking Multimodal Tabular Learning with Text and Image | Benchmark of 40 text/image-tabular datasets curated so both modalities add signal and target-tuned (LoRA) encoders beat frozen embeddings; the gain generalises to new learners (significant on 37/40 when pooling all learners) and encoder sizes; 40 further candidates released. | [pdf](papers/2026/11_Arazi_et_al._MulTaBench_Benchmarking_Multimodal_Tabular_Learning_with_Text_and_Image.pdf) |
 | 2026-12 | Li | Robustness from the Prior: Regression in Context from Contaminated Tables | Training on corrupted synthetic outcomes improves robustness to errors in the context. | [pdf](papers/2026/12_Li_Robustness_from_the_Prior_Regression_in_Context_from_Contaminated_Tables.pdf) |
+| 2026-12 | Hulha and Möllers | **When Does Fine-Tuning Help Tabular Foundation Models?** | Across eight models and 55 datasets, validation-selected fine-tuning usually improves prediction. The final checkpoint often gives up the gain. | [pdf](papers/2026/12_Hulha_and_Mollers_When_Does_Fine_Tuning_Help_Tabular_Foundation_Models.pdf) |
 
 ---
 
@@ -5333,5 +5334,29 @@ demonstrate, a jointly conditioned or ICL-only multimodal TFM; none is proposed.
 **Limitations.** The largest reduction is tied to severe synthetic errors. Smaller shifts and errors concentrated in particular subgroups warrant their own checks.
 
 **Evidence locations.** Main error comparisons, confirmation experiments and TabICLv2 retest.
+
+---
+
+<a id="when-does-fine"></a>
+
+## 2026-12 — Hulha and Möllers — When Does Fine-Tuning Help Tabular Foundation Models?
+
+**Venue:** [arXiv:2612.31665v1](https://arxiv.org/abs/2612.31665v1), 18 December 2026 · TU Berlin and BIFOLD · [Code and configurations](REPOSITORIES.md#tfm-finetuning)
+**PDF:** [open](papers/2026/12_Hulha_and_Mollers_When_Does_Fine_Tuning_Help_Tabular_Foundation_Models.pdf)
+
+**Zotero citation key:** `2026.HULHA.whendoesfinetuninghelptabularfoundationmodels`
+
+**Where it fits.** [Rubachev et al. (2025), *On Finetuning Tabular Foundation Models*](#on-finetuning), found that updating all weights worked well for TabPFN v2. [Tanna et al. (2026), *Exploring Fine-Tuning for Tabular Foundation Models*](#tanna-finetuning), reported severe losses on some models. Hulha and Möllers test a third variable alongside architecture and dataset size. Which checkpoint reaches the test set?
+
+**What it contains.** The authors compare frozen in-context learning (ICL) with ICL after supervised fine-tuning of eight models on 31 binary, 11 multiclass and 13 regression datasets. They hold out 10% of each training split for checkpoint selection, train for 100 epochs and use the training pool, including validation rows, as test-time context. They score binary tasks by ROC-AUC, multiclass tasks by log loss and regression by RMSE. Their normalized score compares each result with the best observed on that dataset, reversing the ratio for losses.
+
+A fine-tuned model wins on 38 of 55 datasets across the 16 model–method combinations. That count answers a different question from whether tuning improves a given model. For TabPFN v2 the mean normalized score rises from 0.921 with frozen weights to 0.948 with validation selection, then falls to 0.910 if the final checkpoint is used. For TabPFN-3.5 the same three values are 0.983, 0.989 and 0.983. Every model loses on some datasets.
+
+**Strengths.** The paired comparison separates the effect of training from the effect of checkpoint selection. The task tables retain raw metrics, so readers can check whether an average gain matters for a particular dataset. Tables 1 and 6 also show the trade-off in compute. TabPFN v2 used 101 GPU-hours across the suite and TabPFN-3.5 used 37 on mixed hardware.
+
+**Limitations.** The study uses three seeds but only one split for datasets with at least 2,500 rows. Below that threshold it uses three folds. The normalized scores depend on the comparison set. Selecting an epoch within a training run leaves open how well a validation rule could choose between training and staying frozen on a new dataset. The main metrics do not establish calibration after adaptation.
+
+**Evidence.** Sections 2–3, Figures 1–2 and Tables 1–6.
+
 
 ---

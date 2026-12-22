@@ -193,6 +193,14 @@ def _install_ls_remote_repo_check() -> None:
 _PY_DOCS = {"*.py", "*.md", "*.toml", "*.txt", "*.yaml", "*.yml", "*.cfg", "*.ipynb"}
 
 REPOSITORIES: dict[str, str | dict] = {
+    "TFM Finetuning.txt": {
+        "url": "https://github.com/hujuDev/tfm-finetuning",
+        "source_only": True,
+        "identity": "https://arxiv.org/abs/2612.31665",
+        "include": {"*.py", "*.md", "*.yaml", "*.yml", "*.toml", "*.sh", "*.sbatch", "LICENSE*"},
+        "exclude": {"data/*", "results/*", "outputs/*", "checkpoints/*", "weights/*", ".github/*"},
+        "note": "Hulha and Möllers' benchmark protocols, evaluation code, tests and license notices",
+    },
     "KumoTabular.txt": {
         "url": "https://github.com/NVIDIA/structured-data-models",
         "source_only": True,

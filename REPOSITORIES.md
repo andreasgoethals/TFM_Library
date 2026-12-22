@@ -19,7 +19,7 @@ Line counts are approximate snapshot sizes and may change on refresh.
 | File | Lines | GitHub | Paper | What it gives us |
 |------|-------|--------|-------|------------------|
 | `CARTE.txt` | 11,088 | [soda-inria/carte](https://github.com/soda-inria/carte) | [paper](papers/2024/07_Kim_et_al._CARTE_Pretraining_and_Transfer_for_Tabular_Learning.pdf) | Knowledge-pretrained row graphs, estimators and preprocessing |
-| [KumoTabular.txt](repositories/KumoTabular.txt) | 96,289 | [official source](https://github.com/NVIDIA/structured-data-models) | [NVIDIA Kumo Tabular](SUMMARIES.md#nvidia-kumo-tabular) | Tabular encoder, row-level predictor, synthetic prior and training recipes. |
+| [KumoTabular.txt](repositories/KumoTabular.txt) | 99,012 | [official source](https://github.com/NVIDIA/structured-data-models) | [NVIDIA Kumo Tabular](SUMMARIES.md#nvidia-kumo-tabular) | Tabular encoder, row-level predictor, synthetic prior and training recipes. |
 | `LimiX.txt` | 33,854 | [limix-ldm-ai/LimiX](https://github.com/limix-ldm-ai/LimiX) | [paper](papers/2025/11_Zhang_et_al._LimiX_Unleashing_Structured_Data_Modeling_Capability_for_Generalist_Intelligence.pdf) | Versioned LimiX family inference, encoders and configuration |
 | `TabPFNInsurance.txt` | 7,527 | [B-Deprez/tabpfn-insurance](https://github.com/B-Deprez/tabpfn-insurance) | [paper](papers/2026/10_Deprez_et_al._Is_TabPFN_the_Silver_Bullet_for_Insurance_Pricing.pdf) | Insurance experiment source and actuarial comparison methods |
 | `RelArena.txt` | 40,449 | [PriorLabs/relarena](https://github.com/PriorLabs/relarena) | [Hayler 2026](papers/2026/10_Hayler_et_al._Advancing_Open_and_Reproducible_Relational_Learning_RelArena_alpha_TabPFN_Rel_and_RPI.pdf) | RelArena-α relational benchmark harness: one data state, nested temporal splits, model/system tuning contracts, re-implemented RelBench v1 baselines (GraphSAGE, RelGNN, RelGT, RDBLearn, RT-PluRel) and the RPI task interface. |
@@ -33,63 +33,58 @@ Line counts are approximate snapshot sizes and may change on refresh.
 | `PFNS.txt` | 29,819 | [SamuelGabriel/PFNs](https://github.com/SamuelGabriel/PFNs) | [Müller 2021](papers/2021/12_Muller_et_al._Transformers_Can_Do_Bayesian_Inference.pdf) | Implementations of every encoder step that runs *inside* every TabPFN forward pass (NaN handling, normalisation, …). Delimits what an upstream preprocessing step should *not* duplicate. |
 | `PFNs4BO.txt` | 7,455 | [automl/PFNs4BO](https://github.com/automl/PFNs4BO) | [Müller 2023](papers/2023/05_Muller_et_al._PFNs4BO_In_Context_Learning_for_Bayesian_Optimization.pdf) | PFN-as-Bayesian-optimisation surrogate. Tangential to tabular prediction; relevant only for PFN-as-BO-surrogate work. |
 | `TabForestPFN.txt` | 35,420 | [FelixdenBreejen/TabForestPFN](https://github.com/FelixdenBreejen/TabForestPFN) | [den Breejen 2024](papers/2025/01_den_Breejen_et_al._Fine_tuned_In_Context_Learning_Transformers_are_Excellent_Tabular_Data_Classifiers.pdf) | The **forest/tree prior generators** (`synthetic_generator_forest.py`, `_tabpfn.py`, `_cuts.py`, `_mix.py`) plus pretrain/finetune trainers. Dead upstream since 2024-05; filtered to code from a 1.36 GB repo. |
-| `TabICL.txt` | 37,453 | [soda-inria/tabicl](https://github.com/soda-inria/tabicl) | [Qu 2025](papers/2025/05_Qu_et_al._TabICL_A_Tabular_Foundation_Model_for_In_Context_Learning_on_Large_Data.pdf), [Qu 2026](papers/2026/09_Qu_et_al._TabICLv2_A_better_faster_scalable_and_open_tabular_foundation_model.pdf) | **The most valuable dump here after `TabPFN .txt`.** The only *fully open* competitive TFM: complete synthetic prior generator (`prior/`, `prior/graph_lib/`), pretraining loop with the **Muon optimiser** (`train/_muon.py`), the 3-stage curriculum scripts for v1 **and** v2, finetuning, forecasting and SHAP extensions. |
+| `TabICL.txt` | 36,495 | [soda-inria/tabicl](https://github.com/soda-inria/tabicl) | [Qu 2025](papers/2025/05_Qu_et_al._TabICL_A_Tabular_Foundation_Model_for_In_Context_Learning_on_Large_Data.pdf), [Qu 2026](papers/2026/09_Qu_et_al._TabICLv2_A_better_faster_scalable_and_open_tabular_foundation_model.pdf) | **The most valuable dump here after `TabPFN .txt`.** The only *fully open* competitive TFM: complete synthetic prior generator (`prior/`, `prior/graph_lib/`), pretraining loop with the **Muon optimiser** (`train/_muon.py`), the 3-stage curriculum scripts for v1 **and** v2, finetuning, forecasting and SHAP extensions. |
 | [PluRel.txt](repositories/PluRel.txt) | 21,098 | [official source](https://github.com/stanford-star/plurel) | [PluRel](SUMMARIES.md#plurel-synthetic-data) | Generator for schemas, primary–foreign key connectivity and column values. |
 | [RelationalTransformer.txt](repositories/RelationalTransformer.txt) | 15,408 | [official source](https://github.com/stanford-star/relational-transformer) | [RT-J](SUMMARIES.md#rt-j-large) | Relational transformer, retrieval and evaluation, with synthetic-pretraining and real-data continuation examples. |
 | `TabDPT.txt` | 4,867 | [layer6ai-labs/TabDPT-inference](https://github.com/layer6ai-labs/TabDPT-inference) | [Ma 2026](papers/2026/01_Ma_et_al._TabDPT_Scaling_Tabular_Foundation_Models_on_Real_Data.pdf) | Inference code for the real-data-only competitor to TabPFN. Comparison baseline. |
-| `TabPFN .txt` | 132,190 | [PriorLabs/tabPFN](https://github.com/PriorLabs/tabPFN) | [Hollmann 2023](papers/2023/09_Hollmann_et_al._TabPFN_A_Transformer_That_Solves_Small_Tabular_Classification_Problems_in_a_Second.pdf), [Hollmann 2025](papers/2025/01_Hollmann_et_al._Accurate_predictions_on_small_data_with_a_tabular_foundation_model.pdf), [Grinsztajn 2026](papers/2026/02_Grinsztajn_et_al._TabPFN_2.5_Advancing_the_State_of_the_Art_in_Tabular_Foundation_Models.pdf) | Canonical sklearn-style API, all checkpoint metadata, the multi-table finetuning machinery (`get_preprocessed_dataset_chunks`, `DatasetCollectionWithPreprocessing`, `FinetunedTabPFN*`). Primary code reference for training/finetuning work. |
-| `TabPFN Client.txt` | 39,201 | [PriorLabs/tabpfn-client](https://github.com/PriorLabs/tabpfn-client) | — | Hosted-API HTTP client. Irrelevant to self-hosted training; only for benchmarking the hosted API. |
-| `TabPFN Docs.txt` | 37,627 | [official Markdown export](https://docs.priorlabs.ai/llms-full.txt) | — | The docs.priorlabs.ai source. Documents *intent* of every config knob; faster to grep than the implementation in `TabPFN .txt`. |
+| `TabPFN .txt` | 133,791 | [PriorLabs/tabPFN](https://github.com/PriorLabs/tabPFN) | [Hollmann 2023](papers/2023/09_Hollmann_et_al._TabPFN_A_Transformer_That_Solves_Small_Tabular_Classification_Problems_in_a_Second.pdf), [Hollmann 2025](papers/2025/01_Hollmann_et_al._Accurate_predictions_on_small_data_with_a_tabular_foundation_model.pdf), [Grinsztajn 2026](papers/2026/02_Grinsztajn_et_al._TabPFN_2.5_Advancing_the_State_of_the_Art_in_Tabular_Foundation_Models.pdf) | Canonical sklearn-style API, all checkpoint metadata, the multi-table finetuning machinery (`get_preprocessed_dataset_chunks`, `DatasetCollectionWithPreprocessing`, `FinetunedTabPFN*`). Primary code reference for training/finetuning work. |
+| `TabPFN Client.txt` | 39,386 | [PriorLabs/tabpfn-client](https://github.com/PriorLabs/tabpfn-client) | — | Hosted-API HTTP client. Irrelevant to self-hosted training; only for benchmarking the hosted API. |
+| `TabPFN Docs.txt` | 37,658 | [official Markdown export](https://docs.priorlabs.ai/llms-full.txt) | — | The docs.priorlabs.ai source. Documents *intent* of every config knob; faster to grep than the implementation in `TabPFN .txt`. |
 | `TabPFN Drift-Resilient.txt` | 138,752 | [automl/Drift-Resilient_TabPFN](https://github.com/automl/Drift-Resilient_TabPFN) | [Helli 2024](papers/2024/11_Helli_et_al._Drift_Resilient_TabPFN_In_Context_Learning_Temporal_Distribution_Shifts_on_Tabular_Data_1.pdf) | The reference implementation for drift-aware training-time augmentation. |
 | `TabPFN Extensions.txt` | 27,744 | [PriorLabs/tabpfn-extensions](https://github.com/PriorLabs/tabpfn-extensions) | — | `AutoTabPFN` post-hoc ensembling, RF-PFN, embeddings, HPO. Source of evaluation baselines. |
-| `TabPFN V2 Finetuning.txt` | 5,438 | [PriorLabs/TabPFN/examples](https://github.com/PriorLabs/TabPFN/tree/main/examples) | [Rubachev 2025](papers/2025/06_Rubachev_et_al._On_Finetuning_Tabular_Foundation_Models_1.pdf) | The `finetune_classifier.py` and `finetune_regressor.py` reference scripts built on the official `FinetunedTabPFN*` wrappers. |
+| `TabPFN V2 Finetuning.txt` | 5,437 | [PriorLabs/TabPFN/examples](https://github.com/PriorLabs/TabPFN/tree/main/examples) | [Rubachev 2025](papers/2025/06_Rubachev_et_al._On_Finetuning_Tabular_Foundation_Models_1.pdf) | The `finetune_classifier.py` and `finetune_regressor.py` reference scripts built on the official `FinetunedTabPFN*` wrappers. |
 | `TabSTAR.txt` | 17,150 | [alanarazi7/TabSTAR](https://github.com/alanarazi7/TabSTAR) | [Arazi 2025](papers/2025/12_Arazi_et_al._TabSTAR_A_Tabular_Foundation_Model_for_Tabular_Data_with_Text_Fields.pdf) | Text-aware TFM, end to end: `pretraining/` (`pretrainer.py`, `unfreezing.py`), `training/` (`lora.py`, `checkpoint_averaging.py`), `preprocessing/verbalize.py`, and baseline adapters for tabpfnv2/tabicl/tabdpt/carte. Default branch is `master`; 401 metadata stubs excluded. |
 | `TabPFN Wide.txt` | 2,279,474 | [not-a-feature/TabPFN-Wide](https://github.com/not-a-feature/TabPFN-Wide) | [Kolberg 2026](papers/2026/03_Kolberg_et_al._TabPFN_Wide_Continued_Pre_Training_for_Extreme_Feature_Counts.pdf) | Continued-pretraining for extreme-feature-count regimes via a feature-widening prior (it argues *against* feature reduction, and uses FeatureAgglomeration only as a baseline). Gitignored (~366 MB); regenerate locally. |
-| `TabTune.txt` | 412,122 | [Lexsi-Labs/TabTune](https://github.com/Lexsi-Labs/TabTune) | [Tanna 2025](papers/2025/12_Tanna_et_al._TabTune_A_Unified_Library_for_Inference_and_Fine_Tuning_Tabular_Foundation_Models.pdf) | Unified sklearn-style wrapper around the **non-TabPFN** tabular foundation models (TabICL, OrionMSP/Bix, Mitra, ContextTab, TabDPT, LimiX) plus TabPFNv2.6 native FT, ensembling, distillation, and a `TabularLeaderboard`. A convenient source of non-TabPFN eval baselines; it does **not** natively support Real-TabPFN-style multi-dataset continued pretraining. |
+| `TabTune.txt` | 536,033 | [Lexsi-Labs/TabTune](https://github.com/Lexsi-Labs/TabTune) | [Tanna 2025](papers/2025/12_Tanna_et_al._TabTune_A_Unified_Library_for_Inference_and_Fine_Tuning_Tabular_Foundation_Models.pdf) | Shared estimator interface, model adapters, training strategies and examples for comparing frozen inference with full updates and LoRA. |
+| `TFM Finetuning.txt` | 59,694 | [hujuDev/tfm-finetuning](https://github.com/hujuDev/tfm-finetuning) | [Hulha and Möllers 2026](SUMMARIES.md#when-does-fine) | Matched frozen and fine-tuned runs, preprocessing protocols and checkpoint selection. |
 | `Test-Time Compute for Tabular Foundation Models.txt` | 17,152 | [kanghui-learning/test-time-compute-for-tabular-foundation-models](https://github.com/kanghui-learning/test-time-compute-for-tabular-foundation-models) | [Ning 2026](papers/2026/10_Ning_et_al._Test_Time_Compute_for_Tabular_Foundation_Models_Mechanisms_Gains_and_Limits.pdf) | DiagScale/full-FT adapters, configuration aggregation and attention-guided retrieval for TabPFN-3, TabICLv2 and TabFM; evaluation protocol, experiment configs, pinned-backbone patches and installer. |
 | `TILE.txt` | 2,676 | [soda-inria/tile](https://github.com/soda-inria/tile) | [Lefebvre 2026](papers/2026/10_Lefebvre_et_al._TILE_Bridging_LLMs_and_Table_Foundation_Models_for_Tabular_Learning_with_Strings.pdf) | Row serialization, truncated-LLM cell extraction, per-column PCA, target-encoding by-pass and table learners; source-only BSD-3-Clause snapshot. |
 | `TransformersCanDoBayesianInference.txt` | 12,325 | [automl/TransformersCanDoBayesianInference](https://github.com/automl/TransformersCanDoBayesianInference) | [Müller 2021](papers/2021/12_Muller_et_al._Transformers_Can_Do_Bayesian_Inference.pdf) | The original (unmaintained) code release of the 2021 PFN paper. Historical; useful for explaining what a PFN is. |
 | [WeightedPFN.txt](repositories/WeightedPFN.txt) | 1,146 | [official source](https://github.com/xiajunwen1007/WeightedPFN) | [paper](SUMMARIES.md#tabular-foundation-models) | WeightedPFN implementation |
 | [RoFE.txt](repositories/RoFE.txt) | 6,457 | [official source](https://github.com/yihao-qiao/RoFE) | [paper](SUMMARIES.md#rofe-rotated-frozen) | Rotated frozen embeddings |
 
-## Check `TabTune.txt` before adding any new TFM dump
+## Which implementations are in TabTune?
 
-`TabTune.txt` does far more coverage work than its one-line index entry
-suggests: TabTune **vendors complete copies** of most other tabular
-foundation models, so their implementations are already greppable here.
-Verified file counts under `tabtune/models/` in the current dump:
+The wrapper carries model code in 38 subdirectories of `tabtune/models/`. Search for `FILE: tabtune/models/<model>/` in `TabTune.txt` to find the version used by the wrapper. Counts below cover the files included in this snapshot. A directory can contain adapters or shared components as well as model implementations.
 
-| Vendored model | Files | | Vendored model | Files |
-|---|---|---|---|---|
-| `tabpfnv3/` | 117 | | `orion_msp/` | 30 |
-| `tabpfnv26/` | 101 | | `orionmsp_v15/` | 29 |
-| `tabpfn/` | 40 | | `regression/` | 16 |
-| `tabiclv2/` | 36 | | `contexttab/` | 14 |
-| `orion_bix/` | 33 | | `tabdpt/` | 7 |
-| `tabicl/` | 30 | | `limix/` | 6 |
-| | | | `mitra/` | 5 |
+| Model directory | Files | Model directory | Files |
+|---|---:|---|---:|
+| `TimeSeries/` | 25 | `regression/` | 46 |
+| `causilo/` | 112 | `t0/` | 29 |
+| `chakrats/` | 23 | `tababax/` | 32 |
+| `chronos/` | 32 | `tabdpt/` | 11 |
+| `contexttab/` | 14 | `tabfm/` | 8 |
+| `exaone/` | 27 | `tabicl/` | 30 |
+| `firepfn/` | 102 | `tabiclv2/` | 36 |
+| `iltm/` | 13 | `tabldm/` | 29 |
+| `inpriora/` | 38 | `tabpfn/` | 40 |
+| `kumo/` | 113 | `tabpfnv26/` | 102 |
+| `lightpfn/` | 20 | `tabpfnv3/` | 117 |
+| `limix/` | 6 | `tabpfnv35/` | 93 |
+| `limixv2/` | 39 | `time_moe/` | 5 |
+| `mitra/` | 6 | `timesfm3/` | 10 |
+| `nori/` | 36 | `timestral/` | 10 |
+| `orion_bix/` | 33 | `tirex/` | 16 |
+| `orion_msp/` | 30 | `tirex2/` | 26 |
+| `orionmsp_v15/` | 29 | `toto/` | 23 |
+| `predictlm/` | 8 | `xrfm/` | 16 |
 
-Two consequences. First, **a separate dump of Orion-MSP, Orion-BiX or
-ConTextTab would be redundant** — spot-checking `orion_msp/attention.py`
-against upstream showed byte-identical content after line-ending
-normalisation, and the vendored `orionmsp_v15/` is *newer* than the
-standalone repository. Adding them would only create duplicate grep hits
-with no way to tell which copy you are reading. Second, when you *do* need
-one of these implementations, grep `TabTune.txt` for
-`FILE: tabtune/models/<model>/` rather than assuming it is absent.
-
-The exception is provenance: TabTune is a third-party wrapper, so if you
-need to cite or diff a *canonical* upstream implementation, go to that
-project's own repository. Note that ConTextTab's has been renamed —
-`SAP-samples/contexttab` now redirects to
-[`SAP-samples/sap-rpt-1-oss`](https://github.com/SAP-samples/sap-rpt-1-oss)
-(same checkpoint, rebranded `sap-rpt-1-oss`), so the URL printed in the
-paper is dead as a literal string.
+Use the model authors’ repository to establish which features shipped in a particular release. A wrapper can modify preprocessing, defaults or checkpoint selection. The wrapper is the relevant source when reproducing its benchmark.
 
 ## Layout
 
 This file lives at the repo root; the dumps live in
-[`repositories/`](repositories/) — 27 flat `.txt` files, one per
+[`repositories/`](repositories/) — 34 flat `.txt` files, one per
 upstream source, named exactly as in the table above (`TabPFN .txt`
 keeps its intentional trailing space). Line counts are in the table;
 the only file not tracked by git is `TabPFN Wide.txt` (~366 MB,
@@ -103,6 +98,20 @@ can mount it as `vsc-library/` and keep their own operating instructions in
 `docs/VSC.md`. This corpus remains strictly about tabular foundation models.
 
 ---
+
+<a id="tfm-finetuning"></a>
+
+## `TFM Finetuning.txt`
+
+Hulha and Möllers (2026), [*When Does Fine-Tuning Help Tabular Foundation Models?*](SUMMARIES.md#when-does-fine), link this [benchmark repository](https://github.com/hujuDev/tfm-finetuning/tree/fe8f893bbf10be434a474f5bc2223389d94c74e5). The snapshot retains the MIT license and third-party notices. It covers the benchmark, independently of the earlier Rubachev implementation in `On Finetuning Tabular Foundation Models.txt`.
+
+1. In `configs/experiments/overview_baseline.yaml`, select the shared preprocessing route to follow the paper. The configuration also offers native preprocessing and lists three seeds.
+2. In `src/tfm_finetuning/finetuning/training/checkpoints.py`, `select_checkpoint_path` chooses the latest available epoch in final mode and otherwise falls back to `select_best_checkpoint_path`. Check which epoch files survived before interpreting a final-versus-best comparison.
+3. In `src/tfm_finetuning/plots/overview/checkpoint_selection.py`, `plot_checkpoint_selection` displays the epochs selected for individual datasets. This helps distinguish a weak early improvement from a substantial gain lost later in training.
+
+## `KumoTabular.txt`
+
+Qu et al. (2026), [*NVIDIA Kumo Tabular*](SUMMARIES.md#nvidia-kumo-tabular), compare training recipes and model architectures. In the [reviewed source](https://github.com/NVIDIA/structured-data-models/tree/2054038a3c9f83537459b1b58fe1b8091f5b92cc), the attention interface lives in `sdm/_attention/backends/base.py`. Follow `examples/tabular/compile.py` for the compilation example and `benchmark/tabular/compile.py` for the timing protocol. A compiled latency figure depends on which backend, precision and input shape the measurement used.
 
 ## `Huggingface TabPFN.txt`
 
@@ -600,19 +609,7 @@ The complete official Markdown export is refreshed automatically by
 and recording its retrieval time, source-page URLs and SHA-256. It is a web
 snapshot, not a Git checkout. Normal `scripts/maintain.py` includes this stage.
 
-**Related papers:** indirectly all of the TabPFN papers — the docs
-sit on top of the package described above.
-
-**What it is.** Flat dump of the TabPFN documentation repository —
-the Markdown sources that the docs.priorlabs.ai site is built from.
-The complete export covers documented capabilities, hyperparameters,
-integration, and fine-tuning recipe.
-
-**Why it's the highest-signal recent addition:** it contains the
-*official* documentation of TabPFN's preprocessing knobs, the
-fine-tuning wrappers shipped inside the package, and the design
-intent behind every configurable parameter. For Stage 1–4 design,
-this is the most authoritative non-code reference.
+**How to use it.** The provider describes preprocessing options, model families and fine-tuning wrappers in the published site export. Compare the documented defaults with the package revision in `TabPFN .txt` when reproducing an older experiment. The live documentation can change independently of the installed package.
 
 **Contents in detail (grep the `.md` filenames):**
 
@@ -621,8 +618,7 @@ this is the most authoritative non-code reference.
 - **`models.md`** — version comparison
   table.
 - **`improving-performance/preprocessing.md`** —
-  **the most important section for designing an
-  upstream preprocessing step.** Documents:
+  preprocessing settings to check before applying any additional transformations.
   - `PREPROCESS_TRANSFORMS`: ensemble preprocessing names
     (`"quantile_uni"`, `"squashing_scaler_default"`, `"safepower"`,
     `"quantile_uni_coarse"`, `"kdi"`, `"robust"`, `"none"`).
@@ -840,36 +836,11 @@ checkpoint resumption, anything wide/high-feature.
 Fine-Tuning Tabular Foundation Models](papers/2025/12_Tanna_et_al._TabTune_A_Unified_Library_for_Inference_and_Fine_Tuning_Tabular_Foundation_Models.pdf)
 ([arXiv:2511.02802](https://arxiv.org/abs/2511.02802)).
 
-**What it is.** A unified, sklearn-style wrapper that exposes ~10
-recent tabular foundation models — TabPFN-v2 / -v2.6, TabICL,
-TabICLv2, OrionMSP v1.0 / v1.5, OrionBix, Mitra, ContextTab, TabDPT,
-LimiX — under a single `TabularPipeline.fit() / .predict() /
-.evaluate() / .save() / .load()` API. Built on three components:
-`DataProcessor` (model-aware preprocessing), `TuningManager`
-(per-model training strategy), `TabularPipeline` (end-to-end driver),
-plus a `TabularLeaderboard` for head-to-head comparison. Each model
-gets four tuning strategies: zero-shot inference, episodic
-meta-learning FT (the *standard* way to finetune ICL models),
-supervised FT, and PEFT/LoRA. Recent additions: 6-strategy ensembling
-(`TabularEnsemble`), distillation (`TabDistiller` — TFM → MLP /
-LightGBM / XGBoost / CatBoost), and TabPFNv2.6 native FT (the
-official Prior Labs `FinetunedTabPFN*` API, surfaced through TabTune's
-unified pipeline).
+**What it contains.** The library exposes a common interface for fitting predictors on one table. Start in `tabtune/TabularPipeline/pipeline.py` with `TabularPipeline`. Follow `DataProcessor` for model-specific preprocessing and `TuningManager` for the training strategy. `TabularLeaderboard` brings together the results. The [directory inventory](#which-implementations-are-in-tabtune) identifies the model code supplied with this version.
 
-**Scope note.** TabTune's pipelines are *per-dataset*: one
-`TabularPipeline.fit()` call corresponds to one dataset. It therefore
-does not natively express Real-TabPFN-style continued pretraining,
-which iterates one model over a *corpus* of tables. Its natural use is
-the evaluation side — a single library giving TabICL, OrionMSP, Mitra,
-ContextTab, TabDPT and LimiX baselines — at the cost of pulling in
-every model's runtime as a dependency.
+**Which example to read.** Open `examples/16_sklearn_and_adapters.py` for cross-validation and scikit-learn integration. Open `examples/24_finetune_effect.py` to compare inference, full weight updates and LoRA on shared splits. The latter covers models including Kumo Tabular and TabAbax. The example illustrates the API. For the eight-model study with validation-selected checkpoints, use [Hulha and Möllers’ benchmark](#tfm-finetuning) and its own splits and settings.
 
-**When to grep this file:** when designing a new eval baseline that
-would otherwise need its own model-specific wrapper. The
-`TuningManager` and `DataProcessor` source code in particular shows
-how each non-TabPFN model expects its inputs preprocessed
-(integer-encoded categoricals for TabPFN vs. text-tokenised columns
-for ContextTab vs. column-attention masks for TabICL, …).
+**Scope.** Check the adapter for each model before comparing results. Two pipelines can accept the same table and use different categorical encodings, training budgets or context sizes. A per-table fit also answers a different question from continued pretraining over a corpus of tables.
 
 ---
 

@@ -43,7 +43,6 @@ Directory structure:
     │       │   └── regressor.py
     │       ├── _model/
     │       │   ├── __init__.py
-    │       │   ├── _cgroup_memory.py
     │       │   ├── attention.py
     │       │   ├── embedding.py
     │       │   ├── encoders.py
@@ -136,27 +135,23 @@ Directory structure:
     │           └── _train_config.py
     ├── tests/
     │   ├── __init__.py
-    │   ├── _cgroup_docker_probe.py
     │   ├── conftest.py
     │   ├── generate_data_and_predictions.py
-    │   ├── test_cgroup_memory_docker.py
     │   ├── test_dataframe_dtypes.py
     │   ├── test_datetime_encoder.py
     │   ├── test_finetune_early_stopping.py
     │   ├── test_finetune_freezing.py
     │   ├── test_finetune_string_input.py
     │   ├── test_inference.py
-    │   ├── test_inference_memory.py
     │   ├── test_inference_with_cache.py
     │   ├── test_numpy_inputs.py
-    │   ├── test_oom_retry.py
+    │   ├── test_offload_request.py
     │   ├── test_predict_allnan_categorical.py
     │   ├── test_prediction_consistency.py
     │   ├── test_shap_categorical.py
     │   ├── test_shuffler.py
     │   ├── test_sklearn.py
     │   ├── test_string_input.py
-    │   ├── test_torch_devices.py
     │   ├── torch_devices_helpers.py
     │   └── data/
     │       └── prediction_consistency/
@@ -310,7 +305,7 @@ clf = TabICLClassifier(
     device=None,  # inference device: None auto-selects CUDA → XPU → MPS → CPU
     use_amp="auto",  # automatic mixed precision for faster inference
     use_fa3="auto",  # Flash Attention 3 for Hopper GPUs (e.g. H100)
-    offload_mode="auto",  # automatically decide when to use cpu/disk offloading
+    offload_mode=None,  # no offloading; "cpu" or "disk" to store the output elsewhere
     disk_offload_dir=None,  # directory for disk offloading
     random_state=42,  # random seed for reproducibility
     n_jobs=None,  # number of PyTorch threads for CPU inference
@@ -653,6 +648,72 @@ Release instructions are in [MAINTAINERS.md](MAINTAINERS.md).
 ================================================
 FILE: CHANGES.md
 ================================================
+2.3.0
+=====
+
+Behavior Changes
+----------------
+
+- Automated fallbacks on memory depletion are gone, replaced by better defaults
+  and by an improved API for tuning compute parameters, so that users can
+  optimize the compute-time/memory tradeoff for their particular workload and
+  environment if needed. A run offloads the outputs to the tier that
+  `offload_mode` selects, sizes its batches from `memory_budget_mb` and will
+  fail if system resources are insufficient for this configuration.
+
+API changes
+-----------
+
+-  The top-level parameter `offload_mode` of `TabICLClassifier` and
+  `TabICLRegressor` now defaults to `None`. It accepts the names `"cpu"` and
+  `"disk"`. `None` (the default) keeps outputs on the execution device, `"cpu"`
+  in host memory and `"disk"` in a file-backed memory mapping. A spelling with a
+  different case or surrounding whitespace (`"CPU"`, `" disk "`) is accepted with
+  a `DeprecationWarning` that names the standard spelling, and the next release
+  will accept the standard spelling only.
+
+- `offload_mode="auto"`, `offload_mode="gpu"` and `offload_mode=False` are
+  deprecated aliases for no offloading, exactly as `None` is, and
+  `offload_mode=True` is a deprecated alias for `"cpu"`. Each one emits a
+  `DeprecationWarning` naming the value to pass instead, `None` for the first
+  three and `"cpu"` for `True`. The next release will remove them.
+
+- On a CPU execution device, `"cpu"`, `"gpu"`, `"auto"`, `True`, `False` and
+  their case or whitespace variants behave as `None` and emit a
+  `DeprecationWarning`, and the next release will raise an error on a CPU
+  execution device for them. Each keeps its meaning on an accelerator.
+
+- `offload_mode="disk"` can now also run on a CPU execution device. It requires
+  `disk_offload_dir`.
+
+- `memory_budget_mb` is a new top-level parameter of `TabICLClassifier` and
+  `TabICLRegressor`, defaulting to `1024`. It sets the target memory budget in
+  MB for auto-batching at every inference stage. Each stage sizes its batches
+  from a best-effort estimate of the working memory it needs, so a smaller
+  budget produces more, smaller batches. It is a best-effort estimate: it can
+  overshoot the allocation target or be too conservative, users can optimize
+  the compute-time/memory tradeoff by tuning the value for their workload and
+  device if necessary. The budget covers the transient activations of the
+  transformers during inference, not their outputs. Those can be moved to
+  another storage with `offload_mode`, taking further pressure off device
+  memory.
+
+- A sequence whose single element is estimated to exceed `memory_budget_mb` runs in
+  one-element batches and emits a `RuntimeWarning`.
+
+Inference config details
+------------------------
+
+- The same API changes apply to the advanced per-stage configuration possible
+  with `inference_config`, which always takes precedence.
+
+- Seven configuration options in `inference_config` are deprecated and have no
+  effect: `min_batch_size`, `safety_factor`, `unified_memory_safety_factor`,
+  `auto_offload_threshold`, `cpu_safety_factor`, `disk_min_free_mb` and
+  `disk_safety_factor`. A configuration that sets one emits a
+  `DeprecationWarning` and discards the value. The next release will remove the
+  options and will reject a configuration that sets one.
+
 2.2.1
 =====
 
@@ -717,8 +778,8 @@ New features
   the v2 recipe enables it for stages 2 and 3 only). The cuDNN SDPA backend is now
   automatically disabled during training (slower than Flash Attention on Hopper). `--dtype` now
   supports `bfloat16` in addition to `float16`/`float32`; the GradScaler is only enabled when the
-  computation graph contains a float16 path (either float16, 
-  or float32 with FlashAttention-3 enabled since it runs in float16 then). 
+  computation graph contains a float16 path (either float16,
+  or float32 with FlashAttention-3 enabled since it runs in float16 then).
   All CLI defaults reproduce the TabICLv1 model
   configuration; resuming a run re-seeds the data stream with the current step.
   ([PR#135](https://github.com/soda-inria/tabicl/pull/135))
@@ -3640,40 +3701,6 @@ def resolve_torch_device(device: Optional[Union[str, torch.device]] = None) -> t
     return resolved
 
 
-def device_uses_unified_host_memory(device: Union[str, torch.device]) -> bool:
-    """Return whether device memory is, or may be, host RAM.
-
-    True for MPS and integrated GPUs, false for CPU and discrete GPUs. Other backends
-    are classified by the integrated-GPU flag of their device properties. A device that
-    cannot be classified counts as sharing host RAM, with a warning when its properties
-    have no such flag (like XPU before torch 2.13).
-    """
-    device = torch.device(device)
-    if device.type == "mps":
-        return True
-    if device.type == "cpu":
-        return False
-
-    try:
-        props = getattr(torch, device.type).get_device_properties(device)
-    except Exception:  # backend not available, or without device properties
-        return True
-
-    # CUDA names the flag ``is_integrated``, XPU ``is_integrated_gpu``
-    for name in ("is_integrated", "is_integrated_gpu", "integrated"):
-        if hasattr(props, name):
-            return bool(getattr(props, name))
-
-    warnings.warn(
-        f"Cannot tell whether {device} shares memory with the host: its device properties "
-        "have no integrated-GPU flag. Batch sizes are limited by both device and host "
-        'memory, and outputs are only offloaded to CPU memory when `offload="cpu"` is set.',
-        RuntimeWarning,
-        stacklevel=2,
-    )
-    return True
-
-
 
 ================================================
 FILE: src/tabicl/_finetune/__init__.py
@@ -6178,298 +6205,6 @@ from .inference_config import InferenceConfig
 
 
 ================================================
-FILE: src/tabicl/_model/_cgroup_memory.py
-================================================
-"""Cgroup-aware CPU memory headroom for inference offload decisions.
-
-``psutil.virtual_memory().available`` is the host's free RAM. The real cap for a
-container is ``limit - usage`` on this process's cgroup, which is often not
-``/sys/fs/cgroup/memory.max`` (Kubernetes, ``docker run --cgroupns=host``).
-
-Look up the path in ``/proc/self/cgroup``, resolve the controller mount from
-``/proc/self/mountinfo``, walk from there to the mount root, and return the
-smallest ``limit - usage`` among ancestors that have a real limit.
-
-On hybrid hosts the ``0::`` v2 line can coexist with a v1 ``memory:`` line.
-If the v2 walk finds no cap (the memory controller still lives on v1), the
-v1 files are used next.
-
-Never raises: a memory estimate is not worth crashing inference over.
-"""
-
-from __future__ import annotations
-
-from pathlib import Path
-
-import psutil
-
-_PROC_CGROUP = Path("/proc/self/cgroup")
-_PROC_MOUNTINFO = Path("/proc/self/mountinfo")
-_V2_ROOT = Path("/sys/fs/cgroup")
-_V1_ROOT = Path("/sys/fs/cgroup/memory")
-
-
-def _parse_bytes(raw: str) -> int | None:
-    token = raw.split()[0] if raw.split() else ""
-    if token == "max":
-        return None
-    try:
-        return int(token)
-    except ValueError:
-        return None
-
-
-def _read_bytes(path: Path) -> int | None:
-    try:
-        return _parse_bytes(path.read_text())
-    except OSError:
-        return None
-
-
-def _headroom_at(directory: Path, limit_name: str, usage_name: str, physical: int) -> int | None:
-    limit = _read_bytes(directory / limit_name)
-    if limit is None or limit <= 0 or limit >= physical:
-        return None
-    usage = _read_bytes(directory / usage_name)
-    if usage is None:
-        # Finite cap, unknown usage: do not pretend the cgroup is empty.
-        return 0
-    return max(0, limit - usage)
-
-
-def _min_headroom_along_ancestors(
-    start: Path, stop: Path, limit_name: str, usage_name: str, physical: int
-) -> int | None:
-    """Smallest ``limit - usage`` on ``start`` and its parents up to ``stop``.
-
-    Levels with no file, ``"max"``, a non-positive limit, or a limit at or
-    above ``physical`` are skipped. Returns None if no ancestor has a real cap.
-    The walk stays under ``stop`` and is bounded so a malformed tree cannot
-    loop.
-    """
-    best: int | None = None
-    path = start
-    for _ in range(64):
-        try:
-            path.relative_to(stop)
-        except ValueError:
-            break
-        headroom = _headroom_at(path, limit_name, usage_name, physical)
-        if headroom is not None:
-            best = headroom if best is None else min(best, headroom)
-        if path == stop or path.parent == path:
-            break
-        path = path.parent
-    return best
-
-
-def _process_cgroup_relpath(proc_cgroup: Path, *, v2: bool) -> str | None:
-    """Relative cgroup path for this process, from a ``cgroup`` proc file.
-
-    For v2, that is the suffix of the ``0::/foo`` line. For v1, the path on
-    the ``memory:`` controller line (``4:memory:/foo``). Returns None if the
-    file is unreadable or has no matching line.
-    """
-    try:
-        text = proc_cgroup.read_text()
-    except OSError:
-        return None
-    for line in text.splitlines():
-        if v2:
-            if line.startswith("0::"):
-                return line[3:]
-            continue
-        fields = line.split(":", 2)
-        if len(fields) == 3 and "memory" in fields[1].split(","):
-            return fields[2]
-    return None
-
-
-def _unescape_mountinfo(value: str) -> str:
-    """Decode octal escapes used in mountinfo path fields (space is ``\\040``)."""
-    return (
-        value.replace("\\040", " ")
-        .replace("\\011", "\t")
-        .replace("\\012", "\n")
-        .replace("\\134", "\\")
-    )
-
-
-def _parse_mountinfo(
-    text: str, *, fstype: str, controller: str | None = None
-) -> list[tuple[Path, str]]:
-    """Return ``(mountpoint, hierarchy_root)`` pairs from a mountinfo dump.
-
-    ``hierarchy_root`` is field 4: the path inside the cgroup filesystem that
-    is mounted. Hierarchy-root mounts (field 4 ``/``) come first so a
-    ``/proc/self/cgroup`` path can be joined onto them directly. For cgroup
-    v1, ``controller`` must appear in the super-block options (``memory`` in
-    ``rw,memory`` or ``rw,cpu,memory``).
-    """
-    found: list[tuple[Path, str]] = []
-    for line in text.splitlines():
-        parts = line.split()
-        try:
-            hyphen = parts.index("-")
-        except ValueError:
-            continue
-        if len(parts) < 5 or hyphen + 1 >= len(parts) or parts[hyphen + 1] != fstype:
-            continue
-        if controller is not None:
-            super_opts = parts[hyphen + 3] if hyphen + 3 < len(parts) else ""
-            if controller not in super_opts.split(","):
-                continue
-        found.append((Path(_unescape_mountinfo(parts[4])), _unescape_mountinfo(parts[3])))
-    found.sort(key=lambda item: item[1] != "/")
-    return found
-
-
-def _read_text(path: Path) -> str:
-    try:
-        return path.read_text()
-    except OSError:
-        return ""
-
-
-def _under_mount(mountpoint: Path, mount_root: str, rel: str) -> Path | None:
-    """Directory for ``rel`` on this mount, or None if ``rel`` is outside it.
-
-    ``mount_root`` is mountinfo field 4. A bind-mount of ``/system.slice`` at
-    ``mountpoint`` maps ``/system.slice/foo`` to ``mountpoint/foo``.
-    """
-    rel_parts = [p for p in rel.split("/") if p and p != "."]
-    root_parts = [p for p in mount_root.split("/") if p and p != "."]
-    # A ".." segment must not walk above the mount. Stay at the mount root.
-    if any(p == ".." for p in rel_parts + root_parts):
-        return mountpoint
-    # Bind-mount of /system.slice cannot serve a process in /user.slice.
-    if rel_parts[: len(root_parts)] != root_parts:
-        return None
-    suffix = rel_parts[len(root_parts) :]
-    return mountpoint.joinpath(*suffix) if suffix else mountpoint
-
-
-def _controller_mounts(
-    explicit: Path | None,
-    mountinfo_text: str,
-    *,
-    fstype: str,
-    default: Path,
-    controller: str | None = None,
-) -> list[tuple[Path, str]]:
-    """Mounts for a controller: explicit test root, else mountinfo, else ``default``."""
-    if explicit is not None:
-        return [(explicit, "/")]
-    return _parse_mountinfo(mountinfo_text, fstype=fstype, controller=controller) or [
-        (default, "/")
-    ]
-
-
-def _headroom_on_mounts(
-    rel: str,
-    mounts: list[tuple[Path, str]],
-    limit_name: str,
-    usage_name: str,
-    physical: int,
-) -> int | None:
-    """Tightest ``limit - usage`` among mounts that contain ``rel``."""
-    min_headroom: int | None = None
-    for mountpoint, mount_root in mounts:
-        start = _under_mount(mountpoint, mount_root, rel)
-        if start is None:
-            continue
-        headroom = _min_headroom_along_ancestors(
-            start, mountpoint, limit_name, usage_name, physical
-        )
-        if headroom is not None:
-            min_headroom = headroom if min_headroom is None else min(min_headroom, headroom)
-    return min_headroom
-
-
-def _cgroup_memory_headroom(
-    *,
-    proc_cgroup: Path = _PROC_CGROUP,
-    proc_mountinfo: Path = _PROC_MOUNTINFO,
-    v2_root: Path | None = None,
-    v1_root: Path | None = None,
-    physical_bytes: int | None = None,
-) -> int | None:
-    """Bytes this process may still allocate under its cgroup, or None if unlimited.
-
-    Reads ``proc_cgroup`` (``/proc/self/cgroup`` by default) and joins the
-    relative path onto the controller mount from ``proc_mountinfo`` (or
-    ``v2_root`` / ``v1_root`` when tests inject a fake sysfs tree). v2 uses
-    ``memory.max`` / ``memory.current``; v1 uses ``memory.limit_in_bytes`` /
-    ``memory.usage_in_bytes``. Parents are walked to the mount and the
-    smallest ``limit - usage`` is returned.
-
-    A ``0::`` v2 line is not proof that the memory controller lives on v2.
-    Hybrid hosts list both hierarchies; if the v2 walk finds no cap, the v1
-    ``memory:`` entry is inspected next.
-
-    ``"max"``, a v1 ~2**63 unlimited sentinel, and any limit at or above
-    physical RAM are treated as no cap at that level. If ``proc_cgroup`` is
-    missing, the v2/v1 root files are tried (Docker's private cgroup namespace).
-
-    Never raises: any error falls through to None so callers can keep using
-    psutil's host figure.
-    """
-    try:
-        physical = physical_bytes if physical_bytes is not None else psutil.virtual_memory().total
-        mountinfo_text = _read_text(proc_mountinfo)
-        rel_v2 = _process_cgroup_relpath(proc_cgroup, v2=True)
-        rel_v1 = _process_cgroup_relpath(proc_cgroup, v2=False)
-
-        if rel_v2 is not None:
-            headroom = _headroom_on_mounts(
-                rel_v2,
-                _controller_mounts(
-                    v2_root, mountinfo_text, fstype="cgroup2", default=_V2_ROOT
-                ),
-                "memory.max",
-                "memory.current",
-                physical,
-            )
-            if headroom is not None:
-                return headroom
-        if rel_v1 is not None:
-            headroom = _headroom_on_mounts(
-                rel_v1,
-                _controller_mounts(
-                    v1_root,
-                    mountinfo_text,
-                    fstype="cgroup",
-                    default=_V1_ROOT,
-                    controller="memory",
-                ),
-                "memory.limit_in_bytes",
-                "memory.usage_in_bytes",
-                physical,
-            )
-            if headroom is not None:
-                return headroom
-        if rel_v2 is not None or rel_v1 is not None:
-            # A hierarchy line existed but published no cap ("max", v1 sentinel).
-            return None
-        # /proc/self/cgroup missing: last try, Docker private-namespace root files.
-        v2 = _controller_mounts(v2_root, mountinfo_text, fstype="cgroup2", default=_V2_ROOT)[0][0]
-        v1 = _controller_mounts(
-            v1_root, mountinfo_text, fstype="cgroup", default=_V1_ROOT, controller="memory"
-        )[0][0]
-        for root, limit_name, usage_name in (
-            (v2, "memory.max", "memory.current"),
-            (v1, "memory.limit_in_bytes", "memory.usage_in_bytes"),
-        ):
-            headroom = _headroom_at(root, limit_name, usage_name, physical)
-            if headroom is not None:
-                return headroom
-        return None
-    except Exception:
-        return None
-
-
-
-================================================
 FILE: src/tabicl/_model/attention.py
 ================================================
 from __future__ import annotations
@@ -8098,14 +7833,10 @@ from __future__ import annotations
 import os
 import uuid
 import math
-import shutil
-import psutil
 import warnings
 import weakref
 import itertools
-from contextlib import contextmanager
 from enum import Enum, auto
-from dataclasses import dataclass
 from collections import OrderedDict
 from typing import List, Tuple, Dict, Callable, Iterator, Literal, Optional, Any, Union
 
@@ -8117,12 +7848,9 @@ from torch import Tensor
 
 from .kv_cache import KVCache
 from .attention import flash_attn3_toggle
-from ._cgroup_memory import _cgroup_memory_headroom
-from .._torch_devices import device_uses_unified_host_memory, resolve_torch_device
+from .inference_config import _OFFLOAD_ERROR, _OFFLOAD_TIERS
+from .._torch_devices import resolve_torch_device
 
-
-# torch.OutOfMemoryError only exists from torch 2.4; earlier versions name it torch.cuda.OutOfMemoryError.
-_OutOfMemoryError = getattr(torch, "OutOfMemoryError", torch.cuda.OutOfMemoryError)
 
 
 def devices_match(a: torch.device, b: torch.device) -> bool:
@@ -8288,50 +8016,19 @@ class MemoryEstimator:
 
 
 class OffloadMode(Enum):
-    """Offload mode for intermediate results."""
+    """Storage tier for intermediate results.
 
-    GPU = auto()  # Keep everything on GPU (fastest if it fits)
-    CPU = auto()  # Offload to CPU pinned memory
+    ``None``, represented by an absent mode, keeps the output on the execution
+    device. ``CPU`` offloads it to host memory and ``DISK`` to a file-backed
+    memory mapping.
+    """
+
+    CPU = auto()  # Offload to CPU memory
     DISK = auto()  # Offload to disk via memory-mapped files
-    AUTO = auto()  # Automatically choose based on available memory
 
 
-@dataclass
-class OffloadReason:
-    """Structured reason for offload mode resolution."""
-
-    key: str
-    detail: Optional[str] = None
-
-    def __str__(self):
-        return f"{self.key}: {self.detail}" if self.detail else self.key
-
-
-@dataclass
-class OffloadConfig:
-    """Configuration for offloading behavior."""
-
-    mode: OffloadMode = OffloadMode.AUTO
-
-    # Thresholds for AUTO mode
-    auto_offload_threshold: float = 0.5  # Offload if output > this fraction of GPU memory
-    cpu_safety_factor: float = 0.85  # Safety margin for CPU memory
-    disk_safety_factor: float = 0.95  # Safety margin for disk space
-
-    # CPU options
-    max_pinned_memory_mb: float = 32768.0  # Max pinned memory (32GB default), use regular memory above this
-
-    # Disk options
-    disk_offload_dir: Optional[str] = None  # Directory for memory-mapped files
-    disk_min_free_mb: float = 1024.0  # Minimum free disk space to maintain
-    disk_flush_mb: float = 2048.0  # Flush memmap after writing this many MB
-    disk_cleanup: bool = True  # Auto-cleanup disk files via weakref
-    disk_file_prefix: str = ""  # Prefix for disk files
-    disk_dtype: Optional[torch.dtype] = None  # Override dtype for disk storage
-
-    # Async options
-    use_async: bool = True  # Use async D2H copy
-    async_depth: int = 4  # Number of pending async copies before blocking
+# The tier names the config layer resolves a request to, mapped to their enum.
+_OFFLOAD_MODES = {name: OffloadMode[name.upper().replace("-", "_")] for name in _OFFLOAD_TIERS}
 
 
 class PinnedBufferPool:
@@ -8408,7 +8105,7 @@ class DiskTensor:
         Path to the memory-mapped file.
 
     cleanup : bool
-        Whether to delete the file when this object is garbage collected.
+        Whether to delete the file when the tensor that maps it is released.
     """
 
     def __init__(
@@ -8442,9 +8139,16 @@ class DiskTensor:
             # View as the target dtype (e.g., bfloat16)
             self._tensor = self._tensor.view(dtype)
 
-        # Setup cleanup finalizer
+        # Setup cleanup finalizer. The tensor is the object whose lifetime ends
+        # the mapping, so the file is removed when the tensor is released: the
+        # mapping outlives this bookkeeping object, and a file that is still
+        # mapped cannot be removed on Windows. The holder keeps the memmap
+        # reachable so the finalizer can close the mapping before the removal.
+        self._mapping_holder: List[Any] = [self._memmap]
         if cleanup:
-            self._finalizer = weakref.finalize(self, self._cleanup_file, path)
+            self._finalizer = weakref.finalize(
+                self._tensor, self._close_mapping_and_remove_file, self._mapping_holder, path
+            )
 
     @staticmethod
     def _resolve_dtype(dtype: torch.dtype) -> Tuple[torch.dtype, np.dtype, bool]:
@@ -8467,8 +8171,22 @@ class DiskTensor:
             return torch.float32, np.float32, False
 
     @staticmethod
-    def _cleanup_file(path: str) -> None:
-        """Cleanup function called by weakref.finalize."""
+    def _close_mapping_and_remove_file(mapping_holder: List[Any], path: str) -> None:
+        """Close the mapping, then remove the file it backed.
+
+        Closing comes first because Windows refuses to remove a mapped file;
+        POSIX allows the removal either way and takes the same path here.
+        ``mmap.close`` is called again when the numpy object is deallocated,
+        which is harmless. A removal that still fails is dropped: the file
+        lives in a directory the caller owns and cleanup is best effort.
+        """
+        memmap = mapping_holder.pop() if mapping_holder else None
+        mapping = getattr(memmap, "_mmap", None)
+        if mapping is not None:
+            try:
+                mapping.close()
+            except (BufferError, ValueError):
+                pass
         try:
             os.remove(path)
         except (FileNotFoundError, OSError):
@@ -8685,45 +8403,41 @@ class AsyncCopyManager:
         """Reset the bytes written counter."""
         self._bytes_written = 0.0
 
-    def clear(self) -> None:
-        """Clear pending copies without completing them."""
-        self._pending.clear()
-
 
 class InferenceManager:
     """Manages memory-efficient model inference by automatically batching inputs.
 
+    ``InferenceManager`` is internal to the library, and ``configure`` takes the
+    offload value that :class:`MgrConfig` has resolved: ``None`` or a canonical
+    tier name. The config layer holds the rules that interpret a request.
+
     Key Features
     ------------
-    1. Automatic Batch Size Estimation: Estimates safe batch sizes based on
-       available GPU memory using pre-computed memory coefficients from profiling.
+    1. Automatic Batch Size Estimation: Estimates safe batch sizes from a
+       fixed memory budget using pre-computed memory coefficients from profiling.
 
     2. Multi-dimensional Batching: Splits large inputs into smaller batches
        across multiple batch dimensions, processing them sequentially.
 
-    3. Flexible Offloading: Supports three storage backends for outputs:
-       - GPU: Keep everything in GPU memory (fastest, but limited by VRAM)
-       - CPU: Offload to CPU memory with optional pinned memory for faster transfers
+    3. Flexible Offloading: Keeps outputs on the execution device by default, or
+       offloads them to one of two backends:
+       - CPU: Offload to CPU memory, pinned up to ``max_pinned_memory_mb``
        - Disk: Offload to memory-mapped files for unlimited capacity
 
-    4. OOM Recovery: Automatically reduces batch size when out-of-memory errors
-       occur, retrying until inference succeeds or minimum batch size is reached.
-
-    5. Async Data Transfer: Uses backend stream/event primitives for
+    4. Async Data Transfer: Uses backend stream/event primitives for
        overlapping computation with device-to-CPU data movement when available.
 
-    6. Result Merging: Combines outputs from multiple batches into a single
+    5. Result Merging: Combines outputs from multiple batches into a single
        contiguous tensor.
 
     Offloading Modes
     ----------------
-    - ``"gpu"``: Keep output on GPU. Fastest option if the output fits in VRAM.
+    - ``None``: Keep output on the execution device. Fastest option if the output
+      fits in device memory.
     - ``"cpu"``: Offload to CPU memory. Uses pinned memory for outputs smaller than
-      ``max_pinned_memory_mb``, otherwise uses regular (swappable) memory.
+      ``max_pinned_memory_mb``, otherwise regular (swappable) memory.
     - ``"disk"``: Offload to memory-mapped files. Lowest memory footprint, useful
       for very large outputs that exceed both GPU and CPU memory.
-    - ``"auto"``: Automatically choose based on available memory. Prefers GPU if
-      output fits, then CPU, then disk.
 
     Parameters
     ----------
@@ -8755,25 +8469,19 @@ class InferenceManager:
 
     def configure(
         self,
-        min_batch_size: int = 1,
-        safety_factor: float = 0.8,
-        unified_memory_safety_factor: float = 0.5,
-        offload: Union[bool, Literal["auto", "gpu", "cpu", "disk"], OffloadMode] = "auto",
-        auto_offload_threshold: float = 0.5,
+        memory_budget_mb: float = 1024.0,
+        offload: Optional[Literal["cpu", "disk"]] = None,
         device: Optional[Union[str, torch.device]] = None,
         use_amp: bool = True,
         use_fa3: bool = True,
         verbose: bool = False,
         # Disk options
         disk_offload_dir: Optional[str] = None,
-        disk_min_free_mb: float = 1024.0,
         disk_flush_mb: float = 8192.0,
         disk_cleanup: bool = True,
         disk_file_prefix: str = "",
         disk_dtype: Optional[torch.dtype] = None,
         # CPU options
-        cpu_safety_factor: float = 0.85,
-        disk_safety_factor: float = 0.95,
         max_pinned_memory_mb: float = 32768.0,  # 32GB
         # Async options
         use_async: bool = True,
@@ -8783,32 +8491,20 @@ class InferenceManager:
 
         Parameters
         ----------
-        min_batch_size : int, default=1
-            Minimum batch size to try before raising an error. If OOM occurs even
-            with this batch size, inference cannot proceed and an error is raised.
+        memory_budget_mb : float, default=1024.0
+            Memory budget for auto-batching in MB.
 
-        safety_factor : float, default=0.8
-            Factor (0-1) to multiply estimated batch size by for conservative memory
-            usage. Lower values are safer but may result in more batches.
+        offload : Optional[Literal["cpu", "disk"]], default=None
+            Resolved storage tier for output tensors during inference: ``None``
+            or one of the canonical tier names that :class:`MgrConfig` stores.
 
-        unified_memory_safety_factor : float, default=0.5
-            Fraction (0-1) of the available host RAM that device allocations may
-            use on devices that share memory with the host (integrated GPUs, MPS).
+            - ``None``: No offloading. The output stays on the execution device.
+            - ``"cpu"``: Offload to CPU memory. Uses pinned memory for outputs up
+              to ``max_pinned_memory_mb``, regular (swappable) memory above that.
+            - ``"disk"``: Offload to a file-backed memory mapping. Requires
+              ``disk_offload_dir``.
 
-        offload : Union[bool, str, OffloadMode], default="auto"
-            Where to store output tensors during inference:
-
-            - ``"gpu"`` or ``False``: Keep on GPU. Fastest but limited by VRAM.
-            - ``"cpu"`` or ``True``: Offload to CPU memory. Uses pinned memory for
-              faster transfers if output size <= ``max_pinned_memory_mb``.
-            - ``"disk"``: Offload to memory-mapped files. Supports outputs larger than RAM.
-            - ``"auto"``: Automatically choose based on available memory. Uses
-              ``auto_offload_threshold`` to decide when to offload from GPU.
-
-        auto_offload_threshold : float, default=0.5
-            GPU memory threshold (0-1) for automatic offloading. Only used when
-            ``offload="auto"``. If output size exceeds this fraction of available
-            GPU memory, outputs are offloaded to CPU or disk.
+            Any other value raises :class:`ValueError`.
 
         device : Optional[str or torch.device], default=None
             Device to use for computation. If None, defaults to CUDA if available,
@@ -8828,13 +8524,8 @@ class InferenceManager:
             during inference.
 
         disk_offload_dir : Optional[str], default=None
-            Directory for disk offloading (memory-mapped files). If None,
-            disk offloading is disabled. When CPU memory is insufficient and
-            ``disk_offload_dir`` is None, an error will be raised.
-
-        disk_min_free_mb : float, default=1024.0
-            Minimum free disk space (in MB) to maintain. The manager will not
-            use disk offloading if it would reduce free space below this threshold.
+            Directory for the memory-mapped files of the disk tier. Required when
+            ``offload="disk"``.
 
         disk_flush_mb : float, default=8192.0
             Flush memory-mapped files to disk after writing this many MB.
@@ -8852,14 +8543,6 @@ class InferenceManager:
             Override dtype for disk storage. If None, uses the input dtype.
             Can be used to save disk space by storing in lower precision.
 
-        cpu_safety_factor : float, default=0.85
-            Safety margin for CPU memory. Only this fraction of available CPU
-            memory will be considered usable for offloading.
-
-        disk_safety_factor : float, default=0.95
-            Safety margin for disk space. Only this fraction of available disk
-            space will be considered usable for offloading.
-
         max_pinned_memory_mb : float, default=32768.0
             Maximum size (in MB) for pinned CPU memory allocation. Outputs larger
             than this will use regular (non-pinned) memory which can be swapped.
@@ -8875,253 +8558,54 @@ class InferenceManager:
             Maximum number of pending async copies before blocking. Higher values
             can improve throughput but increase memory usage for pinned buffers.
         """
-        self.min_batch_size = int(min_batch_size)
-        self.safety_factor = float(safety_factor)
-        self.unified_memory_safety_factor = float(unified_memory_safety_factor)
-        self.auto_offload_threshold = float(auto_offload_threshold)
+        self.memory_budget_mb = float(memory_budget_mb)
         self.use_amp = bool(use_amp)
         self.use_fa3 = bool(use_fa3)
         self.verbose = bool(verbose)
 
         # Disk settings
         self.disk_offload_dir = disk_offload_dir
-        self.disk_min_free_mb = float(disk_min_free_mb)
         self.disk_flush_mb = float(disk_flush_mb)
         self.disk_cleanup = bool(disk_cleanup)
         self.disk_file_prefix = str(disk_file_prefix)
         self.disk_dtype = disk_dtype
 
-        # Safety factors
-        self.cpu_safety_factor = float(cpu_safety_factor)
-        self.disk_safety_factor = float(disk_safety_factor)
         self.max_pinned_memory_mb = float(max_pinned_memory_mb)
 
         # Async settings
         self.use_async = bool(use_async)
         self.async_depth = max(1, int(async_depth))
 
-        # Normalize offload mode
-        self.offload_mode = self._normalize_offload(offload)
-
-        # Setup device
+        # Computation and the on-device output target this device. The CPU tier
+        # puts its output in host memory, pinned or not.
         self.exe_device = resolve_torch_device(device)
 
-        # Whether the device allocates from host RAM (conservatively set to True if unknown).
-        self._unified_host = device_uses_unified_host_memory(self.exe_device)
+        self.offload_mode = self._normalize_offload(offload)
+
+        if self.offload_mode == OffloadMode.DISK and self.disk_offload_dir is None:
+            raise ValueError("offload='disk' requires disk_offload_dir to be set")
 
         # Initialize buffer pool
         self._buffer_pool = PinnedBufferPool()
 
         self._is_configured = True
 
-    @contextmanager
-    def _cap_allocator_to_host_memory(self):
-        """Limit the device allocator to the usable host RAM.
+    def _normalize_offload(self, offload: Any) -> Optional[OffloadMode]:
+        """Map a resolved offload value to ``None`` or an ``OffloadMode``.
 
-        On integrated CUDA/XPU GPUs, device memory is host RAM, of which inference may
-        use the ``unified_memory_safety_factor`` share. Capping the allocator
-        makes an oversized allocation raise ``torch.OutOfMemoryError``, which the
-        batching loop recovers from, instead of exhausting system memory. The previous
-        limit is restored on exit. Devices that cannot be classified are capped too. MPS
-        is not, because its limit cannot be read back.
+        ``offload`` is ``None`` or a canonical tier name, which is the form
+        :class:`MgrConfig` stores. Any other value raises :class:`ValueError`
+        with the accepted set.
         """
-        if self.exe_device.type == "mps" or not self._unified_host:
-            yield
-            return
-
-        backend_api = self._get_device_backend_api()
-        get_fraction = getattr(backend_api, "get_per_process_memory_fraction", None)
-        set_fraction = getattr(backend_api, "set_per_process_memory_fraction", None)
-        if not (callable(get_fraction) and callable(set_fraction)):
-            warnings.warn(
-                f"torch {torch.__version__} cannot limit {self.exe_device.type} allocations, so "
-                "inference on an integrated GPU can exhaust host memory.",
-                RuntimeWarning,
-                stacklevel=3,
-            )
-            yield
-            return
-
-        total = backend_api.get_device_properties(self.exe_device).total_memory
-        host_free = self.get_available_cpu_memory() * self.unified_memory_safety_factor * 1024 * 1024
-        allowed = backend_api.memory_reserved(self.exe_device) + host_free
-        previous = get_fraction(self.exe_device)
-        set_fraction(min(previous, allowed / total), self.exe_device)
-        try:
-            yield
-        finally:
-            set_fraction(previous, self.exe_device)
-
-    def _normalize_offload(self, offload: Any) -> OffloadMode:
-        """Normalize various offload specifications to OffloadMode."""
-        if isinstance(offload, OffloadMode):
-            return offload
-        if offload is None or offload is False:
-            return OffloadMode.GPU
-        if offload is True:
-            return OffloadMode.CPU
-        if isinstance(offload, str):
-            s = offload.lower().strip()
-            if s == "gpu":
-                return OffloadMode.GPU
-            if s == "cpu":
-                return OffloadMode.CPU
-            if s == "disk":
-                return OffloadMode.DISK
-            if s == "auto":
-                return OffloadMode.AUTO
-        raise ValueError(f"Invalid offload={offload!r}. Expected bool or one of 'auto', 'gpu', 'cpu', 'disk'.")
-
-    def get_available_cpu_memory(self) -> float:
-        """Get available CPU memory in MB, respecting any cgroup limit.
-
-        Returns
-        -------
-        float
-            Available CPU memory in megabytes. This is the amount of memory
-            that can be allocated without causing swap -- or, inside a
-            memory-limited container, without being killed.
-
-        Notes
-        -----
-        ``psutil.virtual_memory().available`` reports the **host's** free memory and is
-        blind to cgroup limits, so inside a memory-limited container (Docker, Kubernetes,
-        most GPU clouds) it can substantially overstate what this process may actually
-        allocate. Measured on one such container: psutil reported **450.8 GB available**
-        against a real headroom of **102.4 GB**, an overestimate of 4.4x.
-
-        This value feeds ``_resolve_offload_mode``, which decides whether ``offload="auto"``
-        keeps outputs in CPU memory or escalates to disk. Overestimating it means never
-        escalating, and the resulting failure is unusually hard to diagnose: the cgroup OOM
-        killer sends SIGKILL, so the process dies with **no Python traceback and no CUDA
-        error**, which from the outside is indistinguishable from a clean exit.
-
-        Under the hood, this method intersects the value returned by
-        ``psutil.virtual_memory().available`` with cgroup memory constraints for the current
-        process, if any.
-        """
-        available = psutil.virtual_memory().available
-        headroom = _cgroup_memory_headroom()
-        if headroom is not None:
-            available = min(available, headroom)
-        return available / (1024 * 1024)
-
-    def _get_device_backend_api(self) -> Optional[Any]:
-        """Return torch backend module matching the execution device type.
-
-        This relies on common backend naming conventions where
-        ``torch.device("<backend>").type == "<backend>"`` and backend-specific
-        APIs live under ``torch.<backend>`` (e.g. ``torch.cuda``, ``torch.xpu``).
-        """
-        backend_name = self.exe_device.type
-        backend_api = getattr(torch, backend_name, None)
-        if backend_api is None:
+        if offload is None:
             return None
-
-        is_available = getattr(backend_api, "is_available", None)
-        if callable(is_available) and not is_available():
-            return None
-
-        return backend_api
-
-    def _empty_backend_cache(self, backend_api: Optional[Any] = None) -> None:
-        """Best-effort cache clearing for the current execution backend."""
-        if backend_api is None:
-            backend_api = self._get_device_backend_api()
-        if backend_api is None:
-            return
-
-        empty_cache = getattr(backend_api, "empty_cache", None)
-        if callable(empty_cache):
-            empty_cache()
+        if isinstance(offload, str) and offload in _OFFLOAD_MODES:
+            return _OFFLOAD_MODES[offload]
+        raise ValueError(_OFFLOAD_ERROR.format(value=offload))
 
     def _is_tensor_on_exe_device(self, tensor: Tensor) -> bool:
         """Return whether the tensor is already on the configured execution device."""
         return isinstance(tensor, torch.Tensor) and devices_match(tensor.device, self.exe_device)
-
-    def get_available_gpu_memory(self) -> float:
-        """Get available GPU memory in MB.
-
-        When the device may share host RAM, this is also capped by the usable host RAM
-        (see ``unified_memory_safety_factor``).
-        """
-        free_mb = self._device_free_mb()
-        if self._unified_host:
-            free_mb = min(free_mb, self.get_available_cpu_memory() * self.unified_memory_safety_factor)
-        return max(0.0, free_mb)
-
-    def _device_free_mb(self) -> float:
-        """Get the device's own free memory in MB.
-
-        Synchronizes device operations and clears cache before checking to get
-        an accurate reading of available memory.
-
-        Backends that expose ``mem_get_info`` (CUDA, XPU) use that API. On MPS,
-        which does not provide ``mem_get_info``, free memory is approximated as
-        ``recommended_max_memory - current_allocated_memory`` so that
-        auto-batching can still run.
-
-        Returns
-        -------
-        float
-            Available GPU memory in megabytes, or 0.0 if the selected backend
-            does not expose memory information.
-        """
-        backend_api = self._get_device_backend_api()
-        if backend_api is None:
-            return 0.0
-
-        synchronize = getattr(backend_api, "synchronize", None)
-        if callable(synchronize):
-            synchronize()
-
-        self._empty_backend_cache(backend_api)
-
-        mem_get_info = getattr(backend_api, "mem_get_info", None)
-        if callable(mem_get_info):
-            try:
-                free_mem, _ = mem_get_info(self.exe_device)
-            except TypeError:
-                # Some backends may expose mem_get_info() without a device argument.
-                free_mem, _ = mem_get_info()
-            except Exception:
-                return 0.0
-            return free_mem / (1024 * 1024)
-
-        # MPS (and similar) fallback without mem_get_info.
-        recommended = getattr(backend_api, "recommended_max_memory", None)
-        current = getattr(backend_api, "current_allocated_memory", None)
-        if callable(recommended) and callable(current):
-            try:
-                free_mem = recommended() - current()
-            except Exception:
-                return 0.0
-            return max(0.0, free_mem) / (1024 * 1024)
-
-        return 0.0
-
-    def get_available_disk_space(self, path: Optional[str]) -> float:
-        """Get available disk space at the specified path in MB.
-
-        Parameters
-        ----------
-        path : Optional[str]
-            Path to check for available disk space. Directory will be created
-            if it doesn't exist. If None, returns 0.0.
-
-        Returns
-        -------
-        float
-            Available disk space in megabytes, or 0.0 if path is None or
-            cannot be accessed.
-        """
-        if path is None:
-            return 0.0
-        try:
-            os.makedirs(path, exist_ok=True)
-            return shutil.disk_usage(path).free / (1024 * 1024)
-        except OSError:
-            return 0.0
 
     def _estimate_tensor_mb(self, shape: Tuple[int, ...], dtype: torch.dtype, repeat: int = 1) -> float:
         """Estimate tensor size in MB.
@@ -9148,10 +8632,10 @@ class InferenceManager:
     def estimate_safe_batch_size(
         self, seq_len: int, include_inputs: bool = True, in_dim: Optional[int] = None, max_bs: int = 50000
     ) -> Tuple[float, int]:
-        """Estimate safe batch size based on available GPU memory.
+        """Estimate safe batch size from the configured memory budget.
 
         Uses pre-computed memory coefficients from profiling to estimate how many
-        elements can be processed in a single batch without causing OOM.
+        elements fit in the batch budget.
 
         Parameters
         ----------
@@ -9165,21 +8649,54 @@ class InferenceManager:
             Input dimension. Required if ``include_inputs`` is True.
 
         max_bs : int, default=50000
-            Maximum batch size to return, regardless of available memory.
+            Maximum batch size to return, regardless of the budget.
             This caps batch size to avoid CUDA errors with flash attention.
 
         Returns
         -------
-        available_mem : float
-            Available GPU memory in MB.
+        budget_mb : float
+            Batching memory budget in MB.
 
         safe_bs : int
             Estimated safe batch size (capped by ``max_bs``).
-        """
-        available_mem = self.get_available_gpu_memory()
-        target_mem = available_mem * self.safety_factor
 
-        estimated_bs = MemoryEstimator.estimate_batch_size(seq_len, target_mem, self.enc_name, include_inputs, in_dim)
+        Warns
+        -----
+        RuntimeWarning
+            If a single element of this sequence already exceeds the budget. The
+            batch is then one element, and its real footprint will be larger than
+            the target.
+
+        Notes
+        -----
+        ``batch_size`` is a best-effort estimate: it may be inaccurate and does
+        not guarantee that the allocation stays within the memory budget.
+        """
+        budget_mb = self.memory_budget_mb
+
+        estimated_bs = MemoryEstimator.estimate_batch_size(
+            seq_len, budget_mb, self.enc_name, include_inputs, in_dim
+        )
+        safe_bs = min(max(1, estimated_bs), max_bs)
+
+        # One element can exceed the budget; ``estimate_peak_mem`` needs ``in_dim`` to check that.
+        if safe_bs == 1 and (not include_inputs or in_dim is not None):
+            smallest_mem = MemoryEstimator.estimate_peak_mem(
+                1, seq_len, self.enc_name, include_inputs, in_dim
+            )
+            if smallest_mem > budget_mb:
+                # A whole-megabyte budget above the one-element estimate silences the warning,
+                # and rounding up keeps that true for a budget set to the printed number.
+                remedy_mb = math.ceil(smallest_mem)
+                warnings.warn(
+                    f"Batch memory budget for '{self.enc_name}' is {budget_mb:.0f}MB, but one "
+                    f"element with seq_len={seq_len} needs an estimated {smallest_mem:.0f}MB, so "
+                    f"the real footprint will exceed the target budget and inference may run out of "
+                    f"memory. Set memory_budget_mb to a value greater than {remedy_mb} to silence "
+                    f"this warning.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
 
         if estimated_bs > max_bs and self.verbose:
             print(
@@ -9187,168 +8704,36 @@ class InferenceManager:
                 f"Capping batch size to {max_bs}."
             )
 
-        safe_bs = min(max(self.min_batch_size, estimated_bs), max_bs)
-        return available_mem, safe_bs
-
-    def _resolve_offload_mode(
-        self, output_mb: float, gpu_free_mb: float, cpu_free_mb: float, disk_free_mb: float
-    ) -> Tuple[OffloadMode, OffloadReason]:
-        """Resolve actual offload mode, returns (mode, reason).
-
-        A requested mode is used if it fits; AUTO starts with GPU (if within threshold).
-        Otherwise, modes fall back:
-        - on discrete GPUs: GPU -> CPU -> DISK -> CPU (swap as last resort).
-        - on other devices, where CPU memory may be the same RAM: GPU -> DISK -> GPU
-          (as last resort). CPU is only used when requested.
-
-        Note: CPU mode can use either pinned or non-pinned memory.
-        - Pinned memory: faster for async GPU-CPU transfers, but locks physical memory
-        - Non-pinned memory: slower transfers, but can use virtual memory (swap)
-        """
-
-        has_gpu = gpu_free_mb > 0
-        has_disk = self.disk_offload_dir is not None
-        effective_disk = max(0, disk_free_mb - self.disk_min_free_mb) if has_disk else 0
-
-        safe_cpu_mb = cpu_free_mb * self.cpu_safety_factor
-        safe_disk_mb = effective_disk * self.disk_safety_factor
-
-        gpu_fits = has_gpu and output_mb <= gpu_free_mb
-        cpu_fits = output_mb <= safe_cpu_mb
-        disk_fits = has_disk and output_mb <= safe_disk_mb
-
-        # User-requested mode: if it does not fit, downgrade one tier at a time (see docstring).
-        if self.offload_mode != OffloadMode.AUTO:
-            requested = self.offload_mode
-
-            if requested == OffloadMode.GPU:
-                if gpu_fits:
-                    return OffloadMode.GPU, OffloadReason(
-                        "user_gpu_fits", f"{output_mb:.0f}MB <= {gpu_free_mb:.0f}MB gpu free"
-                    )
-                elif cpu_fits and not self._unified_host:
-                    return OffloadMode.CPU, OffloadReason("user_gpu_fails", "gpu (requested) tight -> cpu")
-                elif disk_fits:
-                    skipped = "" if self._unified_host else ", cpu tight"
-                    return OffloadMode.DISK, OffloadReason("user_gpu_fails", f"gpu (requested) tight{skipped} -> disk")
-                elif not self._unified_host:
-                    return OffloadMode.CPU, OffloadReason(
-                        "user_gpu_fails", "gpu (requested) tight, cpu tight, disk tight -> cpu (swap)"
-                    )
-                else:
-                    return OffloadMode.GPU, OffloadReason(
-                        "user_gpu_fails", "gpu (requested) tight, but no other offload option available"
-                    )
-
-            if requested == OffloadMode.CPU:
-                if cpu_fits:
-                    return OffloadMode.CPU, OffloadReason(
-                        "user_cpu_fits", f"{output_mb:.0f}MB <= {safe_cpu_mb:.0f}MB safe cpu free"
-                    )
-                elif disk_fits:
-                    return OffloadMode.DISK, OffloadReason("user_cpu_fails", "cpu (requested) tight -> disk")
-                else:
-                    return OffloadMode.CPU, OffloadReason(
-                        "user_cpu_fails", "cpu (requested) tight, disk tight -> cpu (swap)"
-                    )
-
-            if requested == OffloadMode.DISK:
-                if not has_disk:
-                    raise ValueError(
-                        "Disk offload requested but disk_offload_dir is not configured. "
-                        "Please specify disk_offload_dir in the configuration."
-                    )
-
-                if disk_fits:
-                    return OffloadMode.DISK, OffloadReason(
-                        "user_disk_fits", f"{output_mb:.0f}MB <= {safe_disk_mb:.0f}MB safe disk free"
-                    )
-                elif not self._unified_host:
-                    return OffloadMode.CPU, OffloadReason("user_disk_fails", "disk (requested) tight -> cpu (swap)")
-                else:
-                    return OffloadMode.GPU, OffloadReason(
-                        "user_disk_fails", "disk (requested) tight -> falling back to gpu"
-                    )
-
-        # AUTO mode
-        output_pct = output_mb / max(gpu_free_mb, 1e-6) if has_gpu else 1.0
-        gpu_within_threshold = has_gpu and output_pct <= self.auto_offload_threshold
-
-        if gpu_within_threshold:
-            return OffloadMode.GPU, OffloadReason(
-                "auto_gpu_fits",
-                f"{output_mb:.0f}MB <= {self.auto_offload_threshold * gpu_free_mb:.0f}MB safe gpu free",
-            )
-        elif cpu_fits and not self._unified_host:
-            return OffloadMode.CPU, OffloadReason(
-                "auto_cpu_fits", f"gpu tight -> cpu ({output_mb:.0f}MB <= {safe_cpu_mb:.0f}MB safe cpu free)"
-            )
-        elif disk_fits:
-            skipped = "" if self._unified_host else ", cpu tight"
-            return OffloadMode.DISK, OffloadReason(
-                "auto_disk_fits",
-                f"gpu tight{skipped} -> disk ({output_mb:.0f}MB <= {safe_disk_mb:.0f}MB safe disk free)",
-            )
-        elif not self._unified_host:
-            return OffloadMode.CPU, OffloadReason("auto_cpu_swap", "gpu tight, cpu tight, disk tight -> cpu (swap)")
-
-        return OffloadMode.GPU, OffloadReason("auto_gpu_fallback", "gpu tight, but no other offload option available")
+        return budget_mb, safe_bs
 
     def _allocate_output_buffer(
         self,
-        mode: OffloadMode,
+        mode: Optional[OffloadMode],
         shape: Tuple[int, ...],
         dtype: torch.dtype,
     ) -> Tuple[Union[Tensor, DiskTensor], Dict[str, Any]]:
-        """Allocate output buffer according to mode."""
-        info: Dict[str, Any] = {"mode": mode.name, "shape": shape, "dtype": str(dtype)}
+        """Allocate the output buffer in the requested storage tier."""
+        mode_name = "none" if mode is None else mode.name
+        info: Dict[str, Any] = {"mode": mode_name, "shape": shape, "dtype": str(dtype)}
         output_mb = self._estimate_tensor_mb(shape, dtype)
 
-        if mode == OffloadMode.GPU:
-            try:
-                out = torch.empty(shape, dtype=dtype, device=self.exe_device)
-                return out, info
-            except RuntimeError as e:
-                info["alloc_error"] = str(e)
-                if not self._unified_host:
-                    mode = OffloadMode.CPU
-                elif self.disk_offload_dir is not None:
-                    mode = OffloadMode.DISK
-                else:
-                    raise RuntimeError(
-                        f"Not enough memory for the {output_mb:.0f} MB {self.enc_name} output. "
-                        "Set `disk_offload_dir` to store outputs on disk."
-                    ) from e
+        if mode is None:
+            out = torch.empty(shape, dtype=dtype, device=self.exe_device)
+            return out, info
 
-        if mode == OffloadMode.CPU:
-            try:
-                # Only use pinned memory for smaller allocations and only on discrete GPUs.
-                use_pinned = output_mb <= self.max_pinned_memory_mb and not self._unified_host
-                if self.verbose and not use_pinned:
-                    print(
-                        f"  Using regular (non-pinned) CPU memory for {output_mb:.0f}MB output (max_pinned={self.max_pinned_memory_mb:.0f}MB)"
-                    )
-                out = torch.empty(shape, dtype=dtype, device="cpu", pin_memory=use_pinned)
-                info["pinned"] = use_pinned
-                return out, info
-            except RuntimeError as e:
-                info["alloc_error"] = str(e)
-                if self.disk_offload_dir is None:
-                    raise RuntimeError(
-                        f"CPU memory allocation failed ({e}) and disk offload is not available. "
-                        f"Please specify disk_offload_dir in the configuration to enable disk offloading, "
-                        f"or reduce the output size (estimated: {output_mb:.0f}MB)."
-                    ) from e
-                if self.verbose:
-                    print(f"  CPU allocation failed: {e}, falling back to disk")
-                mode = OffloadMode.DISK
+        if mode is OffloadMode.CPU:
+            use_pinned = output_mb <= self.max_pinned_memory_mb
+            if self.verbose and not use_pinned:
+                print(
+                    f"  Using regular (non-pinned) CPU memory for {output_mb:.0f}MB output (max_pinned={self.max_pinned_memory_mb:.0f}MB)"
+                )
+            out = torch.empty(shape, dtype=dtype, device="cpu", pin_memory=use_pinned)
+            info["pinned"] = use_pinned
+            return out, info
 
         # Disk mode
         if self.disk_offload_dir is None:
-            raise RuntimeError(
-                "Disk offload requested but disk_offload_dir is not configured. "
-                "Please specify disk_offload_dir in the configuration."
-            )
+            raise ValueError("offload='disk' requires disk_offload_dir to be set")
         fname = f"{self.disk_file_prefix}{self.enc_name}_{uuid.uuid4().hex}.mmap"
         path = os.path.join(self.disk_offload_dir, fname)
 
@@ -9416,9 +8801,9 @@ class InferenceManager:
     ) -> Tensor:
         """Execute forward pass with automatic batching and memory management.
 
-        This method runs the provided forward function on the inputs, automatically
-        handling batch splitting, memory offloading, and OOM recovery. It is the
-        main entry point for running inference through the manager.
+        This method runs the provided forward function on the inputs, splitting
+        them into batches sized by ``memory_budget_mb`` and writing each batch's
+        output into the requested storage tier.
 
         Parameters
         ----------
@@ -9444,42 +8829,18 @@ class InferenceManager:
         Returns
         -------
         Tensor
-            Combined output tensor from all batches. The tensor will be on the
-            device determined by the offload mode:
+            Combined output tensor from all batches, in the storage tier named by
+            the ``offload`` request:
 
-            - GPU mode: Returns GPU tensor
-            - CPU mode: Returns CPU tensor (pinned or non-pinned)
-            - Disk mode: Returns CPU tensor backed by memory-mapped file
-
-        Notes
-        -----
-        - For CPU execution, batching is not supported and the forward runs once
-          via ``_run_forward`` (optional AMP + input preparation).
-        - Accelerator backends with a usable memory query (CUDA, XPU, and MPS via
-          an approximate free-memory estimate) use auto-batching and OOM recovery.
-        - When OOM occurs, batch size is halved and inference is retried.
-        - Async copy is used when ``use_async=True`` and offloading to CPU/disk.
+            - ``None``: tensor on the execution device
+            - ``"cpu"``: host tensor (pinned or regular)
+            - ``"disk"``: host tensor backed by a memory-mapped file
         """
         if not self._is_configured:
             raise RuntimeError("InferenceManager must be configured before running inference. Call configure() first.")
 
-        with self._cap_allocator_to_host_memory():
-            return self._call(forward_fn, inputs, auto_batch, output_repeat)
-
-    def _call(
-        self,
-        forward_fn: Callable[..., Tensor],
-        inputs: OrderedDict[str, Any],
-        auto_batch: bool,
-        output_repeat: int,
-    ) -> Tensor:
         # Non-batched execution
         if not auto_batch:
-            return self._run_forward(forward_fn, self._prepare_inputs(inputs))
-
-        # CPU: no accelerator memory APIs for safe batch sizing; still route
-        # through _run_forward so AMP/no_grad wrapping stays consistent.
-        if self.exe_device.type == "cpu":
             return self._run_forward(forward_fn, self._prepare_inputs(inputs))
 
         # Extract shape/dtype info
@@ -9495,12 +8856,12 @@ class InferenceManager:
         total_bs = math.prod(batch_dims)
 
         # Estimate batch size
-        gpu_mem, batch_size = self.estimate_safe_batch_size(seq_len, include_inputs=not inputs_on_device, in_dim=in_dim)
+        budget_mb, batch_size = self.estimate_safe_batch_size(seq_len, include_inputs=not inputs_on_device, in_dim=in_dim)
 
         if self.verbose:
             print(
-                f"\nAvailable GPU memory: {gpu_mem / 1024:.2f}GB, seq_len: {seq_len}, "
-                f"estimated batch size for {self.enc_name}: {batch_size}"
+                f"\nBatch memory budget: {budget_mb / 1024:.2f}GB ({budget_mb:.0f}MB static budget), "
+                f"seq_len: {seq_len}, estimated batch size for {self.enc_name}: {batch_size}"
             )
 
         # Calculate output shape
@@ -9511,59 +8872,39 @@ class InferenceManager:
 
         # Estimate output size
         output_mb = self._estimate_tensor_mb(tuple(output_shape), input_dtype, repeat=output_repeat)
-        cpu_free = self.get_available_cpu_memory()
-        disk_free = self.get_available_disk_space(self.disk_offload_dir)
 
-        # Resolve offload mode
-        mode, reason = self._resolve_offload_mode(output_mb, gpu_mem, cpu_free, disk_free)
-
+        mode = self.offload_mode
         if self.verbose:
-            eff_disk = max(0, disk_free - self.disk_min_free_mb)
+            mode_name = "none" if mode is None else mode.name
             print(
-                f"Offload decision: mode={mode.name} (reason={reason})\n"
-                f"Output size: {output_mb / 1024:.2f}GB (repeat={output_repeat}), "
-                f"CPU free: {cpu_free / 1024:.2f}GB, "
-                f"GPU free: {gpu_mem / 1024:.2f}GB, "
-                f"Disk free (effective): {eff_disk / 1024:.2f}GB @ {self.disk_offload_dir}"
+                f"Offload request: mode={mode_name}, output size: {output_mb / 1024:.2f}GB "
+                f"(repeat={output_repeat}), device budget: {budget_mb / 1024:.2f}GB"
             )
 
-        # Identify store-mode caches that need to be accumulated back into the original inputs
         store_cache_keys = {name for name, v in inputs.items() if isinstance(v, KVCache) and not v.is_populated()}
 
         # Single batch case
         if batch_size >= total_bs:
-            try:
-                out = self._run_forward(forward_fn, self._prepare_inputs(inputs))
-            except _OutOfMemoryError as e:
-                if total_bs <= self.min_batch_size:
-                    raise RuntimeError(
-                        f"Failed to execute even with minimum batch size {self.min_batch_size}. Error: {e}"
-                    )
-                # Retry in the batched loop below with half the batch size.
-                for cache_key in store_cache_keys:
-                    inputs[cache_key].kv.clear()
-                self._empty_backend_cache()
-                batch_size = max(self.min_batch_size, total_bs // 2)
-            else:
-                if mode == OffloadMode.GPU:
-                    return out
-                if mode == OffloadMode.CPU:
-                    return out.cpu()
-                # DISK
-                outputs, _ = self._allocate_output_buffer(mode, tuple(out.shape), input_dtype)
-                if isinstance(outputs, DiskTensor):
-                    outputs[...] = out.cpu()
-                    outputs.flush()
-                    return outputs.tensor
-                outputs.copy_(out.cpu())
-                return outputs
+            out = self._run_forward(forward_fn, self._prepare_inputs(inputs))
+            if mode is None:
+                return out
+            if mode is OffloadMode.CPU:
+                return out if self.exe_device.type == "cpu" else out.cpu()
+            outputs, _ = self._allocate_output_buffer(mode, tuple(out.shape), input_dtype)
+            outputs[...] = out
+            outputs.flush()
+            return outputs.tensor
 
-        # Multi-batch execution
         outputs, _ = self._allocate_output_buffer(mode, tuple(output_shape), input_dtype)
 
-        # Setup async copy manager if using async and offloading
+        # Async copy stages accelerator-to-host movement; a CPU run writes host
+        # memory directly, so it has nothing to stage.
         async_copy: Optional[AsyncCopyManager] = None
-        if self.use_async and mode != OffloadMode.GPU:
+        if (
+            self.use_async
+            and mode in (OffloadMode.CPU, OffloadMode.DISK)
+            and self.exe_device.type != "cpu"
+        ):
             async_copy = AsyncCopyManager(
                 self.exe_device,
                 max_pending=self.async_depth,
@@ -9573,90 +8914,59 @@ class InferenceManager:
         # Track in MB for consistency with disk_flush_mb
         bytes_since_flush_mb = 0.0
 
-        # Main inference loop with OOM recovery
-        while True:
-            try:
-                split_sizes = self.compute_split_sizes(batch_dims, batch_size)
-                n_batches = self.compute_n_batches(batch_dims, split_sizes)
-                batch_iterator = self.create_multidim_batches(inputs, batch_dims, split_sizes)
+        split_sizes = self.compute_split_sizes(batch_dims, batch_size)
+        n_batches = self.compute_n_batches(batch_dims, split_sizes)
+        batch_iterator = self.create_multidim_batches(inputs, batch_dims, split_sizes)
 
-                if self.verbose:
-                    batch_iterator = tqdm(
-                        batch_iterator, total=n_batches, desc=f"Processing {self.enc_name}", unit="batch"
-                    )
+        if self.verbose:
+            batch_iterator = tqdm(
+                batch_iterator, total=n_batches, desc=f"Processing {self.enc_name}", unit="batch"
+            )
 
-                for batch_dict, indices in batch_iterator:
-                    out = self._run_forward(forward_fn, batch_dict)
+        for batch_dict, indices in batch_iterator:
+            out = self._run_forward(forward_fn, batch_dict)
 
-                    # Accumulate store-mode caches back into the original inputs.
-                    # Each batch received a fresh empty KVCache and forward_fn fills
-                    # it in-place (e.g., forward_with_cache stores K/V projections
-                    # into the cache object it receives).  After the batch completes,
-                    # we copy those per-batch entries into the pre-allocated cache.
-                    for cache_key in store_cache_keys:
-                        batch_cache = batch_dict[cache_key]
-                        if batch_cache.is_populated():
-                            original_cache = inputs[cache_key]
-                            if not original_cache.is_populated():
-                                # First populated batch: use its shapes as a template to
-                                # pre-allocate zero tensors with the full batch dimensions.
-                                original_cache.preallocate(batch_cache, tuple(batch_dims), device=self.exe_device)
-                            original_cache[indices] = batch_cache
+            # Each batch fills a fresh KVCache, so copy its entries into the pre-allocated one.
+            for cache_key in store_cache_keys:
+                batch_cache = batch_dict[cache_key]
+                if batch_cache.is_populated():
+                    original_cache = inputs[cache_key]
+                    if not original_cache.is_populated():
+                        # First populated batch: use its shapes as a template to
+                        # pre-allocate zero tensors with the full batch dimensions.
+                        original_cache.preallocate(batch_cache, tuple(batch_dims), device=self.exe_device)
+                    original_cache[indices] = batch_cache
 
-                    if mode == OffloadMode.GPU:
-                        outputs[indices] = out
-                    else:
-                        if async_copy is not None:
-                            async_copy.submit_copy(out, outputs, indices)
-                            # Check if we need to flush (async manager tracks bytes internally)
-                            if isinstance(outputs, DiskTensor) and self.disk_flush_mb > 0:
-                                if async_copy.get_bytes_written() >= self.disk_flush_mb:
-                                    outputs.flush()
-                                    async_copy.reset_bytes_counter()
-                        else:
-                            out_cpu = out.cpu()
-                            outputs[indices] = out_cpu
-                            bytes_since_flush_mb += out_cpu.numel() * out_cpu.element_size() / (1024 * 1024)
+            if mode is None:
+                outputs[indices] = out
+            elif async_copy is not None:
+                async_copy.submit_copy(out, outputs, indices)
+                # The async manager counts the bytes it writes, so flush on its counter.
+                if isinstance(outputs, DiskTensor) and self.disk_flush_mb > 0:
+                    if async_copy.get_bytes_written() >= self.disk_flush_mb:
+                        outputs.flush()
+                        async_copy.reset_bytes_counter()
+            else:
+                out_host = out.cpu()
+                outputs[indices] = out_host
+                bytes_since_flush_mb += out_host.numel() * out_host.element_size() / (1024 * 1024)
 
-                            # Periodic flush for disk
-                            if isinstance(outputs, DiskTensor) and self.disk_flush_mb > 0:
-                                if bytes_since_flush_mb >= self.disk_flush_mb:
-                                    outputs.flush()
-                                    bytes_since_flush_mb = 0.0
+                if isinstance(outputs, DiskTensor) and self.disk_flush_mb > 0:
+                    if bytes_since_flush_mb >= self.disk_flush_mb:
+                        outputs.flush()
+                        bytes_since_flush_mb = 0.0
 
-                    del out
-                    del batch_dict
+            del out
+            del batch_dict
 
-                # Drain async copies
-                if async_copy is not None:
-                    async_copy.drain_all()
+        if async_copy is not None:
+            async_copy.drain_all()
 
-                # Final flush
-                if isinstance(outputs, DiskTensor):
-                    outputs.flush()
-                    return outputs.tensor
+        if isinstance(outputs, DiskTensor):
+            outputs.flush()
+            return outputs.tensor
 
-                return outputs
-
-            except _OutOfMemoryError as e:
-                if async_copy is not None:
-                    async_copy.clear()
-
-                # Clear pre-allocated cache entries before retry
-                for cache_key in store_cache_keys:
-                    inputs[cache_key].kv.clear()
-
-                if batch_size <= self.min_batch_size:
-                    raise RuntimeError(
-                        f"Failed to execute even with minimum batch size {self.min_batch_size}. Error: {e}"
-                    )
-
-                if self.verbose:
-                    print(f"OOM with batch_size={batch_size}, reducing to {max(self.min_batch_size, batch_size // 2)}")
-
-                self._empty_backend_cache()
-
-                batch_size = max(self.min_batch_size, batch_size // 2)
+        return outputs
 
     @staticmethod
     def compute_split_sizes(batch_dims: Tuple[int], batch_size: int) -> List[int]:
@@ -9778,10 +9088,131 @@ FILE: src/tabicl/_model/inference_config.py
 ================================================
 from __future__ import annotations
 
+import sys
+import warnings
 from dataclasses import dataclass
 from typing import Dict
 
 import torch
+
+from .._torch_devices import resolve_torch_device
+
+
+_OFFLOAD_ERROR = (
+    "offload must be one of None, 'cpu' or 'disk' "
+    "(default None: no offloading); got {value!r}"
+)
+
+# Configuration keys accepted and discarded for compatibility.
+_DEPRECATED_KEYS = frozenset(
+    {
+        "min_batch_size",
+        "safety_factor",
+        "unified_memory_safety_factor",
+        "auto_offload_threshold",
+        "cpu_safety_factor",
+        "disk_min_free_mb",
+        "disk_safety_factor",
+    }
+)
+
+_DEPRECATED_KEY_WARNING = (
+    "'{key}' is deprecated and has no effect in tabicl 2.3.0; it will be removed "
+    "in the next release. Remove it from the configuration."
+)
+
+_OFFLOAD_AUTO_WARNING = (
+    "offload='auto' is deprecated and behaves exactly as None; pass None instead, "
+    "it is identical and silences this warning. It will be removed in the next release."
+)
+
+_OFFLOAD_GPU_WARNING = (
+    "offload={passed!r} is deprecated and behaves exactly as None; pass None instead, "
+    "it is identical and silences this warning. It will be removed in the next release."
+)
+
+_OFFLOAD_SPELLING_WARNING = (
+    "offload={passed!r} is deprecated; pass {canonical!r} instead. Any case and "
+    "surrounding whitespace are accepted in tabicl 2.3.0, and only the standard "
+    "spelling is accepted in the next release."
+)
+
+_OFFLOAD_BOOL_WARNING = (
+    "offload={passed!r} is deprecated and behaves exactly as {replacement!r}; pass "
+    "{replacement!r} instead. It will be removed in the next release."
+)
+
+_OFFLOAD_CPU_DEVICE_WARNING = (
+    "offload={passed!r} has no effect on a CPU execution device; pass None instead. "
+    "It will raise an error on a CPU execution device in the next release."
+)
+
+_OFFLOAD_TIERS = ("cpu", "disk")
+
+
+def _warn_deprecation(message):
+    """Report a deprecation notice at the first frame outside ``tabicl``.
+
+    The notice is raised from inside a ``MgrConfig`` validation, so the number
+    of library frames between the warning and the caller varies.
+    """
+    stacklevel = 2
+    frame = sys._getframe(1)
+    while frame is not None and frame.f_globals.get("__name__", "").startswith("tabicl"):
+        stacklevel += 1
+        frame = frame.f_back
+    warnings.warn(message, DeprecationWarning, stacklevel=stacklevel)
+
+
+def _warn_cpu_device_offload(passed):
+    """Warn that an offload value has no effect on a CPU execution device."""
+    _warn_deprecation(_OFFLOAD_CPU_DEVICE_WARNING.format(passed=passed))
+
+
+def _resolve_offload(value, exe_device):
+    """Resolve an ``offload`` value to ``None`` or a canonical tier name.
+
+    On a CPU execution device every non-``None`` value but ``"disk"`` resolves
+    to ``None`` with one :class:`DeprecationWarning`. Invalid values raise
+    :class:`ValueError`.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        # ``True`` is the deprecated boolean spelling of the ``"cpu"`` tier,
+        # ``False`` the deprecated boolean spelling of no offloading.
+        tier = "cpu" if value else None
+    elif isinstance(value, str):
+        key = value.strip().lower()
+        if key in _OFFLOAD_TIERS:
+            tier = key
+        elif key in ("auto", "gpu"):
+            tier = None
+        else:
+            raise ValueError(_OFFLOAD_ERROR.format(value=value))
+    else:
+        raise ValueError(_OFFLOAD_ERROR.format(value=value))
+
+    if exe_device.type == "cpu" and tier != "disk":
+        _warn_cpu_device_offload(value)
+        return None
+
+    if isinstance(value, bool):
+        replacement = "cpu" if value else None
+        _warn_deprecation(_OFFLOAD_BOOL_WARNING.format(passed=value, replacement=replacement))
+    elif tier is None:
+        if value.strip().lower() == "auto":
+            _warn_deprecation(_OFFLOAD_AUTO_WARNING)
+        else:
+            _warn_deprecation(_OFFLOAD_GPU_WARNING.format(passed=value))
+    elif value != tier:
+        _warn_offload_spelling(value, tier)
+    return tier
+
+
+def _warn_offload_spelling(passed, canonical):
+    """Warn that ``passed`` is a deprecated spelling of ``canonical``."""
+    _warn_deprecation(_OFFLOAD_SPELLING_WARNING.format(passed=passed, canonical=canonical))
 
 
 class MgrConfig:
@@ -9798,50 +9229,47 @@ class MgrConfig:
 
     **Batching:**
 
-    - ``min_batch_size``: Minimum batch size to try before raising an error.
-    - ``safety_factor``: Factor to multiply estimated batch size by for conservative
-      memory usage.
-    - ``unified_memory_safety_factor``: Fraction (0-1) of the available host RAM that
-      device allocations may use on devices that share memory with the host
-      (integrated GPUs, MPS).
+    - ``memory_budget_mb``: Memory budget for auto-batching in MB.
 
     **Offloading:**
 
-    - ``offload``: Where to store output tensors during inference.
+    - ``offload``: Storage tier for output tensors during inference.
 
-      - ``"gpu"`` or ``False``: Keep outputs on GPU. Fastest but limited by VRAM.
-      - ``"cpu"`` or ``True``: Offload to CPU memory. Uses pinned memory for faster
-        transfers if output size <= ``max_pinned_memory_mb``.
-      - ``"disk"``: Offload to memory-mapped files. Supports outputs larger than RAM.
-      - ``"auto"``: Automatically choose based on available memory (default).
-        Uses ``auto_offload_threshold`` to decide when to offload from GPU.
+      - ``None`` (default): No offloading. The output stays on the execution device.
+      - ``"cpu"``: Offload to CPU memory. Uses pinned memory for outputs up to
+        ``max_pinned_memory_mb``, regular memory above that.
+      - ``"disk"``: Offload to a file-backed memory mapping.
 
-    - ``auto_offload_threshold``: GPU memory threshold (0-1) for automatic offloading.
-      When ``offload="auto"``, outputs exceeding this fraction of available GPU memory
-      are offloaded to CPU or disk. Default is 0.5 (50%).
+      On a CPU execution device ``"disk"`` keeps its disk behaviour, and every
+      other non-``None`` value behaves as ``None`` with one
+      :class:`DeprecationWarning`.
 
     **CPU offloading:**
 
-    - ``cpu_safety_factor``: Safety margin (0-1) for CPU memory estimation.
     - ``max_pinned_memory_mb``: Maximum output size (MB) to use pinned memory.
       Larger outputs use regular memory which can be swapped.
 
     **Disk offloading:**
 
-    - ``disk_offload_dir``: Directory for memory-mapped files. If None, disk
-      offloading is disabled and an error is raised when CPU memory is insufficient.
-    - ``disk_min_free_mb``: Minimum free disk space to maintain (MB).
+    - ``disk_offload_dir``: Directory for memory-mapped files. Required when
+      ``offload="disk"``.
     - ``disk_flush_mb``: Flush to disk after writing this many MB.
     - ``disk_cleanup``: Auto-cleanup files when tensors are garbage collected.
     - ``disk_file_prefix``: Prefix for memory-mapped file names.
     - ``disk_dtype``: Override dtype for disk storage (e.g. float16 to save space).
-    - ``disk_safety_factor``: Safety margin (0-1) for disk space estimation.
 
     **Async transfer:**
 
     - ``use_async``: Use async device-to-host transfers with backend stream/event
       primitives when available (falls back to synchronous copy otherwise).
     - ``async_depth``: Max pending async copies before blocking.
+
+    Deprecated keys
+    ---------------
+    ``min_batch_size``, ``safety_factor``, ``unified_memory_safety_factor``,
+    ``auto_offload_threshold``, ``cpu_safety_factor``, ``disk_min_free_mb`` and
+    ``disk_safety_factor`` are accepted with a :class:`DeprecationWarning` and
+    discarded.
     """
 
     _ALLOWED_KEYS = {
@@ -9851,23 +9279,17 @@ class MgrConfig:
         "use_fa3",
         "verbose",
         # Batching
-        "min_batch_size",
-        "safety_factor",
-        "unified_memory_safety_factor",
+        "memory_budget_mb",
         # Offloading
         "offload",
-        "auto_offload_threshold",
         # CPU offloading
-        "cpu_safety_factor",
         "max_pinned_memory_mb",
         # Disk offloading
         "disk_offload_dir",
-        "disk_min_free_mb",
         "disk_flush_mb",
         "disk_cleanup",
         "disk_file_prefix",
         "disk_dtype",
-        "disk_safety_factor",
         # Async transfer
         "use_async",
         "async_depth",
@@ -9883,38 +9305,18 @@ class MgrConfig:
         "use_fa3": {"expected_type": bool, "validator": None, "error_msg": "use_fa3 must be a boolean"},
         "verbose": {"expected_type": bool, "validator": None, "error_msg": "verbose must be a boolean"},
         # Batching
-        "min_batch_size": {
-            "expected_type": int,
-            "validator": lambda x: x >= 1,
-            "error_msg": "min_batch_size must be an integer >= 1",
+        "memory_budget_mb": {
+            "expected_type": (int, float),
+            "validator": lambda x: x > 0,
+            "error_msg": "memory_budget_mb must be a positive number",
         },
-        "safety_factor": {
-            "expected_type": float,
-            "validator": lambda x: 0.0 <= x <= 1.0,
-            "error_msg": "safety_factor must be a float between 0 and 1",
-        },
-        "unified_memory_safety_factor": {
-            "expected_type": float,
-            "validator": lambda x: 0.0 <= x <= 1.0,
-            "error_msg": "unified_memory_safety_factor must be a float between 0 and 1",
-        },
-        # Offloading
+        # A tier name or None has no single Python type, so ``_resolve_offload`` checks it.
         "offload": {
-            "expected_type": (bool, str),
-            "validator": lambda x: isinstance(x, bool) or x in ("auto", "gpu", "cpu", "disk"),
-            "error_msg": "offload must be a boolean or one of 'auto', 'gpu', 'cpu', 'disk'",
-        },
-        "auto_offload_threshold": {
-            "expected_type": float,
-            "validator": lambda x: 0.0 <= x <= 1.0,
-            "error_msg": "auto_offload_threshold must be a float between 0 and 1",
+            "expected_type": object,
+            "validator": None,
+            "error_msg": _OFFLOAD_ERROR,
         },
         # CPU offloading
-        "cpu_safety_factor": {
-            "expected_type": float,
-            "validator": lambda x: 0.0 <= x <= 1.0,
-            "error_msg": "cpu_safety_factor must be a float between 0 and 1",
-        },
         "max_pinned_memory_mb": {
             "expected_type": (int, float),
             "validator": lambda x: x >= 0,
@@ -9925,11 +9327,6 @@ class MgrConfig:
             "expected_type": (type(None), str),
             "validator": None,
             "error_msg": "disk_offload_dir must be a string path or None",
-        },
-        "disk_min_free_mb": {
-            "expected_type": (int, float),
-            "validator": lambda x: x >= 0,
-            "error_msg": "disk_min_free_mb must be a non-negative number",
         },
         "disk_flush_mb": {
             "expected_type": (int, float),
@@ -9943,11 +9340,6 @@ class MgrConfig:
             "validator": None,
             "error_msg": "disk_dtype must be a torch.dtype or None",
         },
-        "disk_safety_factor": {
-            "expected_type": float,
-            "validator": lambda x: 0.0 <= x <= 1.0,
-            "error_msg": "disk_safety_factor must be a float between 0 and 1",
-        },
         # Async transfer
         "use_async": {"expected_type": bool, "validator": None, "error_msg": "use_async must be a boolean"},
         "async_depth": {
@@ -9958,8 +9350,7 @@ class MgrConfig:
     }
 
     def __init__(self, **kwargs):
-        for key, value in kwargs.items():
-            self._validate_and_set(key, value)
+        self._validate_device_first(kwargs.items())
 
     def keys(self):
         """Return set of keys that have values set."""
@@ -9969,10 +9360,34 @@ class MgrConfig:
         """Return items as dict.items()."""
         return {k: getattr(self, k) for k in self.keys()}.items()
 
+    def _validate_device_first(self, items):
+        """Store ``device`` before the other keys, since ``offload`` depends on it."""
+        items = list(items)
+        for key, value in items:
+            if key == "device":
+                self._validate_and_set(key, value)
+        for key, value in items:
+            if key != "device":
+                self._validate_and_set(key, value)
+
     def _validate_and_set(self, key, value):
-        """Validate parameter type and value before setting."""
+        """Validate a parameter and store it, or warn and discard a deprecated key."""
+        if key in _DEPRECATED_KEYS:
+            _warn_deprecation(_DEPRECATED_KEY_WARNING.format(key=key))
+            return
+
         if key not in self._ALLOWED_KEYS:
             raise KeyError(f"Invalid config key: {key}. Allowed keys: {self._ALLOWED_KEYS}")
+
+        if key == "offload":
+            # None requests no offload, so there is no request to interpret
+            # against an execution device.
+            if value is None:
+                setattr(self, key, None)
+                return
+            device = resolve_torch_device(getattr(self, "device", None))
+            setattr(self, key, _resolve_offload(value, device))
+            return
 
         type_spec = self._TYPE_SPECS.get(key)
         expected_type = type_spec["expected_type"]
@@ -10023,14 +9438,28 @@ class MgrConfig:
         if not isinstance(other, (dict, MgrConfig)):
             raise TypeError(f"Expected dict or MgrConfig, got {type(other)}")
 
-        for key, value in other.items() if isinstance(other, dict) else vars(other).items():
-            self._validate_and_set(key, value)
+        if isinstance(other, dict):
+            items = other.items()
+        else:
+            items = vars(other).items()
+        self._validate_device_first(items)
         return self
 
 
 @dataclass
 class InferenceConfig:
-    """Configuration class for inference."""
+    """Configuration class for inference.
+
+    Three per-component configurations are exposed: ``COL_CONFIG`` (column
+    embedding), ``ROW_CONFIG`` (row interaction) and ``ICL_CONFIG`` (in-context
+    learning). Each is a :class:`MgrConfig` accepting the keys described there.
+
+    ``offload`` names the storage tier for outputs: ``None`` keeps them on the
+    execution device, ``"cpu"`` in host memory and ``"disk"`` in a file-backed
+    mapping. On a CPU execution device ``"disk"`` keeps its disk behaviour, and
+    every other non-``None`` value behaves as ``None`` with one
+    :class:`DeprecationWarning`.
+    """
 
     COL_CONFIG: MgrConfig = None
     ROW_CONFIG: MgrConfig = None
@@ -10047,23 +9476,17 @@ class InferenceConfig:
                 use_fa3=True,
                 verbose=False,
                 # Batching
-                min_batch_size=1,
-                safety_factor=0.8,
-                unified_memory_safety_factor=0.5,
+                memory_budget_mb=1024.0,
                 # Offloading
-                offload="auto",
-                auto_offload_threshold=0.5,
+                offload=None,
                 # CPU offloading
-                cpu_safety_factor=0.85,
                 max_pinned_memory_mb=32768.0,  # 32 GB
                 # Disk offloading
                 disk_offload_dir=None,
-                disk_min_free_mb=1024.0,  # 1 GB
                 disk_flush_mb=8192.0,  # 8 GB
                 disk_cleanup=True,
                 disk_file_prefix="",
                 disk_dtype=None,
-                disk_safety_factor=0.95,
                 # Async transfer
                 use_async=True,
                 async_depth=4,
@@ -10081,23 +9504,17 @@ class InferenceConfig:
                 use_fa3=True,
                 verbose=False,
                 # Batching
-                min_batch_size=1,
-                safety_factor=0.8,
-                unified_memory_safety_factor=0.5,
+                memory_budget_mb=1024.0,
                 # Offloading
-                offload=False,
-                auto_offload_threshold=0.5,
+                offload=None,
                 # CPU offloading
-                cpu_safety_factor=0.85,
                 max_pinned_memory_mb=32768.0,  # 32 GB
                 # Disk offloading
                 disk_offload_dir=None,
-                disk_min_free_mb=1024.0,  # 1 GB
                 disk_flush_mb=8192.0,  # 8 GB
                 disk_cleanup=True,
                 disk_file_prefix="",
                 disk_dtype=None,
-                disk_safety_factor=0.95,
                 # Async transfer
                 use_async=True,
                 async_depth=4,
@@ -10115,23 +9532,17 @@ class InferenceConfig:
                 use_fa3=True,
                 verbose=False,
                 # Batching
-                min_batch_size=1,
-                safety_factor=0.8,
-                unified_memory_safety_factor=0.5,
+                memory_budget_mb=1024.0,
                 # Offloading
-                offload=False,
-                auto_offload_threshold=0.5,
+                offload=None,
                 # CPU offloading
-                cpu_safety_factor=0.85,
                 max_pinned_memory_mb=32768.0,  # 32 GB
                 # Disk offloading
                 disk_offload_dir=None,
-                disk_min_free_mb=1024.0,  # 1 GB
                 disk_flush_mb=8192.0,  # 8 GB
                 disk_cleanup=True,
                 disk_file_prefix="",
                 disk_dtype=None,
-                disk_safety_factor=0.95,
                 # Async transfer
                 use_async=True,
                 async_depth=4,
@@ -11895,9 +11306,10 @@ class ICLearning(nn.Module):
             Ry_train = self.y_encoder(y_train.float())
         else:  # Regression
             Ry_train = self.y_encoder(y_train.unsqueeze(-1))
-        # Don't change R in-place, as the labels would be added again in case of an OOM retry.
-        R = R.clone()
-        R[:, :train_size] += Ry_train
+        # Under partial freezing R is a no-grad view; detach gives an autograd leaf that shares storage.
+        if torch.is_grad_enabled() and not R.requires_grad:
+            R = R.detach()
+        R[:, :train_size] = R[:, :train_size] + Ry_train
 
         src = self.tf_icl(R, train_size=train_size)
         if self.norm_first:
@@ -12102,10 +11514,14 @@ class ICLearning(nn.Module):
                 out = []
                 train_size = y_train.shape[1]
                 for ri, yi in zip(R, y_train):
-                    if mgr_config.offload:
-                        ri, yi = ri.cpu(), yi.cpu()
-                    else:
+                    # ``"cpu"`` and ``"disk"`` move the row representations to host memory.
+                    offload = getattr(mgr_config, "offload", None)
+                    if isinstance(offload, str):
+                        offload = offload.strip().lower()
+                    if offload in (None, "gpu"):
                         ri, yi = ri.to(mgr_config.device), yi.to(mgr_config.device)
+                    else:
+                        ri, yi = ri.cpu(), yi.cpu()
                     self._fit_hierarchical(ri[:train_size], yi)
                     probs = self._predict_hierarchical(ri[train_size:])
                     out.append(probs)
@@ -12345,9 +11761,7 @@ class ICLearning(nn.Module):
                 Ry_train = self.y_encoder(y_train.float())
             else:  # Regression
                 Ry_train = self.y_encoder(y_train.unsqueeze(-1))
-            # Don't change R in-place, as the labels would be added again in case of an OOM retry.
-            R = R.clone()
-            R[:, :train_size] += Ry_train
+            R[:, :train_size] = R[:, :train_size] + Ry_train
 
         src = self.tf_icl.forward_with_cache(
             R,
@@ -15599,8 +15013,9 @@ import sys
 import copy
 import pickle
 import warnings
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional, NoReturn
 from collections import OrderedDict
 
 import numpy as np
@@ -15631,6 +15046,25 @@ def _check_version_compatibility(metadata: dict) -> None:
                 UserWarning,
                 stacklevel=3,
             )
+
+
+def _is_torch_oom(exc: BaseException) -> bool:
+    """Return True when ``exc`` reports a torch out-of-memory failure.
+
+    Older torch releases raise a plain ``RuntimeError`` with "out of memory" in
+    its text instead of ``OutOfMemoryError``.
+    """
+    oom_types = tuple(
+        oom_type
+        for oom_type in (
+            getattr(torch, "OutOfMemoryError", None),
+            getattr(getattr(torch, "cuda", None), "OutOfMemoryError", None),
+        )
+        if oom_type is not None
+    )
+    if oom_types and isinstance(exc, oom_types):
+        return True
+    return "out of memory" in str(exc).lower()
 
 
 class TabICLBaseEstimator(BaseEstimator):
@@ -15751,12 +15185,25 @@ class TabICLBaseEstimator(BaseEstimator):
                 "device": self.device_,
                 "use_amp": use_amp,
                 "use_fa3": use_fa3,
+                "memory_budget_mb": self.memory_budget_mb,
                 "verbose": self.verbose,
                 "offload": self.offload_mode,
                 "disk_offload_dir": self.disk_offload_dir,
             },
-            "ROW_CONFIG": {"device": self.device_, "use_amp": use_amp, "use_fa3": use_fa3, "verbose": self.verbose},
-            "ICL_CONFIG": {"device": self.device_, "use_amp": use_amp, "use_fa3": use_fa3, "verbose": self.verbose},
+            "ROW_CONFIG": {
+                "device": self.device_,
+                "use_amp": use_amp,
+                "use_fa3": use_fa3,
+                "memory_budget_mb": self.memory_budget_mb,
+                "verbose": self.verbose,
+            },
+            "ICL_CONFIG": {
+                "device": self.device_,
+                "use_amp": use_amp,
+                "use_fa3": use_fa3,
+                "memory_budget_mb": self.memory_budget_mb,
+                "verbose": self.verbose,
+            },
         }
         if self.inference_config is None:
             self.inference_config_ = InferenceConfig()
@@ -15769,6 +15216,58 @@ class TabICLBaseEstimator(BaseEstimator):
             self.inference_config_.update_from_dict(init_config)
         else:
             self.inference_config_ = self.inference_config
+
+    @contextmanager
+    def _oom_guidance(self) -> Iterator[None]:
+        """Turn an out-of-memory failure in the enclosed model call into advice."""
+        try:
+            yield
+        except RuntimeError as exc:
+            if not _is_torch_oom(exc):
+                raise
+            self._raise_actionable_oom(exc)
+
+    def _raise_actionable_oom(self, exc: RuntimeError) -> NoReturn:
+        """Raise a ``RuntimeError`` listing the OOM suggestions the configuration leaves open."""
+        runs_on_cpu = self.device_.type == "cpu"
+        if runs_on_cpu:
+            memory = "host memory"
+            memory_advice = "freeing host memory or using a machine with more memory"
+        else:
+            memory = "accelerator memory"
+            memory_advice = "freeing accelerator memory or using a device with more memory"
+
+        suggestions = []
+        if self.batch_size != 1:
+            suggestions.append(
+                "You may consider lowering batch_size to process fewer ensemble members "
+                "per forward pass."
+            )
+
+        offload_tier = self.inference_config_.COL_CONFIG.offload
+        if offload_tier is None and not runs_on_cpu:
+            suggestions.append(
+                'You may consider passing offload_mode="cpu" to keep inference outputs in host '
+                "memory."
+            )
+
+        if suggestions:
+            suggestions.append(f"If the error persists, you may consider {memory_advice}.")
+        elif runs_on_cpu:
+            suggestions.append(
+                "Inference already processes one ensemble member per forward pass, and the host "
+                "memory available to the process still ran out. "
+                f"You may consider {memory_advice}."
+            )
+        else:
+            suggestions.append(
+                "Inference already uses the smallest batch and the requested offload tier, and the "
+                "free accelerator memory still ran out. "
+                f"You may consider {memory_advice}."
+            )
+
+        paragraphs = [f"TabICL ran out of {memory} during inference.", *suggestions]
+        raise RuntimeError("\n\n".join(paragraphs)) from exc
 
     def _move_cache_to_device(self) -> None:
         """Move KV cache to the current device, auto-upcasting if needed.
@@ -16231,22 +15730,46 @@ class TabICLClassifier(ClassifierMixin, TabICLBaseEstimator):
         - True / False: force on / off.
         - "auto": Enable FA3 from the size heuristic above on CUDA only; always off on other devices.
 
-    offload_mode : str or bool, default='auto'
-        Controls where column-wise embedding outputs are stored during inference.
+    memory_budget_mb : int, default=1024
+        Target memory budget, in MB, for auto-batching at every inference stage
+        (column-wise embedding, row-wise interaction and in-context learning).
+        Each stage sizes its batches from an estimate of the working memory it
+        needs, aiming to stay within the budget, so a smaller budget produces
+        more, smaller batches.
+
+        The estimate is best effort and might be imprecise. Depending on the
+        dataset and the device it might overshoot the allocation target, or be
+        too conservative. Tune the value for your use case and environment. If
+        one-element batches are estimated to exceed the budget, they run anyway
+        and fire a warning.
+
+        The value must be positive; ``fit()`` raises ``ValueError`` otherwise.
+        ``inference_config`` carries a budget per stage and takes precedence over
+        this one.
+
+        The budget covers the transient activations of the transformers during
+        inference, not their outputs. Those can be moved to another storage with
+        ``offload_mode``, taking further pressure off device memory.
+
+    offload_mode : Optional[str], default=None
+        Storage tier for column-wise embedding outputs during inference.
         Column-wise embedding produces a large tensor of shape
         (batch_size, n_rows, n_columns, embed_dim) which is the main memory bottleneck.
-        Available options:
-        - ``'auto'``: Automatically choose based on available memory (default).
-        - ``'gpu'`` or ``False``: Keep on GPU. Fastest but limited by VRAM.
-        - ``'cpu'`` or ``True``: Offload to CPU memory.
-        - ``'disk'``: Offload to memory-mapped files (requires ``disk_offload_dir``).
+        - ``None``: No offloading. The output stays on the execution device (default).
+        - ``'cpu'``: Offload to CPU memory.
+        - ``'disk'``: Offload to a file-backed memory mapping (requires
+          ``disk_offload_dir``).
+
+        On a CPU execution device ``'disk'`` keeps its disk behaviour, and every
+        other non-``None`` value behaves as ``None`` with one
+        ``DeprecationWarning``.
 
         It only affects column-wise embedding (COL_CONFIG). For finer-grained control
         over all components, use ``inference_config``.
 
     disk_offload_dir : Optional[str], default=None
-        Directory for memory-mapped files used when ``offload_mode='disk'`` or when
-        ``offload_mode='auto'`` falls back to disk offloading.
+        Directory for the memory-mapped files of the disk tier. Required when
+        ``offload_mode='disk'``.
         It only affects column-wise embedding (COL_CONFIG). For finer-grained control
         over all components, use ``inference_config``.
 
@@ -16273,18 +15796,18 @@ class TabICLClassifier(ClassifierMixin, TabICLBaseEstimator):
 
         When None (default):
             - A new InferenceConfig object is created with default settings
-            - The ``device``, ``use_amp``, ``use_fa3``, ``offload_mode``, ``disk_offload_dir``, and ``verbose``
+            - The ``device``, ``use_amp``, ``use_fa3``, ``memory_budget_mb``, ``offload_mode``, ``disk_offload_dir``, and ``verbose``
               parameters from the class initialization are applied to the relevant components
 
         When Dict with allowed top-level keys "COL_CONFIG", "ROW_CONFIG", "ICL_CONFIG":
             - A new InferenceConfig object is created with default settings
             - Any values explicitly specified in the dictionary will override default defaults
-            - ``device``, ``use_amp``, ``use_fa3``, ``offload_mode``, ``disk_offload_dir``, and ``verbose``
+            - ``device``, ``use_amp``, ``use_fa3``, ``memory_budget_mb``, ``offload_mode``, ``disk_offload_dir``, and ``verbose``
               from the class initialization are used if they are not specified in the dictionary
 
         When InferenceConfig:
             - The provided InferenceConfig object is used directly without modification
-            - ``device``, ``use_amp``, ``use_fa3``, ``offload_mode``, ``disk_offload_dir``, and ``verbose``
+            - ``device``, ``use_amp``, ``use_fa3``, ``memory_budget_mb``, ``offload_mode``, ``disk_offload_dir``, and ``verbose``
               from the class initialization are ignored
             - All settings must be explicitly defined in the provided InferenceConfig object
 
@@ -16359,7 +15882,8 @@ class TabICLClassifier(ClassifierMixin, TabICLBaseEstimator):
         device: Optional[str | torch.device] = None,
         use_amp: bool | str = "auto",
         use_fa3: bool | str = "auto",
-        offload_mode: str | bool = "auto",
+        memory_budget_mb: int = 1024,
+        offload_mode: Optional[str] = None,
         disk_offload_dir: Optional[str] = None,
         random_state: int | None = 42,
         n_jobs: Optional[int] = None,
@@ -16382,6 +15906,7 @@ class TabICLClassifier(ClassifierMixin, TabICLBaseEstimator):
         self.device = device
         self.use_amp = use_amp
         self.use_fa3 = use_fa3
+        self.memory_budget_mb = memory_budget_mb
         self.offload_mode = offload_mode
         self.disk_offload_dir = disk_offload_dir
         self.n_jobs = n_jobs
@@ -16670,14 +16195,15 @@ class TabICLClassifier(ClassifierMixin, TabICLBaseEstimator):
                 shuffle_batch = shuffle_batch.tolist()
 
             with torch.no_grad():
-                out = self.model_(
-                    X=X_batch,
-                    y_train=y_batch,
-                    feature_shuffles=shuffle_batch,
-                    return_logits=True if self.average_logits else False,
-                    softmax_temperature=self.softmax_temperature,
-                    inference_config=self.inference_config_,
-                )
+                with self._oom_guidance():
+                    out = self.model_(
+                        X=X_batch,
+                        y_train=y_batch,
+                        feature_shuffles=shuffle_batch,
+                        return_logits=True if self.average_logits else False,
+                        softmax_temperature=self.softmax_temperature,
+                        inference_config=self.inference_config_,
+                    )
             outputs.append(out.float().cpu().numpy())
 
         return np.concatenate(outputs, axis=0)
@@ -16715,13 +16241,14 @@ class TabICLClassifier(ClassifierMixin, TabICLBaseEstimator):
 
             X_batch = torch.from_numpy(X_batch).float().to(self.device_)
             with torch.no_grad():
-                out = self.model_.forward_with_cache(
-                    X_test=X_batch,
-                    cache=cache_subset,
-                    return_logits=True if self.average_logits else False,
-                    softmax_temperature=self.softmax_temperature,
-                    inference_config=self.inference_config_,
-                )
+                with self._oom_guidance():
+                    out = self.model_.forward_with_cache(
+                        X_test=X_batch,
+                        cache=cache_subset,
+                        return_logits=True if self.average_logits else False,
+                        softmax_temperature=self.softmax_temperature,
+                        inference_config=self.inference_config_,
+                    )
             outputs.append(out.float().cpu().numpy())
         return np.concatenate(outputs, axis=0)
 
@@ -18207,22 +17734,46 @@ class TabICLRegressor(RegressorMixin, TabICLBaseEstimator):
         - True / False: force on / off.
         - "auto": Enable FA3 from the size heuristic above on CUDA only; always off on other devices.
 
-    offload_mode : str or bool, default='auto'
-        Controls where column-wise embedding outputs are stored during inference.
+    memory_budget_mb : int, default=1024
+        Target memory budget, in MB, for auto-batching at every inference stage
+        (column-wise embedding, row-wise interaction and in-context learning).
+        Each stage sizes its batches from an estimate of the working memory it
+        needs, aiming to stay within the budget, so a smaller budget produces
+        more, smaller batches.
+
+        The estimate is best effort and might be imprecise. Depending on the
+        dataset and the device it might overshoot the allocation target, or be
+        too conservative. Tune the value for your use case and environment. If
+        one-element batches are estimated to exceed the budget, they run anyway
+        and fire a warning.
+
+        The value must be positive; ``fit()`` raises ``ValueError`` otherwise.
+        ``inference_config`` carries a budget per stage and takes precedence over
+        this one.
+
+        The budget covers the transient activations of the transformers during
+        inference, not their outputs. Those can be moved to another storage with
+        ``offload_mode``, taking further pressure off device memory.
+
+    offload_mode : Optional[str], default=None
+        Storage tier for column-wise embedding outputs during inference.
         Column-wise embedding produces a large tensor of shape
         (batch_size, n_rows, n_columns, embed_dim) which is the main memory bottleneck.
-        Available options:
-        - ``'auto'``: Automatically choose based on available memory (default).
-        - ``'gpu'`` or ``False``: Keep on GPU. Fastest but limited by VRAM.
-        - ``'cpu'`` or ``True``: Offload to CPU memory.
-        - ``'disk'``: Offload to memory-mapped files (requires ``disk_offload_dir``).
+        - ``None``: No offloading. The output stays on the execution device (default).
+        - ``'cpu'``: Offload to CPU memory.
+        - ``'disk'``: Offload to a file-backed memory mapping (requires
+          ``disk_offload_dir``).
+
+        On a CPU execution device ``'disk'`` keeps its disk behaviour, and every
+        other non-``None`` value behaves as ``None`` with one
+        ``DeprecationWarning``.
 
         It only affects column-wise embedding (COL_CONFIG). For finer-grained control
         over all components, use ``inference_config``.
 
     disk_offload_dir : Optional[str], default=None
-        Directory for memory-mapped files used when ``offload_mode='disk'`` or when
-        ``offload_mode='auto'`` falls back to disk offloading.
+        Directory for the memory-mapped files of the disk tier. Required when
+        ``offload_mode='disk'``.
         It only affects column-wise embedding (COL_CONFIG). For finer-grained control
         over all components, use ``inference_config``.
 
@@ -18249,18 +17800,18 @@ class TabICLRegressor(RegressorMixin, TabICLBaseEstimator):
 
         When None (default):
             - A new InferenceConfig object is created with default settings
-            - The ``device``, ``use_amp``, ``use_fa3``, ``offload_mode``, ``disk_offload_dir``, and ``verbose``
+            - The ``device``, ``use_amp``, ``use_fa3``, ``memory_budget_mb``, ``offload_mode``, ``disk_offload_dir``, and ``verbose``
               parameters from the class initialization are applied to the relevant components
 
         When Dict with allowed top-level keys "COL_CONFIG", "ROW_CONFIG", "ICL_CONFIG":
             - A new InferenceConfig object is created with default settings
             - Any values explicitly specified in the dictionary will override default defaults
-            - ``device``, ``use_amp``, ``use_fa3``, ``offload_mode``, ``disk_offload_dir``, and ``verbose``
+            - ``device``, ``use_amp``, ``use_fa3``, ``memory_budget_mb``, ``offload_mode``, ``disk_offload_dir``, and ``verbose``
               from the class initialization are used if they are not specified in the dictionary
 
         When InferenceConfig:
             - The provided InferenceConfig object is used directly without modification
-            - ``device``, ``use_amp``, ``use_fa3``, ``offload_mode``, ``disk_offload_dir``, and ``verbose``
+            - ``device``, ``use_amp``, ``use_fa3``, ``memory_budget_mb``, ``offload_mode``, ``disk_offload_dir``, and ``verbose``
               from the class initialization are ignored
             - All settings must be explicitly defined in the provided InferenceConfig object
 
@@ -18325,7 +17876,8 @@ class TabICLRegressor(RegressorMixin, TabICLBaseEstimator):
         device: Optional[str | torch.device] = None,
         use_amp: bool | str = "auto",
         use_fa3: bool | str = "auto",
-        offload_mode: str | bool = "auto",
+        memory_budget_mb: int = 1024,
+        offload_mode: Optional[str] = None,
         disk_offload_dir: Optional[str] = None,
         random_state: int | None = 42,
         n_jobs: Optional[int] = None,
@@ -18344,6 +17896,7 @@ class TabICLRegressor(RegressorMixin, TabICLBaseEstimator):
         self.device = device
         self.use_amp = use_amp
         self.use_fa3 = use_fa3
+        self.memory_budget_mb = memory_budget_mb
         self.offload_mode = offload_mode
         self.disk_offload_dir = disk_offload_dir
         self.n_jobs = n_jobs
@@ -18596,13 +18149,14 @@ class TabICLRegressor(RegressorMixin, TabICLBaseEstimator):
             y_batch = torch.from_numpy(y_batch).float().to(self.device_)
 
             with torch.no_grad():
-                out = self.model_.predict_stats(
-                    X_batch,
-                    y_batch,
-                    output_type=output_type,
-                    alphas=alphas,
-                    inference_config=self.inference_config_,
-                )
+                with self._oom_guidance():
+                    out = self.model_.predict_stats(
+                        X_batch,
+                        y_batch,
+                        output_type=output_type,
+                        alphas=alphas,
+                        inference_config=self.inference_config_,
+                    )
                 if isinstance(out, dict):
                     for key in output_type:
                         results[key].append(out[key].float().cpu().numpy())
@@ -18665,13 +18219,14 @@ class TabICLRegressor(RegressorMixin, TabICLBaseEstimator):
 
             X_batch = torch.from_numpy(X_batch).float().to(self.device_)
             with torch.no_grad():
-                out = self.model_.predict_stats_with_cache(
-                    X_test=X_batch,
-                    output_type=output_type,
-                    alphas=alphas,
-                    cache=cache_subset,
-                    inference_config=self.inference_config_,
-                )
+                with self._oom_guidance():
+                    out = self.model_.predict_stats_with_cache(
+                        X_test=X_batch,
+                        output_type=output_type,
+                        alphas=alphas,
+                        cache=cache_subset,
+                        inference_config=self.inference_config_,
+                    )
                 if isinstance(out, dict):
                     for key in output_type:
                         results[key].append(out[key].float().cpu().numpy())
@@ -32420,74 +31975,6 @@ FILE: tests/__init__.py
 
 
 ================================================
-FILE: tests/_cgroup_docker_probe.py
-================================================
-#!/usr/bin/env python3
-"""Print JSON cgroup-headroom probe results. Used inside Docker by integration tests.
-
-Loads ``_cgroup_memory.py`` by file path so the container does not need torch.
-"""
-
-from __future__ import annotations
-
-import importlib.util
-import json
-import pathlib
-import sys
-
-import psutil
-
-
-def _load_cgroup_module():
-    # Repo is mounted at /src (see test_cgroup_memory_docker.py).
-    candidates = [
-        pathlib.Path("/src/src/tabicl/_model/_cgroup_memory.py"),
-        pathlib.Path(__file__).resolve().parents[1] / "src/tabicl/_model/_cgroup_memory.py",
-    ]
-    for path in candidates:
-        if path.is_file():
-            spec = importlib.util.spec_from_file_location("tabicl_cgroup_memory", path)
-            if spec is None or spec.loader is None:
-                continue
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            return module
-    raise FileNotFoundError("could not locate src/tabicl/_model/_cgroup_memory.py")
-
-
-def main() -> None:
-    mod = _load_cgroup_module()
-    vm = psutil.virtual_memory()
-    headroom = mod._cgroup_memory_headroom()
-    available = vm.available
-    if headroom is not None:
-        available = min(available, headroom)
-    payload = {
-        "headroom_bytes": headroom,
-        "psutil_available_bytes": vm.available,
-        "psutil_total_bytes": vm.total,
-        "effective_available_bytes": available,
-        "proc_self_cgroup": pathlib.Path("/proc/self/cgroup").read_text().strip(),
-        "root_memory_max": None,
-        "self_memory_max": None,
-    }
-    root_max = pathlib.Path("/sys/fs/cgroup/memory.max")
-    if root_max.is_file():
-        payload["root_memory_max"] = root_max.read_text().strip()
-    rel = payload["proc_self_cgroup"].split(":")[-1]
-    self_max = pathlib.Path("/sys/fs/cgroup") / rel.lstrip("/") / "memory.max"
-    if self_max.is_file():
-        payload["self_memory_max"] = self_max.read_text().strip()
-    json.dump(payload, sys.stdout)
-    sys.stdout.write("\n")
-
-
-if __name__ == "__main__":
-    main()
-
-
-
-================================================
 FILE: tests/conftest.py
 ================================================
 """Shared test configuration and helpers."""
@@ -32496,7 +31983,6 @@ import os
 import sys
 
 import torch
-import pytest
 
 # Make the tests/ directory importable so test modules can do `from conftest import ...`
 sys.path.insert(0, os.path.dirname(__file__))
@@ -32732,191 +32218,6 @@ def generate_data_and_predictions() -> None:
 
 if __name__ == "__main__":
     generate_data_and_predictions()
-
-
-
-================================================
-FILE: tests/test_cgroup_memory_docker.py
-================================================
-"""Live Docker checks for cgroup memory detection.
-
-Skipped when ``docker`` is missing or ``docker info`` fails. These cover the
-layouts unit tests can only fake: Docker's default private cgroup namespace
-(limit at ``/sys/fs/cgroup/memory.max``) and ``--cgroupns=host`` (limit on a
-nested path).
-"""
-
-from __future__ import annotations
-
-import json
-import shutil
-import subprocess
-import tempfile
-from pathlib import Path
-
-import pytest
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-PROBE = "/src/tests/_cgroup_docker_probe.py"
-IMAGE = "tabicl-cgroup-probe:local"
-MEMORY_BYTES = 256 * 1024 * 1024
-
-
-def docker_is_usable() -> bool:
-    if shutil.which("docker") is None:
-        return False
-    try:
-        result = subprocess.run(
-            ["docker", "info"],
-            capture_output=True,
-            timeout=20,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return result.returncode == 0
-
-
-pytestmark = pytest.mark.skipif(
-    not docker_is_usable(), reason="docker command is not available on this host"
-)
-
-
-@pytest.fixture(scope="module")
-def probe_image() -> str:
-    dockerfile = "FROM python:3.14-slim\nRUN pip install --no-cache-dir psutil\n"
-    with tempfile.TemporaryDirectory() as tmp:
-        build = subprocess.run(
-            ["docker", "build", "-t", IMAGE, "-f", "-", tmp],
-            input=dockerfile,
-            capture_output=True,
-            text=True,
-            timeout=180,
-            check=False,
-        )
-    if build.returncode != 0:
-        pytest.skip(f"docker build failed: {build.stderr or build.stdout}")
-    return IMAGE
-
-
-def _run_container(image: str, extra_args: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [
-            "docker",
-            "run",
-            "--rm",
-            "--network=none",
-            "-v",
-            f"{REPO_ROOT}:/src:ro",
-            *extra_args,
-            image,
-            "python",
-            PROBE,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-
-
-def _parse_probe(result: subprocess.CompletedProcess[str]) -> dict:
-    if result.returncode != 0:
-        pytest.fail(
-            f"docker run failed (exit {result.returncode}):\n"
-            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-        )
-    try:
-        return json.loads(result.stdout.strip().splitlines()[-1])
-    except json.JSONDecodeError as exc:
-        pytest.fail(f"probe did not print JSON: {result.stdout!r} ({exc})")
-
-
-def _assert_capped_at(payload: dict, cap_bytes: int) -> None:
-    headroom = payload["headroom_bytes"]
-    assert headroom is not None, payload
-    assert 0 < headroom <= cap_bytes, payload
-    # Leave room for the Python runtime inside the cap.
-    assert headroom >= cap_bytes * 0.25, payload
-    psutil_avail = payload["psutil_available_bytes"]
-    # The bug: psutil reports host RAM, far above the container cap.
-    assert psutil_avail > cap_bytes * 2, payload
-    assert payload["effective_available_bytes"] == min(psutil_avail, headroom), payload
-
-
-def test_docker_private_cgroupns_uses_memory_max(probe_image: str):
-    """Default ``docker run --memory`` remounts the cap at ``/sys/fs/cgroup/memory.max``.
-
-    ``psutil`` still reports host RAM; headroom must follow the 256 MiB cgroup
-    limit instead.
-    """
-    payload = _parse_probe(
-        _run_container(
-            probe_image,
-            [
-                "--memory",
-                "256m",
-                "--memory-swap",
-                "256m",
-                "--cgroupns",
-                "private",
-            ],
-        )
-    )
-    _assert_capped_at(payload, MEMORY_BYTES)
-    cgroup = payload["proc_self_cgroup"]
-    assert cgroup.endswith(":/") or cgroup.endswith("::/"), payload
-    root = payload["root_memory_max"]
-    assert root not in (None, "max"), payload
-    assert int(root.split()[0]) == MEMORY_BYTES, payload
-
-
-def test_docker_host_cgroupns_uses_nested_path(probe_image: str):
-    """With ``--cgroupns=host`` the cap is on a nested path, not the cgroup root.
-
-    This is the layout Kubernetes and many GPU clouds expose. Reading only
-    ``/sys/fs/cgroup/memory.max`` would miss the 256 MiB limit.
-    """
-    result = _run_container(
-        probe_image,
-        [
-            "--memory",
-            "256m",
-            "--memory-swap",
-            "256m",
-            "--cgroupns",
-            "host",
-        ],
-    )
-    combined = f"{result.stdout}\n{result.stderr}".lower()
-    if result.returncode != 0 and "cgroupns" in combined:
-        pytest.skip("docker rejected --cgroupns=host")
-    payload = _parse_probe(result)
-    _assert_capped_at(payload, MEMORY_BYTES)
-    rel = payload["proc_self_cgroup"].split(":")[-1]
-    assert rel not in ("", "/"), payload
-    root = payload["root_memory_max"]
-    assert root in (None, "max") or (
-        root is not None and int(root.split()[0]) > MEMORY_BYTES * 2
-    ), payload
-    self_max = payload["self_memory_max"]
-    assert self_max not in (None, "max"), payload
-    assert int(self_max.split()[0]) == MEMORY_BYTES, payload
-
-
-def test_docker_unlimited_is_not_a_cgroup_cap(probe_image: str):
-    """A container without ``--memory`` must not invent a tight cgroup cap.
-
-    Headroom is ``None`` (psutil stands) or, if the host still wraps Docker,
-    far above the 256 MiB fixture used by the other cases.
-    """
-    payload = _parse_probe(_run_container(probe_image, []))
-    if payload["headroom_bytes"] is None:
-        assert payload["effective_available_bytes"] == payload["psutil_available_bytes"], payload
-        return
-    # Some nested hosts still cap the docker daemon. Accept that only if it is
-    # clearly in the host-RAM ballpark, not a 256MiB test limit.
-    assert payload["headroom_bytes"] > MEMORY_BYTES * 2, payload
 
 
 
@@ -33518,8 +32819,7 @@ FILE: tests/test_inference.py
 ================================================
 """Device-agnostic inference plumbing: placement, AMP, auto-batching, async copies.
 
-CUDA, XPU, and MPS share one inference path (CPU is the only early-return
-exception).
+CUDA, XPU and MPS share one inference path, and CPU runs the same batching loop.
 
 CUDA and XPU expose async copy primitives, while MPS does not.
 
@@ -33529,12 +32829,17 @@ copies with a warning if they don't expose all the required primitives.
 
 import warnings
 from collections import OrderedDict
-from unittest.mock import MagicMock
 
 import pytest
 import torch
 
-from tabicl._model.inference import AsyncCopyManager, DiskTensor, InferenceManager, OffloadMode, devices_match
+from tabicl._model.inference import (
+    AsyncCopyManager,
+    InferenceManager,
+    MemoryEstimator,
+    devices_match,
+)
+from tabicl._model.inference_config import InferenceConfig, MgrConfig
 
 
 @pytest.mark.parametrize(
@@ -33589,28 +32894,24 @@ def test_is_tensor_on_exe_device_accepts_unindexed_and_indexed(device_backend):
     assert moved is on_device
 
 
-@pytest.mark.parametrize("device_backend", ["cuda", "xpu", "mps"])
-def test_get_available_gpu_memory_non_zero_for_available_backends(device_backend):
-    """Check that device memory inspection works and always returns positive values."""
-    backend_api = getattr(torch, device_backend, None)
-    if (
-        backend_api is None
-        or not callable(getattr(backend_api, "is_available", None))
-        or not backend_api.is_available()
-    ):
-        pytest.skip(f"{device_backend} backend is not available on this host")
+def _cpu_manager(**kwargs) -> InferenceManager:
+    """An InferenceManager configured on CPU (no accelerator needed in CI)."""
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    mgr.configure(device="cpu", use_amp=False, use_fa3=False, use_async=False, **kwargs)
+    return mgr
 
-    if device_backend == "mps" and not torch.backends.mps.is_available():
-        pytest.skip("MPS backend is not available on this host")
 
-    mgr = InferenceManager(enc_name="tf_col", out_dim=16)
-    mgr.configure(device=device_backend)
-    available_mb = mgr.get_available_gpu_memory()
+def test_floor_case_warns_when_one_element_exceeds_the_budget():
+    """A sequence that cannot fit even as one element emits a warning."""
+    mgr = _cpu_manager(memory_budget_mb=1024.0)  # budget == 1024 MB
 
-    assert available_mb > 0.0, (
-        f"Expected non-zero available memory for backend '{device_backend}', "
-        f"got {available_mb} MB"
-    )
+    seq_len = 400_000
+    with pytest.warns(RuntimeWarning, match="exceed the target budget"):
+        budget_mb, batch_size = mgr.estimate_safe_batch_size(seq_len=seq_len, include_inputs=True, in_dim=8)
+
+    assert budget_mb == pytest.approx(1024.0)
+    assert batch_size == 1
+    assert MemoryEstimator.estimate_peak_mem(1, seq_len, "tf_col", True, 8) > budget_mb
 
 
 class _FakeNoAsyncBackend:
@@ -33722,7 +33023,7 @@ def test_mps_path_uses_run_forward_and_amp():
     """MPS must not take the old CPU-like early return; AMP should engage."""
     mgr = InferenceManager(enc_name="tf_col", out_dim=4)
     mgr.configure(
-        device="mps", use_amp=True, use_fa3=False, use_async=False, offload="gpu"
+        device="mps", use_amp=True, use_fa3=False, use_async=False, offload=None
     )
 
     called = {"run_forward": 0, "saw_autocast": False}
@@ -33759,12 +33060,10 @@ def test_mps_auto_batch_uses_memory_estimate(monkeypatch):
         use_amp=False,
         use_fa3=False,
         use_async=False,
-        offload="gpu",
-        min_batch_size=1,
+        offload=None,
     )
 
     # Force a tiny safe batch so the manager must split.
-    monkeypatch.setattr(mgr, "get_available_gpu_memory", lambda: 1.0)
     monkeypatch.setattr(
         mgr,
         "estimate_safe_batch_size",
@@ -33787,82 +33086,6 @@ def test_mps_auto_batch_uses_memory_estimate(monkeypatch):
     assert out.shape == (4, 2, 8, 4)
 
 
-def test_mps_memory_estimate_uses_recommended_minus_current(monkeypatch):
-    """The MPS memory inspection API is specific compared to CUDA/XPU.
-
-    In particular, it does not expose mem_get_info, and the available memory is
-    therefore estimated as recommended_max_memory minus
-    current_allocated_memory. On unified memory the estimate is also capped by host
-    RAM times ``unified_memory_safety_factor``.
-    """
-    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
-    mgr.configure(device="mps", unified_memory_safety_factor=0.5)
-
-    fake_api = MagicMock()
-    fake_api.mem_get_info = None
-    fake_api.recommended_max_memory.return_value = 8 * 1024 * 1024 * 1024
-    fake_api.current_allocated_memory.return_value = 2 * 1024 * 1024 * 1024
-    monkeypatch.setattr(mgr, "_get_device_backend_api", lambda: fake_api)
-
-    # Host RAM larger than the recommended-minus-current estimate.
-    monkeypatch.setattr(mgr, "get_available_cpu_memory", lambda: 16 * 1024.0)
-    available_mb = mgr.get_available_gpu_memory()
-    assert available_mb == pytest.approx(6 * 1024.0)
-
-    # Host RAM smaller than the estimate: the unified-memory cap wins.
-    monkeypatch.setattr(mgr, "get_available_cpu_memory", lambda: 2 * 1024.0)
-    available_mb = mgr.get_available_gpu_memory()
-    assert available_mb == pytest.approx(1024.0)
-
-
-@pytest.mark.parametrize(("previous", "expected"), [(1.0, 7 / 16), (0.25, 0.25)])
-def test_allocator_cap_on_integrated_gpu(monkeypatch, previous, expected):
-    """On a GPU that may share host RAM, inference caps the allocator at the usable host RAM.
-
-    With 1 GiB already reserved, 8 GiB of host RAM available and a
-    ``unified_memory_safety_factor`` of 0.75, a 16 GiB device may use (1 + 8 * 0.75) / 16 of
-    its memory, unless a stricter cap was already set. The previous cap is restored
-    afterwards. The backend is faked so this runs without the device.
-    """
-    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
-    mgr.configure(device="cuda", use_amp=False, use_fa3=False, unified_memory_safety_factor=0.75)
-    fake_api = MagicMock()
-    fake_api.get_per_process_memory_fraction.return_value = previous
-    fake_api.memory_reserved.return_value = 1024**3
-    fake_api.get_device_properties.return_value.total_memory = 16 * 1024**3
-    monkeypatch.setattr(mgr, "_get_device_backend_api", lambda: fake_api)
-    monkeypatch.setattr(mgr, "_unified_host", True)
-    monkeypatch.setattr(mgr, "get_available_cpu_memory", lambda: 8 * 1024.0)
-
-    with mgr._cap_allocator_to_host_memory():
-        fake_api.set_per_process_memory_fraction.assert_called_once_with(expected, mgr.exe_device)
-    fake_api.set_per_process_memory_fraction.assert_called_with(previous, mgr.exe_device)
-
-
-def test_allocator_cap_not_set_on_mps(monkeypatch):
-    """MPS has no way to read its allocator cap back, so inference leaves it untouched."""
-    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
-    mgr.configure(device="mps", use_amp=False, use_fa3=False)
-    fake_api = MagicMock()
-    monkeypatch.setattr(mgr, "_get_device_backend_api", lambda: fake_api)
-
-    with mgr._cap_allocator_to_host_memory():
-        pass
-    fake_api.set_per_process_memory_fraction.assert_not_called()
-
-
-def test_allocator_cap_warns_without_torch_support(monkeypatch):
-    """Torch versions without get/set_per_process_memory_fraction (CUDA < 2.6, XPU < 2.10) only warn."""
-    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
-    mgr.configure(device="cuda", use_amp=False, use_fa3=False)
-    monkeypatch.setattr(mgr, "_get_device_backend_api", lambda: MagicMock(spec=[]))
-    monkeypatch.setattr(mgr, "_unified_host", True)
-
-    with pytest.warns(RuntimeWarning, match="cannot limit"):
-        with mgr._cap_allocator_to_host_memory():
-            pass
-
-
 def test_call_before_configure_raises():
     """Running inference on a manager that was never configured raises a clear error."""
     mgr = InferenceManager(enc_name="tf_col", out_dim=4)
@@ -33870,380 +33093,27 @@ def test_call_before_configure_raises():
         mgr(forward_fn=None, inputs=None)
 
 
-def test_call_runs_forward_under_allocator_cap(monkeypatch):
-    """The forward pass runs while the allocator cap is active."""
+
+def test_memory_budget_mb_is_the_batch_budget(monkeypatch):
+    """The batch sizer uses exactly the configured memory_budget_mb."""
     mgr = InferenceManager(enc_name="tf_col", out_dim=4)
-    mgr.configure(device="cpu")
-    cap = MagicMock()
-    monkeypatch.setattr(mgr, "_cap_allocator_to_host_memory", cap)
-
-    def forward_fn(x):
-        cap.return_value.__enter__.assert_called_once()
-        return x
-
-    mgr(forward_fn, OrderedDict(x=torch.zeros(1, 1, 1)))
+    mgr.configure(device="cpu", use_amp=False, use_fa3=False, use_async=False, memory_budget_mb=512.0)
+    mgr.exe_device = torch.device("mps")
+    monkeypatch.setattr(mgr, "_to_exe_device", lambda tensor: tensor)
+    budget_mb, batch_size = mgr.estimate_safe_batch_size(seq_len=10_000, include_inputs=True, in_dim=8)
+    assert budget_mb == pytest.approx(512.0)
 
 
-@pytest.mark.parametrize(
-    ("unified_host", "offload", "disk_free_mb", "expected"),
-    [
-        (False, "auto", 0.0, OffloadMode.CPU),
-        (True, "auto", 0.0, OffloadMode.GPU),
-        (True, "auto", 10_000.0, OffloadMode.DISK),
-        (True, "gpu", 0.0, OffloadMode.GPU),
-        (True, "disk", 0.0, OffloadMode.GPU),
-        (True, "cpu", 0.0, OffloadMode.CPU),
-    ],
-)
-def test_offload_mode_depends_on_device_memory(monkeypatch, tmp_path, unified_host, offload, disk_free_mb, expected):
-    """Only a discrete GPU falls back to CPU memory; elsewhere it may be the same RAM and is only used on request.
-
-    On a device that may share host RAM, a tight device or a full disk falls back to disk when
-    there is room, or to the device.
-
-    Non-regression test for https://github.com/soda-inria/tabicl/pull/193.
-    """
+def test_offload_defaults_to_none_and_deprecates_auto():
+    """Every stage defaults to no offloading; ``auto`` is the deprecated spelling of None."""
+    config = InferenceConfig()
+    for stage_config in (config.COL_CONFIG, config.ROW_CONFIG, config.ICL_CONFIG):
+        assert stage_config.offload is None
     mgr = InferenceManager(enc_name="tf_col", out_dim=4)
-    mgr.configure(device="xpu", offload=offload, disk_offload_dir=str(tmp_path))
-    monkeypatch.setattr(mgr, "_unified_host", unified_host)
-
-    mode, _ = mgr._resolve_offload_mode(
-        output_mb=600.0, gpu_free_mb=500.0, cpu_free_mb=8000.0, disk_free_mb=disk_free_mb
-    )
-    assert mode is expected
-
-
-def test_auto_offload_skips_cpu_on_mps():
-    """MPS shares memory with the host, so a tight device does not offload to CPU memory."""
-    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
-    mgr.configure(device="mps")
-
-    mode, _ = mgr._resolve_offload_mode(output_mb=600.0, gpu_free_mb=500.0, cpu_free_mb=8000.0, disk_free_mb=10_000.0)
-    assert mode is OffloadMode.GPU
-
-
-@pytest.mark.parametrize("device", ["xpu", "mps"])
-def test_cpu_output_not_pinned_on_unified_memory(monkeypatch, device):
-    """A pinned output would take memory the device allocates from, on integrated GPUs and on MPS."""
-    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
-    mgr.configure(device=device)
-    monkeypatch.setattr(mgr, "_unified_host", True)
-
-    out, _ = mgr._allocate_output_buffer(OffloadMode.CPU, (2, 3), torch.float32)
-    assert not out.is_pinned()
-
-
-def test_output_too_large_on_integrated_gpu_suggests_disk_offload(monkeypatch):
-    """Without disk offload, an output that does not fit on an integrated GPU raises with a hint."""
-    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
-    mgr.configure(device="xpu")
-    monkeypatch.setattr(mgr, "_unified_host", True)
-    monkeypatch.setattr(torch, "empty", MagicMock(side_effect=RuntimeError("simulated out of memory")))
-
-    with pytest.raises(RuntimeError, match="Not enough memory for the .* output.*disk_offload_dir"):
-        mgr._allocate_output_buffer(OffloadMode.GPU, (2, 3), torch.float32)
-
-
-def test_output_too_large_on_integrated_gpu_goes_to_disk(monkeypatch, tmp_path):
-    """With disk offload, an output that does not fit on an integrated GPU goes to disk without trying CPU memory."""
-    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
-    mgr.configure(device="xpu", disk_offload_dir=str(tmp_path))
-    monkeypatch.setattr(mgr, "_unified_host", True)
-    empty = MagicMock(side_effect=RuntimeError("simulated out of memory"))
-    monkeypatch.setattr(torch, "empty", empty)
-
-    out, _ = mgr._allocate_output_buffer(OffloadMode.GPU, (2, 3), torch.float32)
-    assert isinstance(out, DiskTensor)
-    empty.assert_called_once()
-
-
-
-================================================
-FILE: tests/test_inference_memory.py
-================================================
-"""Available-CPU-memory detection must respect cgroup limits.
-
-``psutil.virtual_memory().available`` reports the host's free memory and is blind to
-cgroup limits, so inside a memory-limited container it overstates what the process may
-allocate. That figure feeds ``_resolve_offload_mode``, so overestimating it means
-``offload="auto"`` never escalates from CPU to disk -- and the resulting cgroup OOM kill
-arrives as SIGKILL, with no Python traceback and no CUDA error.
-
-The process cgroup (from ``/proc/self/cgroup``) is often nested, not
-``/sys/fs/cgroup/memory.max``. Walk ancestors and take the tightest ``limit - usage``.
-"""
-
-from __future__ import annotations
-
-import pathlib
-
-import psutil
-import pytest
-
-from tabicl._model._cgroup_memory import _cgroup_memory_headroom
-from tabicl._model.inference import InferenceManager
-
-PHYSICAL = 32 * 10**9
-LIMIT = 8_000_000_000
-USAGE = 1_000_000_000
-HEADROOM = LIMIT - USAGE
-
-
-def _write(path: pathlib.Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-
-
-def _headroom(root: pathlib.Path, rel: str, *, v2: bool = True) -> int | None:
-    proc = root / "proc_cgroup"
-    if v2:
-        _write(proc, f"0::{rel}\n")
-        return _cgroup_memory_headroom(
-            proc_cgroup=proc, v2_root=root / "cg", physical_bytes=PHYSICAL
-        )
-    _write(proc, f"4:memory:{rel}\n")
-    return _cgroup_memory_headroom(
-        proc_cgroup=proc, v1_root=root / "memory", physical_bytes=PHYSICAL
-    )
-
-
-def test_headroom_is_none_when_there_is_no_cgroup(tmp_path):
-    proc = tmp_path / "cgroup"
-    _write(proc, "")
-    assert (
-        _cgroup_memory_headroom(
-            proc_cgroup=proc, v2_root=tmp_path / "missing", v1_root=tmp_path / "missing"
-        )
-        is None
-    )
-
-
-def test_headroom_is_limit_minus_usage(tmp_path):
-    # Values below PHYSICAL so the limit is not discarded as "unlimited".
-    cg = tmp_path / "cg"
-    _write(cg / "memory.max", str(LIMIT))
-    _write(cg / "memory.current", str(USAGE))
-    assert _headroom(tmp_path, "/") == HEADROOM
-
-
-def test_cgroup_v2_max_means_unlimited(tmp_path):
-    cg = tmp_path / "cg"
-    _write(cg / "memory.max", "max")
-    _write(cg / "memory.current", str(USAGE))
-    assert _headroom(tmp_path, "/") is None
-
-
-def test_cgroup_v1_unlimited_sentinel_is_not_a_limit(tmp_path):
-    mem = tmp_path / "memory"
-    _write(mem / "memory.limit_in_bytes", "9223372036854771712")
-    _write(mem / "memory.usage_in_bytes", str(USAGE))
-    assert _headroom(tmp_path, "/", v2=False) is None
-
-
-def test_detection_never_raises(monkeypatch):
-    def boom(self, *a, **k):
-        raise PermissionError("denied")
-
-    monkeypatch.setattr(pathlib.Path, "read_text", boom)
-    assert _cgroup_memory_headroom() is None
-
-
-def test_available_memory_is_the_minimum_of_psutil_and_cgroup(monkeypatch):
-    from tabicl._model import inference
-
-    mgr = InferenceManager.__new__(InferenceManager)
-    monkeypatch.setattr(inference, "_cgroup_memory_headroom", lambda: 1024 ** 3)
-    assert InferenceManager.get_available_cpu_memory(mgr) == pytest.approx(1024.0)
-    monkeypatch.setattr(inference, "_cgroup_memory_headroom", lambda: None)
-    assert InferenceManager.get_available_cpu_memory(mgr) == pytest.approx(
-        psutil.virtual_memory().available / 1024 ** 2, rel=0.2
-    )
-
-
-def test_nested_cgroup_path_is_used(tmp_path):
-    """The limit lives on the process cgroup, not ``/sys/fs/cgroup/memory.max``.
-
-    ``docker run --cgroupns=host`` (and Kubernetes) nest the container under
-    ``docker/<id>`` while the cgroup root stays ``max``. Reading only the root
-    file would report unlimited host RAM.
-    """
-    cg = tmp_path / "cg"
-    nested = cg / "docker" / "abc123"
-    _write(cg / "memory.max", "max")
-    _write(cg / "memory.current", "0")
-    _write(nested / "memory.max", str(LIMIT))
-    _write(nested / "memory.current", str(USAGE))
-    assert _headroom(tmp_path, "/docker/abc123") == HEADROOM
-
-
-def test_leaf_unlimited_parent_limit_wins(tmp_path):
-    """A child cgroup with ``memory.max = max`` still inherits a parent's cap.
-
-    systemd scopes and in-container helpers often have no limit of their own;
-    the pod or slice above them does.
-    """
-    cg = tmp_path / "cg"
-    leaf = cg / "pod" / "ctr"
-    _write(cg / "memory.max", str(LIMIT))
-    _write(cg / "memory.current", str(USAGE))
-    _write(leaf / "memory.max", "max")
-    _write(leaf / "memory.current", "100")
-    assert _headroom(tmp_path, "/pod/ctr") == HEADROOM
-
-
-def test_tightest_ancestor_headroom_wins(tmp_path):
-    """When several ancestors publish a limit, remaining budget is the minimum.
-
-    A container may look like it has 7 GB free while the pod, shared with
-    sidecars, only has 500 MB left. Using the leaf alone would overstate
-    headroom and skip disk offload.
-    """
-    cg = tmp_path / "cg"
-    leaf = cg / "pod" / "ctr"
-    parent_limit, parent_usage = 4_000_000_000, 3_500_000_000
-    _write(cg / "memory.max", "max")
-    _write(cg / "memory.current", "0")
-    _write(cg / "pod" / "memory.max", str(parent_limit))
-    _write(cg / "pod" / "memory.current", str(parent_usage))
-    _write(leaf / "memory.max", str(LIMIT))
-    _write(leaf / "memory.current", str(USAGE))
-    assert _headroom(tmp_path, "/pod/ctr") == parent_limit - parent_usage
-
-
-def test_missing_leaf_files_walk_to_parent(tmp_path):
-    """If the leaf has no memory files (controller not delegated), use the parent."""
-    cg = tmp_path / "cg"
-    (cg / "docker" / "abc").mkdir(parents=True)
-    _write(cg / "docker" / "memory.max", str(LIMIT))
-    _write(cg / "docker" / "memory.current", str(USAGE))
-    assert _headroom(tmp_path, "/docker/abc") == HEADROOM
-
-
-def test_v1_nested_memory_controller(tmp_path):
-    """cgroup v1 uses ``memory:/rel`` in ``/proc/self/cgroup`` and files under
-    ``/sys/fs/cgroup/memory/<rel>``, not the v2 root.
-    """
-    mem = tmp_path / "memory"
-    nested = mem / "docker" / "abc123"
-    _write(mem / "memory.limit_in_bytes", "9223372036854771712")
-    _write(mem / "memory.usage_in_bytes", "0")
-    _write(nested / "memory.limit_in_bytes", str(LIMIT))
-    _write(nested / "memory.usage_in_bytes", str(USAGE))
-    assert _headroom(tmp_path, "/docker/abc123", v2=False) == HEADROOM
-
-
-def test_dotdot_in_cgroup_path_is_ignored(tmp_path):
-    """A ``..`` segment in the cgroup path must not escape the controller root."""
-    cg = tmp_path / "cg"
-    _write(cg / "memory.max", "max")
-    _write(cg / "memory.current", "0")
-    _write(tmp_path / "outside" / "memory.max", str(LIMIT))
-    _write(tmp_path / "outside" / "memory.current", str(USAGE))
-    assert _headroom(tmp_path, "/../../outside") is None
-
-
-def test_hybrid_v2_line_without_memory_controller_uses_v1(tmp_path):
-    """A ``0::`` line does not mean the memory controller lives on v2.
-
-    Hybrid hosts list both a v2 hierarchy and a v1 ``memory:`` controller. If
-    v2 has no ``memory.max`` (controller still on v1), headroom must come from
-    the v1 files rather than falling back to host-wide psutil.
-    """
-    v2 = tmp_path / "unified"
-    v1 = tmp_path / "memory"
-    (v2 / "user.slice").mkdir(parents=True)
-    nested = v1 / "docker" / "abc"
-    _write(nested / "memory.limit_in_bytes", str(LIMIT))
-    _write(nested / "memory.usage_in_bytes", str(USAGE))
-    proc = tmp_path / "proc_cgroup"
-    _write(proc, "0::/user.slice\n4:memory:/docker/abc\n")
-    assert (
-        _cgroup_memory_headroom(
-            proc_cgroup=proc, v2_root=v2, v1_root=v1, physical_bytes=PHYSICAL
-        )
-        == HEADROOM
-    )
-
-
-def test_missing_usage_does_not_assume_empty_cgroup(tmp_path):
-    """A readable limit with unreadable usage must not look like a free cgroup."""
-    cg = tmp_path / "cg"
-    _write(cg / "memory.max", str(LIMIT))
-    assert _headroom(tmp_path, "/") == 0
-
-
-def test_v2_mount_is_read_from_mountinfo(tmp_path):
-    """cgroup v2 is not always at ``/sys/fs/cgroup`` (systemd hybrid uses unified/)."""
-    unified = tmp_path / "sys" / "fs" / "cgroup" / "unified"
-    _write(unified / "memory.max", str(LIMIT))
-    _write(unified / "memory.current", str(USAGE))
-    proc = tmp_path / "cgroup"
-    _write(proc, "0::/\n")
-    mountinfo = tmp_path / "mountinfo"
-    _write(mountinfo, f"36 35 0:0 / {unified} rw - cgroup2 cgroup2 rw,nsdelegate\n")
-    assert (
-        _cgroup_memory_headroom(
-            proc_cgroup=proc, proc_mountinfo=mountinfo, physical_bytes=PHYSICAL
-        )
-        == HEADROOM
-    )
-
-
-def test_v1_memory_mount_is_read_from_mountinfo(tmp_path):
-    """v1 memory may be co-mounted with cpu, not at ``/sys/fs/cgroup/memory``."""
-    comount = tmp_path / "sys" / "fs" / "cgroup" / "cpu,memory"
-    nested = comount / "docker" / "abc"
-    _write(nested / "memory.limit_in_bytes", str(LIMIT))
-    _write(nested / "memory.usage_in_bytes", str(USAGE))
-    proc = tmp_path / "cgroup"
-    _write(proc, "4:cpu,memory:/docker/abc\n")
-    mountinfo = tmp_path / "mountinfo"
-    _write(mountinfo, f"32 26 0:0 / {comount} rw - cgroup cgroup rw,cpu,memory\n")
-    assert (
-        _cgroup_memory_headroom(
-            proc_cgroup=proc, proc_mountinfo=mountinfo, physical_bytes=PHYSICAL
-        )
-        == HEADROOM
-    )
-
-
-def test_mountinfo_bind_mount_strips_hierarchy_root(tmp_path):
-    """A subtree bind-mount's field 4 is not ``/``; strip that prefix from the path."""
-    mount = tmp_path / "sys" / "fs" / "cgroup" / "system.slice"
-    nested = mount / "docker-abc.scope"
-    _write(nested / "memory.max", str(LIMIT))
-    _write(nested / "memory.current", str(USAGE))
-    proc = tmp_path / "cgroup"
-    _write(proc, "0::/system.slice/docker-abc.scope\n")
-    mountinfo = tmp_path / "mountinfo"
-    _write(
-        mountinfo,
-        f"36 35 0:0 /system.slice {mount} rw - cgroup2 cgroup2 rw,nsdelegate\n",
-    )
-    assert (
-        _cgroup_memory_headroom(
-            proc_cgroup=proc, proc_mountinfo=mountinfo, physical_bytes=PHYSICAL
-        )
-        == HEADROOM
-    )
-
-
-def test_mountinfo_octal_escapes_in_mountpoint(tmp_path):
-    """Kernel mountinfo encodes spaces as ``\\040``; decode before joining."""
-    mount = tmp_path / "cgroup dir"
-    _write(mount / "memory.max", str(LIMIT))
-    _write(mount / "memory.current", str(USAGE))
-    proc = tmp_path / "cgroup"
-    _write(proc, "0::/\n")
-    escaped = str(mount).replace(" ", "\\040")
-    mountinfo = tmp_path / "mountinfo"
-    _write(mountinfo, f"36 35 0:0 / {escaped} rw - cgroup2 cgroup2 rw\n")
-    assert (
-        _cgroup_memory_headroom(
-            proc_cgroup=proc, proc_mountinfo=mountinfo, physical_bytes=PHYSICAL
-        )
-        == HEADROOM
-    )
+    mgr.configure(device="cpu", use_amp=False, use_fa3=False, use_async=False)
+    assert mgr.offload_mode is None
+    with pytest.warns(DeprecationWarning, match="offload='auto' is deprecated"):
+        assert MgrConfig(device="cuda", offload="auto").offload is None
 
 
 
@@ -34753,61 +33623,270 @@ def test_tabicl_fits_all_constant_features():
 
 
 ================================================
-FILE: tests/test_oom_retry.py
+FILE: tests/test_offload_request.py
 ================================================
+"""The offload argument selects the storage tier for outputs."""
+
+from __future__ import annotations
+
+import gc
 from collections import OrderedDict
 
+import numpy as np
 import pytest
 import torch
 
-from tabicl._model.inference import InferenceManager
-from tabicl._model.kv_cache import KVCache
-from tabicl._model.tabicl import TabICL
-from tests.torch_devices_helpers import skip_if_device_unusable
+from tabicl._model import inference
+from tabicl._model.inference import InferenceManager, OffloadMode
+from tabicl._model.inference_config import MgrConfig
+
+ERROR_RE = (
+    r"offload must be one of None, 'cpu' or 'disk' "
+    r"\(default None: no offloading\); got .*"
+)
+
+OFFLOAD_AUTO_RE = r"offload='auto' is deprecated and behaves exactly as None"
+
+OFFLOAD_TRUE_RE = r"offload=True is deprecated and behaves exactly as 'cpu'"
+
+OFFLOAD_CPU_DEVICE_RE = r"offload=.* has no effect on a CPU execution device"
 
 
-def test_icl_predictions_leave_their_input_unchanged():
-    """ICL must not add the labels into row representations in-place.
+def _manager(device: str = "cpu", **kwargs) -> InferenceManager:
+    """A manager bound to ``device``; the offload tier is the other variable under test.
 
-    When a forward pass raises ``torch.OutOfMemoryError``, ``InferenceManager`` halves
-    the batch size and runs the forward function again on the same inputs, so the
-    forward function must leave its inputs unchanged.
+    A CPU manager is enough for anything that does not run inference. A
+    ``cuda`` manager resolves the tier names without allocating, since the
+    tiers describe an accelerator's outputs.
 
-    Non-regression test for https://github.com/soda-inria/tabicl/pull/185.
+    Pinned memory is off by default because a pinned allocation needs a CUDA
+    driver; the pinned-vs-regular choice has its own test.
     """
-    icl = TabICL().eval().icl_predictor
-    torch.manual_seed(0)
-    R = torch.randn(2, 20, icl.decoder[0].in_features)
-    y_train = torch.randint(0, 2, (2, 15))
-    R_before = R.clone()
-
-    with torch.no_grad():
-        icl._icl_predictions(R, y_train)
-        icl._icl_predictions_with_cache(R, KVCache(), y_train=y_train, store_cache=True)
-    assert torch.equal(R, R_before)
+    kwargs.setdefault("max_pinned_memory_mb", 0.0)
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    mgr.configure(device=device, use_amp=False, use_fa3=False, use_async=False, **kwargs)
+    return mgr
 
 
-@pytest.mark.parametrize("device", ["cuda", "xpu", "mps"])
-def test_oom_in_single_batch_retries_with_smaller_batches(device):
-    """An OOM when all inputs fit in one batch is retried with half the batch size.
+def _inputs(batch: int = 2, seq: int = 5, dim: int = 3) -> OrderedDict:
+    return OrderedDict([("features", torch.randn(batch, seq, dim))])
 
-    Non-regression test for https://github.com/soda-inria/tabicl/pull/179.
+
+def _forward(features):
+    return torch.ones(*features.shape[:-1], 4, dtype=features.dtype)
+
+
+def _force_multiple_batches(monkeypatch, mgr: InferenceManager) -> None:
+    monkeypatch.setattr(mgr, "estimate_safe_batch_size", lambda *args, **kwargs: (1024.0, 1))
+
+
+# ---------------------------------------------------------------------------
+# Accepted values
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (None, None),
+        ("cpu", OffloadMode.CPU),
+        ("disk", OffloadMode.DISK),
+    ],
+)
+def test_configure_accepts_none_and_the_canonical_tier_names(value, expected, tmp_path):
+    """Each canonical tier name selects its mode."""
+    mgr = _manager(device="cuda", offload=value, disk_offload_dir=str(tmp_path))
+    assert mgr.offload_mode is expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["true", "false", "", "   ", "pcie", 1, 1.5, "gpu", "auto", "CPU", " disk ", True, False],
+)
+def test_configure_rejects_every_other_value_with_the_accepted_set(value):
+    """The manager takes the resolved value; ``MgrConfig`` interprets a request."""
+    with pytest.raises(ValueError, match=ERROR_RE):
+        _manager(offload=value)
+
+
+@pytest.mark.parametrize("mode", [OffloadMode.CPU, OffloadMode.DISK])
+def test_offload_rejects_the_internal_enum(mode, tmp_path):
+    """The accepted values are the ones a user can write; the enum stays internal."""
+    with pytest.raises(ValueError, match=ERROR_RE):
+        _manager(device="cuda", offload=mode, disk_offload_dir=str(tmp_path))
+
+
+@pytest.mark.parametrize("value", [1, "pcie"])
+def test_config_layer_rejects_the_same_values(value):
+    with pytest.raises(ValueError, match=ERROR_RE):
+        MgrConfig(offload=value)
+
+
+# ---------------------------------------------------------------------------
+# The deprecated "auto" alias resolves to None
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", ["auto", "AUTO", " Auto "])
+def test_auto_alias_is_accepted_and_warns(value):
+    """``offload="auto"`` is the deprecated spelling of ``None``."""
+    with pytest.warns(DeprecationWarning, match=OFFLOAD_AUTO_RE):
+        assert MgrConfig(device="cuda", offload=value).offload is None
+
+
+def test_config_layer_accepts_the_accelerator_tier_names():
+    assert MgrConfig(offload=None).offload is None
+    for name in ("cpu", "disk"):
+        assert MgrConfig(device="cuda", offload=name).offload == name
+
+
+def test_config_layer_stores_the_canonical_tier_name():
+    """A tier name given in another case or with spaces is stored in its standard spelling."""
+    assert MgrConfig(device="cuda", offload=" DISK ").offload == "disk"
+    assert MgrConfig(device="cuda", offload="CPU").offload == "cpu"
+
+
+def test_true_alias_selects_the_cpu_tier():
+    """``offload=True`` is the deprecated spelling of the ``"cpu"`` tier."""
+    with pytest.warns(DeprecationWarning, match=OFFLOAD_TRUE_RE):
+        assert MgrConfig(device="cuda", offload=True).offload == "cpu"
+
+
+# ---------------------------------------------------------------------------
+# The CPU execution device: the config layer resolves deprecated values to None
+# ---------------------------------------------------------------------------
+
+CPU_ALIAS_VALUES = ["cpu", "gpu", "auto", True, False, "CPU", " cpu ", "AUTO"]
+
+
+def test_configure_maps_the_canonical_names_on_a_cpu_device():
+    """The CPU execution device rule sits in the config layer, so a name maps on either device."""
+    mgr = _manager(device="cpu", offload="cpu")
+    assert mgr.offload_mode is OffloadMode.CPU
+
+
+@pytest.mark.parametrize("value", CPU_ALIAS_VALUES)
+def test_the_config_layer_aliases_the_same_values_to_none_on_a_cpu_device(value):
+    """One notice per construction, whatever order the keys arrive in."""
+    with pytest.warns(DeprecationWarning, match=OFFLOAD_CPU_DEVICE_RE) as records:
+        config = MgrConfig(offload=value, device="cpu")
+    assert len(records) == 1
+    assert config.offload is None
+
+
+@pytest.mark.parametrize("value", [None, "disk"])
+def test_none_and_disk_stay_silent_on_a_cpu_device(value, tmp_path, recwarn):
+    """The tiers a CPU execution device does keep are silent."""
+    _manager(offload=value, disk_offload_dir=str(tmp_path))
+    assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
+
+
+def test_config_layer_resolves_the_tiers_against_its_stored_device():
+    """The device key decides, whatever order the keys arrive in."""
+    with pytest.warns(DeprecationWarning, match=OFFLOAD_CPU_DEVICE_RE):
+        assert MgrConfig(device="cpu", offload="cpu").offload is None
+    assert MgrConfig(offload="cpu", device="cuda").offload == "cpu"
+
+
+@pytest.mark.parametrize("max_pinned, expected_pinned", [(32768.0, True), (0.0, False)])
+def test_cpu_tier_picks_pinned_memory_by_output_size(monkeypatch, max_pinned, expected_pinned):
+    """Pinned memory is the CPU tier's own choice; only its threshold decides it.
+
+    The tier offloads an accelerator's outputs, so a CPU-bound manager cannot
+    request it and the resolved mode is set directly.
     """
-    skip_if_device_unusable(device)
-    mgr = InferenceManager(enc_name="tf_icl", out_dim=3)
-    mgr.configure(device=device)
-    batch_sizes = []
+    mgr = _manager(max_pinned_memory_mb=max_pinned)
+    mgr.offload_mode = OffloadMode.CPU
+    _force_multiple_batches(monkeypatch, mgr)
+    real_empty = torch.empty
+    seen = {}
 
-    def forward(x):
-        batch_sizes.append(x.shape[0])
-        if len(batch_sizes) == 1:
-            raise torch.OutOfMemoryError("simulated")
-        return x * 2
+    def _spy(*args, **kwargs):
+        seen["pin_memory"] = kwargs.get("pin_memory")
+        kwargs["pin_memory"] = False
+        return real_empty(*args, **kwargs)
 
-    x = torch.randn(4, 8, 3, device=device)
-    out = mgr(forward, OrderedDict(x=x))
-    assert batch_sizes == [4, 2, 2]
-    assert torch.equal(out, x * 2)
+    monkeypatch.setattr(inference.torch, "empty", _spy)
+    out = mgr(_forward, _inputs())
+
+    assert seen["pin_memory"] is expected_pinned
+    assert out.shape == (2, 5, 4)
+
+
+def test_disk_request_requires_a_directory():
+    """The missing directory is reported when the manager is configured."""
+    mgr = InferenceManager(enc_name="tf_col", out_dim=4)
+    with pytest.raises(ValueError, match=r"offload='disk' requires disk_offload_dir to be set"):
+        mgr.configure(device="cpu", offload="disk")
+
+
+# ---------------------------------------------------------------------------
+# Disk tier on a CPU execution device
+# ---------------------------------------------------------------------------
+
+
+def test_disk_on_cpu_writes_a_file_and_returns_its_mapping(monkeypatch, tmp_path):
+    mgr = _manager(offload="disk", disk_offload_dir=str(tmp_path), disk_dtype=torch.float16)
+    _force_multiple_batches(monkeypatch, mgr)
+    seen = {}
+
+    def forward(features):
+        seen["files"] = [p.name for p in tmp_path.glob("*.mmap")]
+        return torch.ones(*features.shape[:-1], 4, dtype=features.dtype)
+
+    out = mgr(forward, _inputs())
+
+    assert seen["files"], "the disk tier writes a memory-mapped file in disk_offload_dir"
+    assert out.device.type == "cpu"
+    assert out.dtype == torch.float16
+    assert torch.equal(out.float(), torch.ones(2, 5, 4))
+
+    del out
+    gc.collect()
+    assert not list(tmp_path.glob("*.mmap")), "cleanup=True removes the file when the mapping dies"
+
+
+def test_disk_on_cpu_defaults_to_the_input_dtype(monkeypatch, tmp_path):
+    """A single-batch CPU run with offload='disk' returns the file mapping."""
+    mgr = _manager(offload="disk", disk_offload_dir=str(tmp_path))
+
+    out = mgr(_forward, _inputs(batch=1))
+
+    assert out.dtype == torch.float32
+    assert out.device.type == "cpu"
+    assert torch.equal(out, torch.ones(1, 5, 4))
+
+
+def test_disk_cleanup_false_keeps_the_file_and_the_tensor_is_file_backed(monkeypatch, tmp_path):
+    """cleanup=False leaves the file to the caller, and the output lives in it.
+
+    The file is read once the returned tensor is released, and the bytes read
+    are the ones the tensor wrote, which shows the output was backed by that
+    file. Removing the file is the caller's job: the tmp_path fixture owns the
+    directory and deletes it after the mapping is gone, which is the earliest
+    point a mapped file can be deleted on Windows.
+    """
+    mgr = _manager(offload="disk", disk_offload_dir=str(tmp_path), disk_cleanup=False)
+    _force_multiple_batches(monkeypatch, mgr)
+
+    out = mgr(_forward, _inputs())
+
+    files = list(tmp_path.glob("*.mmap"))
+    assert len(files) == 1
+
+    # The file stays for as long as the returned tensor maps it.
+    assert files[0].exists()
+
+    # Writes to the returned tensor reach the file through the mapping.
+    out[0, 0, 0] = 7.0
+
+    # Releasing the tensor ends the mapping and leaves the file behind, its
+    # first element holding that write.
+    del out
+    gc.collect()
+    assert files[0].exists()
+    raw = np.fromfile(files[0], dtype=np.float32)
+    assert raw[0] == pytest.approx(7.0)
 
 
 
@@ -35196,6 +34275,17 @@ def test_serialization(device):
     assert hasattr(clf, "model_kv_cache_")
 
 
+def test_offload_mode_defaults_to_none_and_deprecates_auto():
+    """The estimators request no offloading by default; ``auto`` warns and means None."""
+    from tabicl._model.inference_config import MgrConfig
+
+    assert TabICLClassifier().offload_mode is None
+    assert TabICLRegressor().offload_mode is None
+    with pytest.warns(DeprecationWarning, match="offload='auto' is deprecated"):
+        config = MgrConfig(device="cuda", offload="auto")
+    assert config.offload is None
+
+
 def test_all_nan_column():
     """An all-NaN feature column must not break fit or predict_proba (gh-147)."""
     X, y = make_classification(n_samples=50, n_features=5, random_state=42)
@@ -35305,54 +34395,6 @@ def test_string_numpy_object_array_raises(Estimator):
 
     with pytest.raises(ValueError, match="castable to a numeric dtype"):
         est.fit(X, y)
-
-
-================================================
-FILE: tests/test_torch_devices.py
-================================================
-"""Tests for shared torch device helpers."""
-
-from types import SimpleNamespace
-
-import pytest
-import torch
-
-from tabicl._torch_devices import device_uses_unified_host_memory
-from tests.torch_devices_helpers import skip_if_device_unusable
-
-
-@pytest.mark.parametrize(("device", "expected"), [("cpu", False), ("mps", True)])
-def test_shared_memory_by_device_type(device, expected):
-    """CPU never counts as sharing; MPS always does, decided from the type alone so it works without Metal."""
-    assert device_uses_unified_host_memory(device) is expected
-
-
-def test_missing_flag_counts_as_shared(monkeypatch):
-    """Device properties without an integrated-GPU flag (XPU before torch 2.13) count as shared, with a warning."""
-    monkeypatch.setattr(torch, "xpu", SimpleNamespace(get_device_properties=lambda _: SimpleNamespace()), raising=False)
-    with pytest.warns(RuntimeWarning, match="shares memory with the host"):
-        assert device_uses_unified_host_memory("xpu") is True
-
-
-@pytest.mark.parametrize(("device_backend", "flag"), [("cuda", "is_integrated"), ("xpu", "is_integrated_gpu")])
-def test_shared_memory_matches_device_properties(device_backend, flag):
-    """On a real XPU/CUDA device the classification follows the backend's integrated-GPU flag."""
-    skip_if_device_unusable(device_backend)
-    props = getattr(torch, device_backend).get_device_properties(0)
-    if not hasattr(props, flag):
-        pytest.skip(f"{device_backend} device properties do not expose {flag}")
-    assert device_uses_unified_host_memory(device_backend) is bool(getattr(props, flag))
-
-
-def test_shared_memory_for_other_backends(monkeypatch):
-    """Any backend whose device properties flag a discrete GPU has its own memory; others count as shared."""
-    props = SimpleNamespace(is_integrated=False)
-    monkeypatch.setattr(torch, "hpu", SimpleNamespace(get_device_properties=lambda _: props), raising=False)
-    assert device_uses_unified_host_memory("hpu") is False
-
-    monkeypatch.setattr(torch, "hpu", SimpleNamespace(), raising=False)
-    assert device_uses_unified_host_memory("hpu") is True
-
 
 
 ================================================

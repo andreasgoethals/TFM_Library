@@ -13,7 +13,10 @@ Directory structure:
     ├── uv.lock
     ├── changelog/
     │   ├── README.md
-    │   └── 480.added.md
+    │   ├── 480.added.md
+    │   ├── 500.fixed.md
+    │   ├── 501.fixed.md
+    │   └── 502.fixed.md
     ├── examples/
     │   └── sagemaker/
     │       └── tabpfn-3-sample.ipynb
@@ -71,6 +74,7 @@ Directory structure:
     │       ├── conftest.py
     │       ├── test_client.py
     │       ├── test_config_auth.py
+    │       ├── test_config_values.py
     │       ├── test_constants.py
     │       ├── test_cross_val_predict.py
     │       ├── test_download_uri.py
@@ -4692,6 +4696,27 @@ New `SKILL.md` at the repository root: a short usage guide for coding agents tha
 
 
 ================================================
+FILE: changelog/500.fixed.md
+================================================
+`estimate_cost()` raises `ValueError` before any request when `thinking_effort` is given for an operation other than `thinking_fit`. The server rejected this combination.
+
+
+
+================================================
+FILE: changelog/501.fixed.md
+================================================
+`TabPFNClassifier` and `TabPFNRegressor` raise `ValueError` before any upload when `random_state` is negative, `softmax_temperature` is not positive and finite, or `categorical_features_indices` holds a negative position. The server refuses these values.
+
+
+
+================================================
+FILE: changelog/502.fixed.md
+================================================
+Terminal sign-up through `interactive_login()` shows "Too Many Requests" when the server rate-limits it, instead of failing with a `JSONDecodeError` traceback.
+
+
+
+================================================
 FILE: examples/sagemaker/tabpfn-3-sample.ipynb
 ================================================
 # Jupyter notebook converted to Python script.
@@ -5074,7 +5099,7 @@ class ClassifierTabPFNConfig(BaseModel):
     )
     softmax_temperature: float | None = Field(
         default=None,
-        description="A lower value makes the predicted probabilities more confident. The value 1.0 has no effect. If unset, the model uses its default value.",
+        description="A positive, finite value. A lower value makes the predicted probabilities more confident. The value 1.0 has no effect. If unset, the model uses its default value.",
     )
     average_before_softmax: bool | Literal["auto"] | None = Field(
         default=None,
@@ -5082,7 +5107,7 @@ class ClassifierTabPFNConfig(BaseModel):
     )
     random_state: int | None = Field(
         default=None,
-        description="Random seed. The same seed gives the same results. If unset, TabPFN uses its default seed.",
+        description="Random seed, a non-negative integer. The same seed gives the same results. If unset, TabPFN uses its default seed.",
     )
     inference_config: dict[str, Any] | None = Field(
         default=None,
@@ -5371,7 +5396,7 @@ class RegressorTabPFNConfig(BaseModel):
     )
     softmax_temperature: float | None = Field(
         default=None,
-        description="A lower value makes the predicted probabilities more confident. The value 1.0 has no effect. If unset, the model uses its default value.",
+        description="A positive, finite value. A lower value makes the predicted probabilities more confident. The value 1.0 has no effect. If unset, the model uses its default value.",
     )
     average_before_softmax: bool | Literal["auto"] | None = Field(
         default=None,
@@ -5379,7 +5404,7 @@ class RegressorTabPFNConfig(BaseModel):
     )
     random_state: int | None = Field(
         default=None,
-        description="Random seed. The same seed gives the same results. If unset, TabPFN uses its default seed.",
+        description="Random seed, a non-negative integer. The same seed gives the same results. If unset, TabPFN uses its default seed.",
     )
     inference_config: dict[str, Any] | None = Field(
         default=None,
@@ -8898,7 +8923,7 @@ class ServiceClient(Singleton):
             message = ""
         else:
             is_valid = False
-            message = response.json().get("message", "")
+            _, message = cls._read_json_body(response)
 
         return is_valid, message
 
@@ -8941,7 +8966,7 @@ class ServiceClient(Singleton):
             message = response.json().get("message", "")
         else:
             is_created = False
-            message = response.json().get("message", "")
+            _, message = cls._read_json_body(response)
 
         access_token = response.json()["token"] if is_created else None
         return is_created, message, access_token
@@ -8964,7 +8989,7 @@ class ServiceClient(Singleton):
             message = response.json().get("message", "")
         else:
             is_verified = False
-            message = response.json().get("message", "")
+            _, message = cls._read_json_body(response)
 
         return is_verified, message
 
@@ -8994,7 +9019,7 @@ class ServiceClient(Singleton):
             message = response.json().get("message", "")
         else:
             sent = False
-            message = response.json().get("message", "")
+            _, message = cls._read_json_body(response)
         return sent, message
 
     @classmethod
@@ -9397,7 +9422,8 @@ def estimate_cost(
         model_version: Model version to price. Resolved by the server if None.
         operation: Operation to price.
         n_estimators: Number of estimators. Resolved by the server if None.
-        thinking_effort: Effort level for thinking operations.
+        thinking_effort: Effort level of a ``thinking_fit``. Only valid with
+            that operation.
 
     Returns:
         The server's cost estimate.
@@ -9405,9 +9431,12 @@ def estimate_cost(
     Raises:
         ValueError: If an input is not two-dimensional or has invalid row or
             feature counts, if X_train and X_test differ in feature count, if
-            X_test is given for ``thinking_fit``, or if ``n_estimators`` is not a
-            positive integer.
+            X_test is given for ``thinking_fit``, if ``thinking_effort`` is given
+            for another operation, or if ``n_estimators`` is not a positive
+            integer.
     """
+    if thinking_effort is not None and operation != "thinking_fit":
+        raise ValueError("thinking_effort applies only to operation='thinking_fit'")
     train_rows, raw_columns = _shape(X_train, "X_train")
     test_rows = 0
     if X_test is not None:
@@ -10673,7 +10702,7 @@ class TabPFNClassifier(
                 the server default is used.
 
             random_state:
-                Controls the randomness of the model. Pass an int for reproducible
+                Controls the randomness of the model. Pass a non-negative int for reproducible
                 results; pass `None` to use a fresh random seed each run.
 
             inference_config:
@@ -11475,6 +11504,11 @@ class TabPFNClassifier(
             raise ValueError(
                 "The `zero_inflated` preset is for regression only. Use TabPFNRegressor."
             )
+        _validate_config_values(
+            random_state=self.random_state,
+            softmax_temperature=self.softmax_temperature,
+            categorical_features_indices=self.categorical_features_indices,
+        )
         if _resolve_thinking_mode(self.thinking_mode, self.thinking_effort):
             # Thinking mode sends the group columns in its own config.
             cfg.pop("group_col", None)
@@ -11642,7 +11676,7 @@ class TabPFNRegressor(
                 the server default is used.
 
             random_state:
-                Controls the randomness of the model. Pass an int for reproducible
+                Controls the randomness of the model. Pass a non-negative int for reproducible
                 results; pass `None` to use a fresh random seed each run.
 
             inference_config:
@@ -12449,6 +12483,11 @@ class TabPFNRegressor(
             # Nones are treated as unset
             if k in RegressorTabPFNConfig.model_fields and v is not None
         }
+        _validate_config_values(
+            random_state=self.random_state,
+            softmax_temperature=self.softmax_temperature,
+            categorical_features_indices=self.categorical_features_indices,
+        )
         if _resolve_thinking_mode(self.thinking_mode, self.thinking_effort):
             # Thinking mode sends the group columns in its own config.
             cfg.pop("group_col", None)
@@ -12948,6 +12987,38 @@ def _validate_choice(name: str, value: str, allowed: Any) -> None:
     if value not in choices:
         raise ValueError(
             f"{name} must be one of {', '.join(map(repr, choices))}, not {value!r}."
+        )
+
+
+def _validate_config_values(
+    *,
+    random_state: int | None,
+    softmax_temperature: float | None,
+    categorical_features_indices: list[int] | None,
+) -> None:
+    """Reject values the server refuses, before the upload.
+
+    Raises:
+        ValueError: If `random_state` is negative, `softmax_temperature` is not
+            positive and finite, or an entry of `categorical_features_indices`
+            is negative.
+    """
+    if random_state is not None and random_state < 0:
+        raise ValueError(
+            f"random_state must be a non-negative integer or None, not {random_state}."
+        )
+    if softmax_temperature is not None and not (
+        np.isfinite(softmax_temperature) and softmax_temperature > 0
+    ):
+        raise ValueError(
+            "softmax_temperature must be a positive, finite number or None, "
+            f"not {softmax_temperature}."
+        )
+    negative = [i for i in categorical_features_indices or () if i < 0]
+    if negative:
+        raise ValueError(
+            "categorical_features_indices must hold non-negative column positions, "
+            f"got {negative}."
         )
 
 
@@ -20867,6 +20938,40 @@ class TestServiceClient(unittest.TestCase):
         )
 
     @with_mock_server()
+    def test_signup_calls_report_an_html_rate_limit(self, mock_server):
+        # A load balancer rate limit answers with an HTML page, not JSON.
+        html = "<!doctype html><title>429 Too Many Requests</title>"
+        for route, path in (
+            (mock_server.router.post, mock_server.endpoints.validate_email.path),
+            (mock_server.router.post, mock_server.endpoints.register.path),
+            (mock_server.router.get, mock_server.endpoints.verify_email.path),
+            (
+                mock_server.router.post,
+                mock_server.endpoints.send_verification_email.path,
+            ),
+        ):
+            route(path).respond(429, text=html)
+
+        self.assertEqual(
+            ServiceClient.validate_email("dummy_email"),
+            (False, "Too Many Requests"),
+        )
+        self.assertEqual(
+            ServiceClient.register(
+                "dummy_email", "dummy_password", "dummy_password", "dummy_link", {}
+            ),
+            (False, "Too Many Requests", None),
+        )
+        self.assertEqual(
+            ServiceClient.verify_email("dummy_code", "dummy_token"),
+            (False, "Too Many Requests"),
+        )
+        self.assertEqual(
+            ServiceClient.send_verification_email("dummy_token"),
+            (False, "Too Many Requests"),
+        )
+
+    @with_mock_server()
     def test_invalid_auth_token(self, mock_server):
         mock_server.router.get(mock_server.endpoints.protected_root.path).respond(401)
         self.assertFalse(ServiceClient.is_auth_token_outdated("fake_token"))
@@ -21971,6 +22076,80 @@ class TestTokenOnlyAuth(unittest.TestCase):
         with patch.object(UserAuthenticationClient, "resolve_token") as mock_resolve:
             init(use_server=True)
         mock_resolve.assert_not_called()
+
+
+
+================================================
+FILE: tests/unit/test_config_values.py
+================================================
+"""Config values the server refuses are refused before the upload."""
+
+import time
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tabpfn_client import config
+from tabpfn_client.client import GetSettingsResponse, ServiceClient
+from tabpfn_client.estimator import TabPFNClassifier, TabPFNRegressor
+from tabpfn_client.service_wrapper import InferenceClient
+from tests.unit.test_tabpfn_classifier import _api_settings_payload
+
+
+@pytest.fixture(autouse=True)
+def skip_init():
+    config.Config.is_initialized = True
+    ServiceClient._api_settings = GetSettingsResponse(**_api_settings_payload())
+    ServiceClient._api_settings_ts = time.monotonic()
+    yield
+    ServiceClient._api_settings = None
+    ServiceClient._api_settings_ts = 0.0
+    config.reset()
+
+
+@pytest.mark.parametrize("estimator", [TabPFNClassifier, TabPFNRegressor])
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({"random_state": -1}, "random_state must be a non-negative"),
+        ({"softmax_temperature": 0.0}, "softmax_temperature must be a positive"),
+        ({"softmax_temperature": -1.0}, "softmax_temperature must be a positive"),
+        (
+            {"softmax_temperature": float("inf")},
+            "softmax_temperature must be a positive",
+        ),
+        (
+            {"softmax_temperature": float("nan")},
+            "softmax_temperature must be a positive",
+        ),
+        ({"categorical_features_indices": [0, -1]}, "non-negative column positions"),
+    ],
+)
+def test_a_refused_value_is_refused_before_upload(estimator, params, message):
+    X = pd.DataFrame({"f0": np.arange(20, dtype=float), "f1": np.arange(20) % 4})
+    y = np.arange(20) % 2
+    with patch.object(InferenceClient, "fit_with_result") as mock_fit:
+        with pytest.raises(ValueError, match=message):
+            estimator(**params).fit(X, y)
+    mock_fit.assert_not_called()
+
+
+@pytest.mark.parametrize("estimator", [TabPFNClassifier, TabPFNRegressor])
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"random_state": 0},
+        {"random_state": None},
+        {"softmax_temperature": 0.9},
+        {"categorical_features_indices": [0, 1]},
+    ],
+)
+def test_a_valid_value_is_sent(estimator, params):
+    tabpfn_config = estimator(**params)._get_tabpfn_config()
+    for name, value in params.items():
+        assert getattr(tabpfn_config, name) == value
 
 
 
@@ -23651,6 +23830,12 @@ def test_options_and_shape_without_reading_array_values(
         (np.zeros((2, 3)), np.zeros((2, 4)), {}),
         (np.zeros((2, 3)), np.zeros(2), {}),
         (np.zeros((2, 3)), np.zeros((2, 3)), {"operation": "thinking_fit"}),
+        (np.zeros((2, 3)), np.zeros((2, 3)), {"thinking_effort": "high"}),
+        (
+            np.zeros((2, 3)),
+            np.zeros((2, 3)),
+            {"operation": "thinking_predict", "thinking_effort": "high"},
+        ),
         (np.zeros((2, 3)), None, {"n_estimators": True}),
         (np.zeros((2, 3)), None, {"n_estimators": 1.5}),
         (np.zeros((2, 3)), None, {"n_estimators": 0}),
