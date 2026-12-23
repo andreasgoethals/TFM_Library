@@ -4,6 +4,10 @@ Human-readable log of library updates, **newest first**. Consuming projects
 pin a commit of this repo — read this to decide whether to update your pin.
 One line per change; one dated section per day.
 
+## 2026-12-23
+
+- Use the checkout registration for setup and offline Git checks so each library uses its own locked environment.
+
 ## 2026-12-22
 
 - Rechecked the evidence for transfer, fine-tuning and benchmark rankings against the filed studies. Corrected implementation guidance and distinguished evaluation settings in the summaries.
