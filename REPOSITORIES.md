@@ -33,13 +33,13 @@ Line counts are approximate snapshot sizes and may change on refresh.
 | `PFNS.txt` | 29,819 | [SamuelGabriel/PFNs](https://github.com/SamuelGabriel/PFNs) | [Müller 2021](papers/2021/12_Muller_et_al._Transformers_Can_Do_Bayesian_Inference.pdf) | Implementations of every encoder step that runs *inside* every TabPFN forward pass (NaN handling, normalisation, …). Delimits what an upstream preprocessing step should *not* duplicate. |
 | `PFNs4BO.txt` | 7,455 | [automl/PFNs4BO](https://github.com/automl/PFNs4BO) | [Müller 2023](papers/2023/05_Muller_et_al._PFNs4BO_In_Context_Learning_for_Bayesian_Optimization.pdf) | PFN-as-Bayesian-optimisation surrogate. Tangential to tabular prediction; relevant only for PFN-as-BO-surrogate work. |
 | `TabForestPFN.txt` | 35,420 | [FelixdenBreejen/TabForestPFN](https://github.com/FelixdenBreejen/TabForestPFN) | [den Breejen 2024](papers/2025/01_den_Breejen_et_al._Fine_tuned_In_Context_Learning_Transformers_are_Excellent_Tabular_Data_Classifiers.pdf) | The **forest/tree prior generators** (`synthetic_generator_forest.py`, `_tabpfn.py`, `_cuts.py`, `_mix.py`) plus pretrain/finetune trainers. Dead upstream since 2024-05; filtered to code from a 1.36 GB repo. |
-| `TabICL.txt` | 36,495 | [soda-inria/tabicl](https://github.com/soda-inria/tabicl) | [Qu 2025](papers/2025/05_Qu_et_al._TabICL_A_Tabular_Foundation_Model_for_In_Context_Learning_on_Large_Data.pdf), [Qu 2026](papers/2026/09_Qu_et_al._TabICLv2_A_better_faster_scalable_and_open_tabular_foundation_model.pdf) | **The most valuable dump here after `TabPFN .txt`.** The only *fully open* competitive TFM: complete synthetic prior generator (`prior/`, `prior/graph_lib/`), pretraining loop with the **Muon optimiser** (`train/_muon.py`), the 3-stage curriculum scripts for v1 **and** v2, finetuning, forecasting and SHAP extensions. |
+| `TabICL.txt` | 36,580 | [soda-inria/tabicl](https://github.com/soda-inria/tabicl) | [Qu 2025](papers/2025/05_Qu_et_al._TabICL_A_Tabular_Foundation_Model_for_In_Context_Learning_on_Large_Data.pdf), [Qu 2026](papers/2026/09_Qu_et_al._TabICLv2_A_better_faster_scalable_and_open_tabular_foundation_model.pdf) | **The most valuable dump here after `TabPFN .txt`.** The only *fully open* competitive TFM: complete synthetic prior generator (`prior/`, `prior/graph_lib/`), pretraining loop with the **Muon optimiser** (`train/_muon.py`), the 3-stage curriculum scripts for v1 **and** v2, finetuning, forecasting and SHAP extensions. |
 | [PluRel.txt](repositories/PluRel.txt) | 21,098 | [official source](https://github.com/stanford-star/plurel) | [PluRel](SUMMARIES.md#plurel-synthetic-data) | Generator for schemas, primary–foreign key connectivity and column values. |
 | [RelationalTransformer.txt](repositories/RelationalTransformer.txt) | 15,408 | [official source](https://github.com/stanford-star/relational-transformer) | [RT-J](SUMMARIES.md#rt-j-large) | Relational transformer, retrieval and evaluation, with synthetic-pretraining and real-data continuation examples. |
 | `TabDPT.txt` | 4,867 | [layer6ai-labs/TabDPT-inference](https://github.com/layer6ai-labs/TabDPT-inference) | [Ma 2026](papers/2026/01_Ma_et_al._TabDPT_Scaling_Tabular_Foundation_Models_on_Real_Data.pdf) | Inference code for the real-data-only competitor to TabPFN. Comparison baseline. |
 | `TabPFN .txt` | 133,791 | [PriorLabs/tabPFN](https://github.com/PriorLabs/tabPFN) | [Hollmann 2023](papers/2023/09_Hollmann_et_al._TabPFN_A_Transformer_That_Solves_Small_Tabular_Classification_Problems_in_a_Second.pdf), [Hollmann 2025](papers/2025/01_Hollmann_et_al._Accurate_predictions_on_small_data_with_a_tabular_foundation_model.pdf), [Grinsztajn 2026](papers/2026/02_Grinsztajn_et_al._TabPFN_2.5_Advancing_the_State_of_the_Art_in_Tabular_Foundation_Models.pdf) | Canonical sklearn-style API, all checkpoint metadata, the multi-table finetuning machinery (`get_preprocessed_dataset_chunks`, `DatasetCollectionWithPreprocessing`, `FinetunedTabPFN*`). Primary code reference for training/finetuning work. |
 | `TabPFN Client.txt` | 39,386 | [PriorLabs/tabpfn-client](https://github.com/PriorLabs/tabpfn-client) | — | Hosted-API HTTP client. Irrelevant to self-hosted training; only for benchmarking the hosted API. |
-| `TabPFN Docs.txt` | 37,658 | [official Markdown export](https://docs.priorlabs.ai/llms-full.txt) | — | The docs.priorlabs.ai source. Documents *intent* of every config knob; faster to grep than the implementation in `TabPFN .txt`. |
+| `TabPFN Docs.txt` | 37,670 | [official Markdown export](https://docs.priorlabs.ai/llms-full.txt) | — | The docs.priorlabs.ai source. Documents *intent* of every config knob; faster to grep than the implementation in `TabPFN .txt`. |
 | `TabPFN Drift-Resilient.txt` | 138,752 | [automl/Drift-Resilient_TabPFN](https://github.com/automl/Drift-Resilient_TabPFN) | [Helli 2024](papers/2024/11_Helli_et_al._Drift_Resilient_TabPFN_In_Context_Learning_Temporal_Distribution_Shifts_on_Tabular_Data_1.pdf) | The reference implementation for drift-aware training-time augmentation. |
 | `TabPFN Extensions.txt` | 27,744 | [PriorLabs/tabpfn-extensions](https://github.com/PriorLabs/tabpfn-extensions) | — | `AutoTabPFN` post-hoc ensembling, RF-PFN, embeddings, HPO. Source of evaluation baselines. |
 | `TabPFN V2 Finetuning.txt` | 5,437 | [PriorLabs/TabPFN/examples](https://github.com/PriorLabs/TabPFN/tree/main/examples) | [Rubachev 2025](papers/2025/06_Rubachev_et_al._On_Finetuning_Tabular_Foundation_Models_1.pdf) | The `finetune_classifier.py` and `finetune_regressor.py` reference scripts built on the official `FinetunedTabPFN*` wrappers. |
@@ -636,7 +636,9 @@ snapshot, not a Git checkout. Normal `scripts/maintain.py` includes this stage.
   `rf-pfn`. Reference for the evaluation protocol later.
 - **`api-reference/*.md`** — hosted-API only.
 - **`integrations/*.md`** — Databricks, Azure Foundry, SageMaker,
-  MLflow, n8n.
+  MLflow, n8n. The [SageMaker guide](https://docs.priorlabs.ai/integrations/sagemaker)
+  identifies TabPFN-4-Plus as a private listing. Its row and column limits
+  trade off. Record the endpoint version and table shape when reporting timings.
 - **`use-cases/*.md`** — including `finance.md`.
 
 **When to grep this file:** for the *intent* and *contract* of any
@@ -985,6 +987,11 @@ prior, then trace how the curriculum changes the size of the tables and how
 the optimizer updates the model. For a second implementation with a different
 training recipe, see [Kumo Tabular](repositories/KumoTabular.txt).
 
+For batched inference, `src/tabicl/_model/kv_cache.py` defines `KVCacheBatchWriter`.
+Each batch writes its entries into the cache for the entire forward pass. This
+avoids keeping a second copy of those entries while building the cache. It
+does not reduce the size of the completed cache.
+
 **Contents in detail.** Search for `FILE:` to locate individual files.
 
 - **`src/tabicl/prior/` — the synthetic prior generator.**
@@ -1189,8 +1196,8 @@ Reproducible Relational Learning: RelArena-α, TabPFN-Rel and RPI*
 **What it is.** The RelArena-α benchmark framework and the RPI interface, as two
 packages: `relarena-core` (data states, splits, tuning, featurisation, RPI) and
 `relarena` (runner, baselines, leaderboard). Registered in the normal refresher with the
-bounded source-only downloader. Exact revision `80788a220d846011a4e5e7f8e873673f4aea2b91`
-(2026-12-11); 287 selected text files under Apache-2.0, with vendored-code notices
+bounded source-only downloader. Exact revision `d01f3e626abb9c0551e2d09a3f84977351c662a0`
+(2026-12-23), with 287 selected text files under Apache-2.0, with vendored-code notices
 retained. Result CSVs, the lockfile, images and the upstream agent-instruction files are
 excluded; no upstream code was executed.
 

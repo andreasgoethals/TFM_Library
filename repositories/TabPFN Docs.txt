@@ -1,7 +1,7 @@
 TFM Library official documentation snapshot
 {
   "source": "https://docs.priorlabs.ai/llms-full.txt",
-  "retrieved_utc": "2026-12-22T20:30:21.725503+00:00",
+  "retrieved_utc": "2026-12-26T12:21:45.084205+00:00",
   "source_pages": [
     "https://docs.priorlabs.ai/agentic/mcp",
     "https://docs.priorlabs.ai/agentic/setup-guide",
@@ -207,7 +207,7 @@ TFM Library official documentation snapshot
     "https://docs.priorlabs.ai/tabpfn-in-action/research",
     "https://docs.priorlabs.ai/troubleshooting/OOM-errors"
   ],
-  "sha256": "e4de1fef8176ae486ddf1eb4a6e181c65b7ab41f30810c326f91505798b5cc5a",
+  "sha256": "fc7b14444d1cb80ca94eb85bd3515d8ebf01d98fcceb57211e917c83deb15a4c",
   "note": "Official complete Markdown export; no Git revision is published."
 }
 
@@ -34742,47 +34742,45 @@ Once you've been granted access, the Thinking listing surfaces the same `tabpfn-
 FILE: integrations/sagemaker.md
 Source: https://docs.priorlabs.ai/integrations/sagemaker
 
-Deploy TabPFN-3.5-Plus on Amazon SageMaker. Data stays inside your AWS account; the tabpfn-client Python SDK wraps the endpoint with a familiar scikit-learn surface.
+Deploy TabPFN-4-Plus on Amazon SageMaker. Data stays inside your AWS account; the tabpfn-client Python SDK wraps the endpoint with a familiar scikit-learn surface.
 
 TabPFN is available on the AWS SageMaker Marketplace. By subscribing to a listing, you provision and run TabPFN inside your own AWS account — data never leaves your private AWS network.
 
-Three listings are available:
+Four listings are available:
 
-* **[TabPFN-3.5-Plus](https://aws.amazon.com/marketplace/pp/prodview-sor7k6q2iz42q)** - Public, free for non-commercial use, recommended version.
+* **[TabPFN-4-Plus](#tabpfn-4-plus)** - Private, recommended version. Contact [sales@priorlabs.ai](mailto:sales@priorlabs.ai) for access.
+* **[TabPFN-3.5-Plus](https://aws.amazon.com/marketplace/pp/prodview-sor7k6q2iz42q)** - Public, free for non-commercial use.
 * **[TabPFN-3-Plus](https://aws.amazon.com/marketplace/pp/prodview-b6rjndzxhbqww)** - Public, free for non-commercial use.
 * **[TabPFN-2.5](https://aws.amazon.com/marketplace/pp/prodview-chfhncrdzlb3s)** - Public, free for non-commercial use.
 
-## TabPFN-3.5-Plus
+## TabPFN-4-Plus
 
 > [!NOTE]
 >
-> Using TabPFN-3.5-Plus on the AWS SageMaker Marketplace is free of charge; you only pay for the underlying AWS compute. Model weights are released under the [TABPFN-3.5 License v1.0](https://huggingface.co/Prior-Labs/tabpfn_3_5/blob/main/LICENSE), which is permissive for research and internal evaluation.
->
-> For production / commercial use, we offer a *Commercial Enterprise License* that includes dedicated support, integration tooling, and other internal models. Contact [our sales team](http://priorlabs.ai/contact) for commercial licensing.
+> **TabPFN-4-Plus is a private listing.** To get access for your AWS account, contact [sales@priorlabs.ai](mailto:sales@priorlabs.ai).
 
 ### What's bundled in the listing
 
-TabPFN-3.5-Plus on SageMaker bundles every base TabPFN-3.5 capability:
+TabPFN-4-Plus on SageMaker bundles every [TabPFN-4](/models#tabpfn-4-family) capability:
 
-* State-of-the-art classification and regression in a single forward pass — tops the public TabArena benchmark for classification and regression.
-* Supports up to 1M training rows or 20,000 columns, with up to 6,000 columns recommended. Row and column limits trade off; see [model and text preprocessing limits](/models#tabpfn-3-5-family).
+* Classification and regression on up to 10 million training rows or 20,000 columns in a single forward pass. Row and column limits trade off. Inference time grows subquadratically with the number of rows.
 * Native handling of mixed feature types — numerical, categorical, **and free-text (string-valued) columns** — plus missing values, outliers, and uninformative columns. No bespoke preprocessing required.
 * Native many-class classification (up to 160 classes).
-* **[Thinking mode](#thinking-mode)** — additional inference-time compute for higher prediction quality — is also available via a separate enterprise listing (see below).
+* A weight for each training row and a reliability score for each label, passed as `sample_weight` and `label_reliability` to `fit()`.
 
 ### Subscribe and deploy
 
 Deploying on Sagemaker consists of subscribing to the listing, creating a deployable model, and creating an inference endpoint:
 
-1. Open the [TabPFN-3.5-Plus Marketplace listing](https://aws.amazon.com/marketplace/pp/prodview-sor7k6q2iz42q) and click **View Purchase Options** → **Subscribe**.
-2. Open the Amazon SageMaker AI console, switch to the AWS region where you want to deploy, and open **Deployments & inference** → **Deployable models** → **Create model**. Under **Container definition**, choose *Use a model package subscription*, and select **TabPFN-3.5-Plus**. Create the model.
+1. Once we have shared the private offer with your AWS account, open it in AWS Marketplace and click **Accept offer** to subscribe.
+2. Open the Amazon SageMaker AI console, switch to the AWS region where you want to deploy, and open **Deployments & inference** → **Deployable models** → **Create model**. Under **Container definition**, choose *Use a model package subscription*, and select **TabPFN-4-Plus**. Create the model.
 3. Select the model just created, and choose **Create endpoint**. Pick an endpoint name, and create or pick an existing endpoint configuration. Optionally, when creating the endpoint configuration, we recommend configuring **Async invocation config** in the same step — this enables use of `use_async=True` in the Python SDK for larger payloads or longer-running requests (see below).
 4. Under **Variants**, you can set the instance type (**Actions** → **Edit**). You must use a GPU instance such as `ml.g5.xlarge`, running NVIDIA driver 535 or later (see the note below).
 5. After clicking **Submit**, SageMaker provisions the endpoint. The endpoint is ready when its status transitions to **InService** (typically 6–10 minutes).
 
 > [!WARNING]
 >
-> **TabPFN-3.5-Plus requires NVIDIA driver 535 or later.** On instances with an older driver (for example 470), the model container fails to start and endpoint creation ends in a container startup failure. Pin the inference AMI on the endpoint configuration by setting `InferenceAmiVersion` on the production variant; `al2-ami-sagemaker-inference-gpu-3-1` is the lowest version we recommend. If the console endpoint configuration form does not offer that field, create the endpoint configuration with the AWS CLI instead:
+> **TabPFN-4-Plus and TabPFN-3.5-Plus require NVIDIA driver 535 or later.** On instances with an older driver (for example 470), the model container fails to start and endpoint creation ends in a container startup failure. Pin the inference AMI on the endpoint configuration by setting `InferenceAmiVersion` on the production variant; `al2-ami-sagemaker-inference-gpu-3-1` is the lowest version we recommend. If the console endpoint configuration form does not offer that field, create the endpoint configuration with the AWS CLI instead:
 >
 > ```bash wrap theme={null}
 > # Create the SageMaker model
@@ -34825,7 +34823,7 @@ You can use [tabpfn-client](https://github.com/PriorLabs/tabpfn-client) (recomme
 > )
 >
 > clf = TabPFNClassifier(
->     endpoint_name="your-tabpfn-3.5-plus-endpoint",
+>     endpoint_name="your-tabpfn-4-plus-endpoint",
 >     region_name="us-east-1",
 > )
 > clf.fit(X_train, y_train)
@@ -34833,17 +34831,19 @@ You can use [tabpfn-client](https://github.com/PriorLabs/tabpfn-client) (recomme
 > y_pred = clf.predict(X_test)
 > proba = clf.predict_proba(X_test)
 > ```
+>
+> To weight training rows or mark uncertain labels, pass `sample_weight` and `label_reliability` to `fit()`, with one value per training row. This needs `tabpfn-client` 0.11.0 or later, and works only with `use_kv_cache` off.
 
 > [tab] boto3
 >
-> If you'd rather call the endpoint without the SDK, the request body is JSON. Required top-level fields: `task_config` (with `task`, `tabpfn_config`, `predict_params`), `X_train`, `y_train`, `X_test`. The [Marketplace listing](https://aws.amazon.com/marketplace/pp/prodview-sor7k6q2iz42q)'s *Usage information* section is the authoritative reference for the full request parameter list and response schema.
+> If you'd rather call the endpoint without the SDK, the request body is JSON. Required top-level fields: `task_config` (with `task`, `tabpfn_config`, `predict_params`), `X_train`, `y_train`, `X_test`. The Marketplace listing's *Usage information* section is the authoritative reference for the full request parameter list and response schema.
 >
 > ```python wrap theme={null}
 > import boto3, json
 >
 > rt = boto3.client("sagemaker-runtime", region_name="us-east-1")
 > resp = rt.invoke_endpoint(
->     EndpointName="your-tabpfn-3.5-plus-endpoint",
+>     EndpointName="your-tabpfn-4-plus-endpoint",
 >     ContentType="application/json",
 >     Accept="application/json",
 >     Body=json.dumps({
@@ -34865,13 +34865,13 @@ You can use [tabpfn-client](https://github.com/PriorLabs/tabpfn-client) (recomme
 
 ### Async inference for larger datasets
 
-SageMaker real-time invocations cap a single request at **6 MB payload** and **60 s processing time**. For larger payloads or longer-running requests, deploy the endpoint with `AsyncInferenceConfig` and use the SDK's `use_async=True` switch. Async invocations support up to 1 GB payload and 60 min processing. [Model and text preprocessing limits](/models#tabpfn-3-5-family) still apply.
+SageMaker real-time invocations cap a single request at **6 MB payload** and **60 s processing time**. For larger payloads or longer-running requests, deploy the endpoint with `AsyncInferenceConfig` and use the SDK's `use_async=True` switch. Async invocations support up to 1 GB payload and 60 min processing. [Model limits](/models) still apply.
 
 ```python wrap theme={null}
 from tabpfn_client.sagemaker import TabPFNClassifier
 
 clf = TabPFNClassifier(
-    endpoint_name="your-tabpfn-3.5-plus-async-endpoint",
+    endpoint_name="your-tabpfn-4-plus-async-endpoint",
     region_name="us-east-1",
     use_async=True,
     # bucket the endpoint role can read+write
@@ -34883,18 +34883,10 @@ proba = clf.predict_proba(X_test)
 
 The SDK handles the S3-staging-input / poll-output round-trip transparently; the call shape stays the same. See the [sample notebook](https://github.com/PriorLabs/tabpfn-client/blob/main/examples/sagemaker/tabpfn-3-sample.ipynb) in the `tabpfn-client` repo for the end-to-end deploy → invoke → teardown walkthrough.
 
-### Thinking mode
-
-> [!NOTE]
->
-> **Thinking mode on SageMaker is available through a separate enterprise listing.** [TabPFN-3.5-Thinking](/capabilities/thinking-mode) spends more compute during fitting to improve prediction quality, especially on grouped and temporal data. To get access for your AWS account, contact [our sales team](http://priorlabs.ai/contact).
-
-Once you've been granted access, the Thinking listing surfaces the same `tabpfn-client` SDK; the only change is an optional `thinking_effort` constructor kwarg on `TabPFNClassifier` / `TabPFNRegressor` that engages Thinking mode per request. Omitting it falls back to the standard TabPFN-3.5-Plus single-forward-pass behavior, so a single endpoint serves both modes. See the Thinking mode page for effort settings and the [technical report](https://priorlabs.ai/technical-reports/tabpfn-3-5) for benchmark results.
-
 ### Limitations
 
 * **Payload caps.** Real-time invocations are capped by AWS at 6 MB payload / 60 s processing. Use async inference (see above) for anything bigger or slower.
-* **GPU-only.** The model package only declares GPU instance types as supported. The SageMaker console default (`ml.m4.xlarge`, CPU) is rejected with a `ValidationException`; see the [Marketplace listing](https://aws.amazon.com/marketplace/pp/prodview-sor7k6q2iz42q)'s *Recommended instance types* section for the GPU-only allowlist.
+* **GPU-only.** The model package only declares GPU instance types as supported. The SageMaker console default (`ml.m4.xlarge`, CPU) is rejected with a `ValidationException`; see the Marketplace listing's *Recommended instance types* section for the GPU-only allowlist.
 
 > [card] [Sample notebook](https://github.com/PriorLabs/tabpfn-client/blob/main/examples/sagemaker/tabpfn-3-sample.ipynb)
 >
@@ -34904,9 +34896,29 @@ Once you've been granted access, the Thinking listing surfaces the same `tabpfn-
 >
 > Source for the Python SDK that wraps SageMaker endpoints with the scikit-learn surface.
 
+## TabPFN-3.5-Plus
+
+> [!NOTE]
+>
+> Using TabPFN-3.5-Plus on the AWS SageMaker Marketplace is free of charge; you only pay for the underlying AWS compute. Model weights are released under the [TABPFN-3.5 License v1.0](https://huggingface.co/Prior-Labs/tabpfn_3_5/blob/main/LICENSE), which is permissive for research and internal evaluation.
+>
+> For production / commercial use, we offer a *Commercial Enterprise License* that includes dedicated support, integration tooling, and other internal models. Contact [our sales team](http://priorlabs.ai/contact) for commercial licensing.
+
+The public **TabPFN-3.5-Plus** listing bundles every base TabPFN-3.5 capability. It supports up to 1M training rows or 20,000 columns, with up to 6,000 columns recommended; see [model and text preprocessing limits](/models#tabpfn-3-5-family).
+
+To deploy it, follow the [TabPFN-4-Plus steps](#subscribe-and-deploy) above. In step 1, open the [TabPFN-3.5-Plus Marketplace listing](https://aws.amazon.com/marketplace/pp/prodview-sor7k6q2iz42q) and click **View Purchase Options** → **Subscribe**. In step 2, select **TabPFN-3.5-Plus**.
+
+### Thinking mode
+
+> [!NOTE]
+>
+> **Thinking mode on SageMaker is available through a separate enterprise listing.** [TabPFN-3.5-Thinking](/capabilities/thinking-mode) spends more compute during fitting to improve prediction quality, especially on grouped and temporal data. To get access for your AWS account, contact [our sales team](http://priorlabs.ai/contact).
+
+Once you've been granted access, the Thinking listing surfaces the same `tabpfn-client` SDK; the only change is an optional `thinking_effort` constructor kwarg on `TabPFNClassifier` / `TabPFNRegressor` that engages Thinking mode per request. Omitting it falls back to the standard TabPFN-3.5-Plus single-forward-pass behavior, so a single endpoint serves both modes. See the Thinking mode page for effort settings and the [technical report](https://priorlabs.ai/technical-reports/tabpfn-3-5) for benchmark results.
+
 ## TabPFN-2.5
 
-The earlier **TabPFN-2.5** SageMaker listing is still available. New deployments are recommended on TabPFN-3.5-Plus above.
+The earlier **TabPFN-2.5** SageMaker listing is still available. New deployments are recommended on TabPFN-4-Plus above.
 
 [TabPFN-2.5 on SageMaker walkthrough](https://www.loom.com/embed/7ae0d372899f4088a603786472a17c88)
 

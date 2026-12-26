@@ -714,6 +714,12 @@ Inference config details
   `DeprecationWarning` and discards the value. The next release will remove the
   options and will reject a configuration that sets one.
 
+Performance
+-----------
+
+- Lower the peak device memory of `fit` with `kv_cache=True`: parts of the cache are no longer held
+  twice while it is built. ([PR#203](https://github.com/soda-inria/tabicl/pull/203))
+
 2.2.1
 =====
 
@@ -7429,7 +7435,7 @@ from torch.utils.checkpoint import checkpoint
 
 from .rope import RotaryEmbedding
 from .layers import MultiheadAttentionBlock, InducedSelfAttentionBlock
-from .kv_cache import KVCacheEntry, KVCache
+from .kv_cache import KVCache
 
 
 class Encoder(nn.Module):
@@ -7623,7 +7629,7 @@ class Encoder(nn.Module):
             else:
                 # Compute K/V for training data and store in cache
                 out, k_proj, v_proj = block(q=out, train_size=train_size, rope=self.rope, need_kv=True)
-                icl_cache.kv[layer_idx] = KVCacheEntry(key=k_proj, value=v_proj)
+                icl_cache.store(layer_idx, k_proj, v_proj)
 
         return out
 
@@ -7846,7 +7852,7 @@ from tqdm.auto import tqdm
 import torch
 from torch import Tensor
 
-from .kv_cache import KVCache
+from .kv_cache import KVCache, KVCacheBatchWriter
 from .attention import flash_attn3_toggle
 from .inference_config import _OFFLOAD_ERROR, _OFFLOAD_TIERS
 from .._torch_devices import resolve_torch_device
@@ -8881,8 +8887,6 @@ class InferenceManager:
                 f"(repeat={output_repeat}), device budget: {budget_mb / 1024:.2f}GB"
             )
 
-        store_cache_keys = {name for name, v in inputs.items() if isinstance(v, KVCache) and not v.is_populated()}
-
         # Single batch case
         if batch_size >= total_bs:
             out = self._run_forward(forward_fn, self._prepare_inputs(inputs))
@@ -8925,17 +8929,6 @@ class InferenceManager:
 
         for batch_dict, indices in batch_iterator:
             out = self._run_forward(forward_fn, batch_dict)
-
-            # Each batch fills a fresh KVCache, so copy its entries into the pre-allocated one.
-            for cache_key in store_cache_keys:
-                batch_cache = batch_dict[cache_key]
-                if batch_cache.is_populated():
-                    original_cache = inputs[cache_key]
-                    if not original_cache.is_populated():
-                        # First populated batch: use its shapes as a template to
-                        # pre-allocate zero tensors with the full batch dimensions.
-                        original_cache.preallocate(batch_cache, tuple(batch_dims), device=self.exe_device)
-                    original_cache[indices] = batch_cache
 
             if mode is None:
                 outputs[indices] = out
@@ -9063,20 +9056,23 @@ class InferenceManager:
                 dim_slices.append(slice(start, end))
             slices.append(dim_slices)
 
+        # Caches that are empty before the first batch are in store_cache mode
+        store_cache_keys = {name for name, v in inputs.items() if isinstance(v, KVCache) and not v.is_populated()}
+
         for slice_tuple in itertools.product(*slices):
             batch_dict: Dict[str, Any] = {}
             for name, value in inputs.items():
                 if isinstance(value, torch.Tensor):
                     batch_dict[name] = self._to_exe_device(value[slice_tuple])
                 elif isinstance(value, KVCache):
-                    if value.is_populated():
+                    if name in store_cache_keys:
+                        # store_cache mode: forward_fn writes the entries of this
+                        # batch directly into the cache of the whole forward pass
+                        batch_dict[name] = KVCacheBatchWriter(value, slice_tuple, tuple(batch_dims))
+                    else:
                         # use_cache mode: slice the populated cache along batch dims
                         # and move to execution device
                         batch_dict[name] = value[slice_tuple].to(self.exe_device)
-                    else:
-                        # store_cache mode: give each batch a fresh empty cache and
-                        # forward_fn will populate it in-place
-                        batch_dict[name] = KVCache()
                 else:
                     batch_dict[name] = value
             yield batch_dict, slice_tuple
@@ -9981,6 +9977,10 @@ class KVCache:
         """
         return any(entry.is_valid() for entry in self.kv.values())
 
+    def store(self, idx: int, key: Tensor, value: Tensor) -> None:
+        """Store the key and value projections of layer ``idx``."""
+        self.kv[idx] = KVCacheEntry(key=key, value=value)
+
     def __getitem__(self, indices) -> KVCache:
         """Slice all entries along batch dimensions.
 
@@ -10009,6 +10009,9 @@ class KVCache:
     def concat(caches: List[KVCache], dim: int = 0) -> KVCache:
         """Concatenate multiple KVCache objects along a dimension.
 
+        Each entry is removed from ``caches`` once it is merged, so that the
+        cache is not held twice. ``caches`` are empty afterwards.
+
         Parameters
         ----------
         caches : List[KVCache]
@@ -10027,7 +10030,7 @@ class KVCache:
             all_indices.update(cache.kv.keys())
         merged_kv = {}
         for idx in sorted(all_indices):
-            entries = [cache.kv[idx] for cache in caches if idx in cache.kv]
+            entries = [cache.kv.pop(idx) for cache in caches if idx in cache.kv]
             merged_kv[idx] = KVCacheEntry.concat(entries, dim=dim)
         return KVCache(kv=merged_kv)
 
@@ -10063,6 +10066,37 @@ class KVCache:
                     key=torch.zeros(key_shape, dtype=target_dtype, device=device),
                     value=torch.zeros(value_shape, dtype=target_dtype, device=device),
                 )
+
+
+@dataclass
+class KVCacheBatchWriter:
+    """Stores the cache entries of one batch into the cache of the whole forward pass.
+
+    Passed in place of an empty ``KVCache`` when a forward pass that stores a
+    cache runs in several batches.
+
+    Attributes
+    ----------
+    cache : KVCache
+        Cache of the whole forward pass. Its tensors are allocated on the first write.
+
+    indices : tuple
+        Position of the batch along the batch dimensions.
+
+    batch_shape : tuple
+        Batch dimensions of the whole forward pass.
+    """
+
+    cache: KVCache
+    indices: tuple
+    batch_shape: tuple
+
+    def store(self, idx: int, key: Tensor, value: Tensor) -> None:
+        """Write the key and value projections of layer ``idx`` at ``indices``."""
+        layer = KVCache(kv={idx: KVCacheEntry(key=key, value=value)})
+        if idx not in self.cache.kv:
+            self.cache.preallocate(layer, self.batch_shape, device=key.device)
+        self.cache[self.indices] = layer
 
 
 @dataclass
@@ -10201,6 +10235,8 @@ class TabICLCache:
     @staticmethod
     def concat(caches: List[TabICLCache], dim: int = 0) -> TabICLCache:
         """Concatenate multiple TabICLCache objects along the batch dimension.
+
+        The ``col_cache`` and ``icl_cache`` of ``caches`` are empty afterwards.
 
         Parameters
         ----------
@@ -10971,7 +11007,7 @@ class InducedSelfAttentionBlock(nn.Module):
             assert train_size is not None, "train_size must be provided when store_cache=True"
             hidden = self.multihead_attn1(ind_vectors, src[..., :train_size, :], src[..., :train_size, :])
             out, k_proj, v_proj = self.multihead_attn2(src, hidden, hidden, need_kv=True)
-            col_cache.kv[block_idx] = KVCacheEntry(key=k_proj, value=v_proj)
+            col_cache.store(block_idx, k_proj, v_proj)
 
         return out
 
@@ -33127,6 +33163,7 @@ from sklearn.datasets import make_classification, make_regression
 
 from tabicl import TabICLClassifier, TabICLRegressor
 from tabicl._model.inference_config import InferenceConfig
+from tabicl._model.kv_cache import KVCache, KVCacheEntry, TabICLCache
 from tabicl._model.tabicl import TabICL
 from tests.torch_devices_helpers import DEVICES, skip_if_device_unusable
 
@@ -33191,6 +33228,54 @@ def test_repr_cache_from_offloaded_representations(device):
         )
 
     assert torch.isfinite(out).all()
+
+
+def test_cache_concat_empties_its_inputs():
+    """``TabICLCache.concat`` removes the keys and values from the caches it merges.
+
+    Otherwise the cache is held twice until the merge is done.
+
+    Non-regression test for https://github.com/soda-inria/tabicl/pull/203.
+    """
+    torch.manual_seed(0)
+    key, value = torch.randn(2, 1, 8, 20, 64)
+    cache = TabICLCache(
+        col_cache=KVCache(kv={0: KVCacheEntry(key=key, value=value)}),
+        icl_cache=KVCache(kv={0: KVCacheEntry(key=key, value=value)}),
+    )
+
+    merged = TabICLCache.concat([cache])
+
+    assert torch.equal(merged.col_cache.kv[0].key, key)
+    assert torch.equal(merged.icl_cache.kv[0].key, key)
+    assert cache.col_cache.kv == {}
+    assert cache.icl_cache.kv == {}
+
+
+@pytest.mark.parametrize("device", ["mps", "xpu", "cuda"])
+def test_kv_cache_stored_in_several_batches(device):
+    """A KV cache stored in several batches gives the same predictions as one stored in a single batch.
+
+    Two tables are needed to split in-context learning. On CPU a forward pass is never split.
+    """
+    skip_if_device_unusable(device)
+    torch.manual_seed(0)
+    model = TabICL().eval().to(device)
+    X_train = torch.randn(2, 20, 5, device=device)
+    y_train = torch.randint(0, 3, (2, 20), device=device).float()
+    X_test = torch.randn(2, 10, 5, device=device)
+
+    mgr = {"device": device, "use_amp": False}
+    one_batch = InferenceConfig(COL_CONFIG=mgr, ROW_CONFIG=mgr, ICL_CONFIG=mgr)
+    split = {**mgr, "safety_factor": 0.0}  # one element per batch
+    several_batches = InferenceConfig(COL_CONFIG=split, ROW_CONFIG=mgr, ICL_CONFIG=split)
+    with torch.no_grad():
+        model.forward_with_cache(X_train=X_train, y_train=y_train, inference_config=one_batch)
+        expected = model.forward_with_cache(X_test=X_test, cache=model._cache, inference_config=one_batch)
+        model.forward_with_cache(X_train=X_train, y_train=y_train, inference_config=several_batches)
+        out = model.forward_with_cache(X_test=X_test, cache=model._cache, inference_config=one_batch)
+
+    torch.testing.assert_close(out, expected, rtol=1e-4, atol=1e-4)
 
 
 

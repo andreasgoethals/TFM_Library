@@ -788,6 +788,19 @@ def _print_summary(results: list[_Result]) -> None:
 # --------------------------------------------------------------------------- #
 
 
+def _enable_long_git_paths(env) -> None:
+    """Let Git check out deep test fixtures under the Windows scratch path.
+
+    A partial clone may omit files even when ingestion produces a plausible
+    dump. Append to the CLI process environment without changing Git config
+    on disk or replacing options supplied by the caller.
+    """
+    index = int(env.get("GIT_CONFIG_COUNT", "0"))
+    env[f"GIT_CONFIG_KEY_{index}"] = "core.longpaths"
+    env[f"GIT_CONFIG_VALUE_{index}"] = "true"
+    env["GIT_CONFIG_COUNT"] = str(index + 1)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=("Refresh repositories/*.txt files via gitingest. "
@@ -816,6 +829,8 @@ def main(argv: list[str] | None = None) -> int:
               f"a 'timeout' kwarg."),
     )
     args = parser.parse_args(argv)
+    if os.name == "nt":
+        _enable_long_git_paths(os.environ)
 
     # Quiet, table-style output. The streaming gitingest INFO logs are
     # muted so the user only sees per-file progress + the final summary.

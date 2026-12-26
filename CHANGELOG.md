@@ -4,6 +4,13 @@ Human-readable log of library updates, **newest first**. Consuming projects
 pin a commit of this repo — read this to decide whether to update your pin.
 One line per change; one dated section per day.
 
+## 2026-12-26
+
+- Correct the conditions behind PFN variance and causal consistency, and distinguish subgroup coverage from conditional calibration.
+- Separate matched retrieval controls, tuning ranks and deployment ablations. Quantify the trade-offs in prior design and INT4 compression.
+- Refresh TabICL, RelArena and the official TabPFN documentation. Explain cache allocation and SageMaker access.
+- Enable long paths for Git subprocesses during Windows snapshot refreshes to prevent silently omitted source files.
+
 ## 2026-12-23
 
 - Use the checkout registration for setup and offline Git checks so each library uses its own locked environment.

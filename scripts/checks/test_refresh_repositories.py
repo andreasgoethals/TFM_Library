@@ -10,6 +10,16 @@ import refresh_repositories as refresh
 
 
 class RefreshTests(unittest.TestCase):
+    def test_long_paths_keep_callers_git_options(self):
+        env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "fetch.prune",
+               "GIT_CONFIG_VALUE_0": "false"}
+        refresh._enable_long_git_paths(env)
+        self.assertEqual(env["GIT_CONFIG_COUNT"], "2")
+        self.assertEqual(env["GIT_CONFIG_KEY_0"], "fetch.prune")
+        self.assertEqual(env["GIT_CONFIG_VALUE_0"], "false")
+        self.assertEqual(env["GIT_CONFIG_KEY_1"], "core.longpaths")
+        self.assertEqual(env["GIT_CONFIG_VALUE_1"], "true")
+
     def test_tracked_reports_and_configs_survive_upstream_negated_ignore_rules(self):
         from gitingest import ingest
         from loguru import logger
